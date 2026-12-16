@@ -16,8 +16,8 @@ controls:
     title: "Firewalls allow only services and ports with a known purpose"
     rules:
       - id: FGT-POL-005
-        note: "An enabled accept or IPsec policy with the ALL service lets through every service that meets its other conditions, so what it allows is not limited to named services. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables, together with a custom service just as wide for any address and a service group that holds any of these. With service negation on, the policy is reported unless its list holds ALL, which then matches nothing. An NGFW security policy that names no service and no application or Internet Service gets an informational finding, with or without a URL category. A security policy matched by application alone is not reported: by default FortiOS holds it to the application's default ports, and the settings that change this are not read. Local-in, proxy and multicast policies are not read."
-        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+        note: "An enabled accept or IPsec policy with the ALL service lets through every service that meets its other conditions, so what it allows is not limited to named services. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy, NGFW security policy and 6.2 consolidated policy tables, together with a custom service, for any address, just as wide or open on every SCTP or UDP-Lite port, and a service group that holds any of these. With service negation on, the policy is reported unless its list holds ALL, which then matches nothing. An NGFW security policy that names no service and no application or Internet Service gets an informational finding, with or without a URL category, as does a consolidated policy that would be reported but sets no action, since its references give no default action. A security policy matched by application alone is not reported: by default FortiOS holds it to the application's default ports, and the settings that change this are not read. Local-in, proxy and multicast policies are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-16" }
   - id: "2.2.2"
     title: "Vendor default accounts and passwords are changed or disabled"
     rules:
@@ -136,8 +136,8 @@ controls:
     title: "Audit logging is on for every system"
     rules:
       - id: FGT-LOG-003
-        note: "An audit log exists only when the device records events and keeps them on a log device. The rule reports the event, system or user event log switch turned off, all three on by default, and memory and disk logging both off while no remote log destination is on, where a FortiAnalyzer, syslog or WebTrends destination counts only with a server address; when the memory or disk setting is not shown, that finding is informational. Log devices are judged only in a full configuration, one with config system global, and log filters are not read."
-        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+        note: "An audit log exists only when the device records events and keeps them on a log device. The rule reports the event, system or user event log switch turned off, all three on by default, and, per VDOM, memory and disk logging off while no enabled remote destination that the VDOM uses has a server address where needed. A device whose filter severity is above information drops administrator logins and does not count. If nothing counts, an unshown memory or disk setting, or a memory filter severity left unset from 7.0 or on an unknown release, where Fortinet's documents disagree, gives an informational finding. Log devices are judged only in a file with config system global, and of a log filter only its severity is read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-16" }
   - id: "10.2.1.2"
     title: "Administrator actions are recorded in the audit log"
     rules:
@@ -166,5 +166,5 @@ controls:
     title: "Devices take time only from designated time servers"
     rules:
       - id: FGT-SYS-009
-        note: "NTP authentication makes the device accept time only from servers that hold the shared key. The rule reports each custom NTP server without authentication, without a key, or with key-id unset or 0, and gives an informational finding when the device synchronizes with the FortiGuard servers, which have no key setting. Key values, and whether the key id matches the server's, are not checked. When NTP synchronization is off or no custom server is listed, which FGT-SYS-002 reports, nothing is judged."
-        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+        note: "NTP authentication makes the device accept time only from servers that hold the shared key. The rule reports each custom NTP server without authentication, without a key, with a key-id unset, 0 or invalid, or with an MD5 key, which RFC 8573 deprecates: key-type MD5, NTPv3, or no key-type where MD5 is the default (informational on 6.2 to 7.4.3, where sources differ, or an unknown release). FortiGuard servers, which have no key setting, get an informational finding. Key values, and whether the key id matches the server's, are not checked. When NTP synchronization is off or no custom server is listed, which FGT-SYS-002 reports, nothing is judged."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-16" }

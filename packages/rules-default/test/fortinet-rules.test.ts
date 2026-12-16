@@ -221,6 +221,27 @@ end`;
         expect(failuresOf(NtpRequired, config)).toEqual([]);
       },
     );
+
+    test('should read every direct config ntpserver subsection, not only the first', () => {
+      const config = customNtp(`    config ntpserver
+        edit 1
+        next
+    end
+    config ntpserver
+        edit 2
+            set server 192.0.2.123
+        next
+    end`);
+      expect(failuresOf(NtpRequired, config)).toEqual([]);
+      expect(failuresOf(NtpRequired, customNtp(`    config ntpserver
+        edit 1
+        next
+    end
+    config ntpserver
+        edit 2
+        next
+    end`))).toHaveLength(1);
+    });
   });
 
   describe('FGT-SYS-003: DNS Required', () => {
@@ -572,6 +593,7 @@ end`;
       ['"0.0.0.0" "0.0.0.0"'],
       ['"0.0.0.0 0.0.0.0"'],
       ['"0.0.0.0/0"'],
+      ['""'],
     ])('treats trusthost1 %s as no restriction', (value) => {
       const results = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', `set trusthost1 ${value}`]));
       expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "ops"', loc: { startLine: 1 } }]);
@@ -645,12 +667,36 @@ ${users.map((lines, i) => `    edit "api${i + 1}"\n        set accprofile "api_r
       test.each([
         ['a specific IPv4 entry', [['set ipv4-trusthost 192.0.2.10 255.255.255.255']]],
         ['an explicit IPv4 type', [['set type ipv4-trusthost', 'set ipv4-trusthost 198.51.100.0 255.255.255.0']]],
-        ['an any-address entry beside a specific one', [['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
         ['IPv4 and IPv6 entries', [['set ipv4-trusthost 192.0.2.10 255.255.255.255'], ['set type ipv6-trusthost', 'set ipv6-trusthost 2001:db8::/64']]],
+        ['a specific entry whose any-address value is replaced', [['set ipv4-trusthost 0.0.0.0 0.0.0.0', 'set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
+        ['entries of another type beside a specific one', [['set type other', 'set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
       ])('passes an API user restricted by %s', (_case, entries) => {
         expect(runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)))).toMatchObject([
           { passed: true, nodeId: 'config system api-user' },
         ]);
+      });
+
+      test.each([
+        ['0.0.0.0 0.0.0.0', [['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']], 'IPv4', 'entry 1 (ipv4-trusthost 0.0.0.0 0.0.0.0)'],
+        ['0.0.0.0/0', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set ipv4-trusthost 0.0.0.0/0']], 'IPv4', 'entry 2 (ipv4-trusthost 0.0.0.0/0)'],
+        ['an entry left empty', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], []], 'IPv4', 'entry 2 (ipv4-trusthost not set, so the default 0.0.0.0 0.0.0.0)'],
+        ['an empty value', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set ipv4-trusthost ""']], 'IPv4', 'entry 2 (ipv4-trusthost "" (empty, so the default))'],
+        ['::/0', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set type ipv6-trusthost', 'set ipv6-trusthost ::/0']], 'IPv6', 'entry 2 (ipv6-trusthost ::/0)'],
+        ['an IPv6 entry left empty', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set type ipv6-trusthost']], 'IPv6', 'entry 2 (ipv6-trusthost not set, so the default ::/0)'],
+        ['0.0.0.0/0 beside IPv6 entries only', [['set type ipv6-trusthost', 'set ipv6-trusthost 2001:db8::/64'], ['set ipv4-trusthost 0.0.0.0/0']], 'IPv4', 'entry 2 (ipv4-trusthost 0.0.0.0/0)'],
+      ])('reports an API user with a trusted host entry of %s beside restricting ones (it passed before)', (_case, entries, family, named) => {
+        const results = runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)));
+        expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "api1"' }]);
+        expect(results[0]?.message).toContain(`API user "api1" has a "config trusthost" entry that admits every ${family} address: ${named}.`);
+        expect(results[0]?.message).toContain('"Allow all (0.0.0.0/0)" is not allowed');
+        expect(results[0]?.message).toContain(`so such an entry may defeat the user's other entries for ${family} access`);
+      });
+
+      test('names every open entry and both families in one finding', () => {
+        const entries = [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set type ipv6-trusthost', 'set ipv6-trusthost ::/0']];
+        const results = runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)));
+        expect(results).toHaveLength(1);
+        expect(results[0]?.message).toContain('admits every IPv4 and IPv6 address: entry 2 (ipv4-trusthost 0.0.0.0 0.0.0.0); entry 3 (ipv6-trusthost ::/0).');
       });
 
       test('reports an API user limited only by IPv6 trusted hosts at info', () => {
@@ -1445,6 +1491,30 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
       });
 
       test.each([
+        ['sctp-portrange 1-65535', 'every SCTP destination port (sctp-portrange 1-65535)'],
+        ['sctp-portrange 0-65535', 'every SCTP destination port (sctp-portrange 0-65535)'],
+        ['sctp-portrange 1-30000 30001-65535:1-65535', 'every SCTP destination port (sctp-portrange 1-30000 30001-65535:1-65535)'],
+        ['protocol TCP/UDP/UDP-Lite/SCTP\n        set udplite-portrange 1-65535', 'every UDP-Lite destination port (udplite-portrange 1-65535)'],
+        ['tcp-portrange 443\n        set udp-portrange 0-65535\n        set sctp-portrange 0-65535', 'every UDP and SCTP destination port (udp-portrange 0-65535, sctp-portrange 0-65535)'],
+        ['tcp-portrange 1-65535\n        set udp-portrange 1-65535\n        set sctp-portrange 1-65535', 'every TCP, UDP and SCTP destination port (tcp-portrange 1-65535, udp-portrange 1-65535, sctp-portrange 1-65535)'],
+      ])('a custom service with %s is reported for that protocol (it passed before)', (range, covers) => {
+        const config = `${services('custom', { wide: [`set ${range}`] })}${usingService('wide')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "wide", which covers ${covers}.`);
+      });
+
+      test.each([
+        ['an SCTP range that leaves ports out', ['set sctp-portrange 1-3867 3869-65535']],
+        ['a single SCTP port', ['set sctp-portrange 3868']],
+        ['an SCTP range with protocol ICMP', ['set protocol ICMP', 'set sctp-portrange 1-65535']],
+        ['an SCTP range with a destination address range', ['set sctp-portrange 1-65535', 'set iprange 192.0.2.1-192.0.2.9']],
+      ])('a custom service with %s is not reported', (_case, lines) => {
+        const config = `${services('custom', { svc: lines })}${usingService('svc')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test.each([
         ['a range that leaves ports out', ['set tcp-portrange 1-1024 1025-65534']],
         ['a range that starts at 2', ['set tcp-portrange 2-65535']],
         ['a single port', ['set tcp-portrange 443']],
@@ -1478,6 +1548,18 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         const failures = failuresOf(NoAnyServicePolicy, config);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
         expect(failures[0]?.message).toContain(`uses custom service "ip-one", which covers ${covers} (protocol IP, protocol-number ${number}).`);
+      });
+
+      test.each([
+        ['132', 'every SCTP port'],
+        ['136', 'every UDP-Lite port'],
+      ])('a custom service with protocol IP and protocol-number %s is reported like a range of every port (it passed before)', (number, covers) => {
+        const config = `${services('custom', { 'ip-one': ['set protocol IP', `set protocol-number ${number}`] })}${usingService('ip-one')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "ip-one", which covers ${covers} (protocol IP, protocol-number ${number}).`);
+        const ranged = `${services('custom', { 'ip-one': ['set protocol IP', `set protocol-number ${number}`, 'set iprange 192.0.2.1-192.0.2.9'] })}${usingService('ip-one')}`;
+        expect(runRule(NoAnyServicePolicy, ranged)).toMatchObject([{ passed: true }]);
       });
 
       test.each([
@@ -1539,6 +1621,71 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set name "deny"'], ['set action accept', 'set status disable']])))
           .toMatchObject([{ passed: true }]);
         expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept']]))).toMatchObject([{ passed: true }]);
+      });
+
+      test.each([
+        ['enforcement left at its default', ['set application 15832']],
+        ['enforce-default-app-port disable', ['set application 15832', 'set enforce-default-app-port disable']],
+      ])('an application policy with %s and no service passes; the VDOM setting is not read', (_case, lines) => {
+        const settings = 'config system settings\n    set default-app-port-as-service disable\nend\n';
+        expect(runRule(NoAnyServicePolicy, `${settings}${policyTable('security-policy', [['set action accept', ...lines]])}`)).toMatchObject([{ passed: true }]);
+      });
+
+      test('an application policy with enforcement off judges its service as written', () => {
+        const failures = failuresOf(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', 'set application 16060', 'set enforce-default-app-port disable', 'set service "ALL_TCP"']]));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('Security policy 1 (action accept) uses the "ALL_TCP" (every TCP port) service.');
+        const narrow = policyTable('security-policy', [['set action accept', 'set application 16060', 'set enforce-default-app-port disable', 'set service "SSH"']]);
+        expect(runRule(NoAnyServicePolicy, narrow)).toMatchObject([{ passed: true }]);
+      });
+    });
+
+    describe('the consolidated policy table (FortiOS 6.2 consolidated mode)', () => {
+      const consolidated = (entries: string[][]) => policyTable('consolidated policy', entries.map((lines) => ['set srcaddr4 "all"', 'set dstaddr4 "all"', ...lines]));
+
+      test('an accept entry using ALL is a warning at its edit line (it was not read before)', () => {
+        const failures = failuresOf(NoAnyServicePolicy, consolidated([['set action accept', 'set service "HTTPS"'], ['set action accept', 'set service "ALL"']]));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 2' }]);
+        expect(failures[0]?.message).toContain('Consolidated policy 2 (action accept) uses the "ALL" (any protocol) service.');
+      });
+
+      test('ipsec entries, negated lists and groups are judged as in the policy table', () => {
+        const groups = 'config firewall service group\n    edit "out"\n        set member "DNS" "ALL_UDP"\n    next\nend\n';
+        const failures = failuresOf(NoAnyServicePolicy, `${groups}${consolidated([
+          ['set action ipsec', 'set service "ALL_TCP"'],
+          ['set action accept', 'set service "HTTPS"', 'set service-negate enable'],
+          ['set action accept', 'set service "out"'],
+        ])}`);
+        expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2', 'edit 3']);
+        expect(failures[1]?.message).toContain('negates its service list');
+        expect(failures[2]?.message).toContain('service group "out", which holds the "ALL_UDP" (every UDP port) service');
+      });
+
+      test('an entry with ALL and no action is an info that names the service (it passed before)', () => {
+        const results = failuresOf(NoAnyServicePolicy, consolidated([
+          ['set service "ALL"'],
+          ['set action accept', 'unset action', 'set service "ALL_TCP"'],
+          ['set service "HTTPS"', 'set service-negate enable'],
+        ]));
+        expect(results.map((r) => [r.nodeId, r.level])).toEqual([['edit 1', 'info'], ['edit 2', 'info'], ['edit 3', 'info']]);
+        expect(results[0]?.message).toContain('Consolidated policy 1 uses the "ALL" (any protocol) service, but it sets no action, and the consolidated policy references read (6.2.9 and 6.4.0) give no default action');
+        expect(results[0]?.message).toContain('Set "action" explicitly, and consider specifying exact services.');
+        expect(results[1]?.message).toContain('the "ALL_TCP" (every TCP port) service');
+        expect(results[2]?.message).toContain('negates its service list (service-negate enable), so it matches every service except the ones listed, but it sets no action');
+      });
+
+      test('in the policy table, an entry with no action still takes the deny default and passes', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set service "ALL"']]))).toMatchObject([{ passed: true }]);
+      });
+
+      test('deny, disabled and narrow entries pass', () => {
+        const results = runRule(NoAnyServicePolicy, consolidated([
+          ['set service "HTTPS"'],
+          ['set action deny', 'set service "ALL"'],
+          ['set action accept', 'set status disable', 'set service "ALL"'],
+          ['set action accept', 'set service "HTTPS" "DNS"'],
+        ]));
+        expect(results).toMatchObject([{ passed: true, nodeId: 'config firewall consolidated policy' }]);
       });
     });
   });
@@ -2091,7 +2238,7 @@ end`;
     });
 
     test('other log blocks give no result', () => {
-      for (const block of ['config log syslogd filter', 'config log fortianalyzer-cloud override-setting', 'config log fortianalyzer filter']) {
+      for (const block of ['config log syslogd filter', 'config log fortianalyzer filter']) {
         expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
       }
     });
@@ -2102,10 +2249,191 @@ end`;
       expect(failures.map((f) => f.nodeId)).toEqual(['config log syslogd override-setting', 'config log fortianalyzer override-setting']);
       expect(new Set(failures.map((f) => f.loc?.startLine)).size).toBe(2);
     });
+
+    describe('certificate verification and the minimum TLS version', () => {
+      const fazReliable = (lines: string) => faz('config log fortianalyzer setting', `\n    set reliable enable${lines}`);
+      const withGlobal = (setting: string, destination: string) =>
+        `config system global\n    set hostname "fw"\n${setting}end\n${destination}`;
+
+      test.each([
+        ['config log fortianalyzer setting', 'set reliable enable\n    set certificate-verification disable'],
+        ['config log fortianalyzer3 override-setting', 'set reliable enable\n    set certificate-verification DISABLE'],
+        ['config log fortianalyzer-cloud setting', 'set certificate-verification disable'],
+      ])('%s with certificate-verification turned off is a warning (it passed or was info before)', (block, lines) => {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, `\n    ${lines}`));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: block }]);
+        expect(failures[0]?.message).toContain("does not verify the collector's certificate (certificate-verification");
+        expect(failures[0]?.message).toContain('Use certificate-verification enable.');
+        expect(failures[0]?.message).not.toContain('Set reliable enable');
+        expect(failures[0]?.message).not.toContain('could not confirm');
+      });
+
+      test('certificate-verification enable, or a disable set back with unset, passes (the default is enable)', () => {
+        for (const lines of ['\n    set certificate-verification enable', '\n    set certificate-verification disable\n    unset certificate-verification']) {
+          expect(failuresOf(LogTransportEncrypted, fazReliable(lines))).toEqual([]);
+        }
+      });
+
+      test('syslog has no certificate-verification setting, so the line is not read there', () => {
+        const config = `config log syslogd setting\n    set status enable\n    set mode reliable\n    set enc-algorithm high\n    set certificate-verification disable\nend\n`;
+        expect(failuresOf(LogTransportEncrypted, config)).toEqual([]);
+      });
+
+      test.each([
+        ['config log fortianalyzer setting', 'set reliable enable\n    set ssl-min-proto-version TLSv1-1'],
+        ['config log fortianalyzer2 setting', 'set reliable enable\n    set ssl-min-proto-version SSLv3'],
+        ['config log fortianalyzer-cloud setting', 'set ssl-min-proto-version tlsv1'],
+        ['config log syslogd setting', 'set mode reliable\n    set enc-algorithm high\n    set ssl-min-proto-version TLSv1-1'],
+        ['config log syslogd2 override-setting', 'set mode reliable\n    set enc-algorithm high-medium\n    set ssl-min-proto-version "TLSv1"'],
+        ['config log fortiguard setting', 'set ssl-min-proto-version TLSv1-1'],
+      ])('%s accepting a protocol below TLS 1.2 is a warning (it passed or was info before)', (block, lines) => {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, `\n    ${lines}`));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: block }]);
+        expect(failures[0]?.message).toContain('accepts protocol versions below TLS 1.2 (ssl-min-proto-version ');
+        expect(failures[0]?.message).toContain('ssl-min-proto-version TLSv1-2 or later');
+      });
+
+      test.each(['TLSv1-2', 'TLSv1-3', 'default'])('ssl-min-proto-version %s passes when config system global is at its default', (version) => {
+        expect(failuresOf(LogTransportEncrypted, withGlobal('', fazReliable(`\n    set ssl-min-proto-version ${version}`)))).toEqual([]);
+      });
+
+      test('a destination at default follows a global ssl-min-proto-version below TLS 1.2', () => {
+        for (const own of ['', '\n    set ssl-min-proto-version default']) {
+          const failures = failuresOf(LogTransportEncrypted, withGlobal('    set ssl-min-proto-version TLSv1-1\n', fazReliable(own)));
+          expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log fortianalyzer setting' }]);
+          expect(failures[0]?.message).toContain('follows ssl-min-proto-version TLSv1-1 in config system global');
+          expect(failures[0]?.message).toContain(own === '' ? 'ssl-min-proto-version is not set, and its default' : 'ssl-min-proto-version default follows');
+        }
+        const syslog = `config log syslogd setting\n    set status enable\n    set mode reliable\n    set enc-algorithm high\nend\n`;
+        expect(failuresOf(LogTransportEncrypted, withGlobal('    set ssl-min-proto-version SSLv3\n', syslog))).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test('an explicit TLSv1-2 on the destination overrides a weak global value', () => {
+        const config = withGlobal('    set ssl-min-proto-version TLSv1\n', fazReliable('\n    set ssl-min-proto-version TLSv1-2'));
+        expect(failuresOf(LogTransportEncrypted, config)).toEqual([]);
+      });
+
+      test('a global TLSv1-2, or a global line set back with unset, is not reported', () => {
+        for (const setting of ['    set ssl-min-proto-version TLSv1-2\n', '    set ssl-min-proto-version TLSv1\n    unset ssl-min-proto-version\n']) {
+          expect(failuresOf(LogTransportEncrypted, withGlobal(setting, fazReliable('')))).toEqual([]);
+        }
+      });
+
+      test('the global value is read under config global in a VDOM layout', () => {
+        const config = `config global\nconfig system global\n    set ssl-min-proto-version TLSv1-1\nend\nend\nconfig vdom\nedit root\n${fazReliable('').replace('setting', 'override-setting')}next\nend\n`;
+        const failures = failuresOf(LogTransportEncrypted, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log fortianalyzer override-setting' }]);
+        expect(failures[0]?.message).toContain('in config system global');
+      });
+
+      test('syslog over UDP keeps its single without-TLS finding; the TLS version is not added', () => {
+        const config = withGlobal('    set ssl-min-proto-version TLSv1\n', `config log syslogd setting\n    set status enable\n    set enc-algorithm high\nend\n`);
+        const failures = failuresOf(LogTransportEncrypted, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('without TLS');
+        expect(failures[0]?.message).not.toContain('below TLS 1.2');
+      });
+
+      test('FortiAnalyzer names every problem in one finding, and the fix names each setting', () => {
+        const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm low\n    set certificate-verification disable\n    set ssl-min-proto-version TLSv1-1'));
+        expect(failures).toHaveLength(1);
+        const message = failures[0]?.message ?? '';
+        expect(message).toContain('does not use reliable logging');
+        expect(message).toContain('low-strength ciphers (enc-algorithm low)');
+        expect(message).toContain('certificate-verification disable');
+        expect(message).toContain('(ssl-min-proto-version TLSv1-1)');
+        expect(message).toContain('Set reliable enable and use enc-algorithm high or high-medium, with certificate-verification enable and ssl-min-proto-version TLSv1-2 or later.');
+      });
+    });
+
+    describe('FortiCloud (config log fortiguard setting) and WebTrends', () => {
+      test('FortiCloud is judged like FortiAnalyzer Cloud: low or off is a warning, otherwise an info (it had no result before)', () => {
+        for (const [line, level, text] of [
+          ['\n    set enc-algorithm low', 'warning', 'low-strength'],
+          ['\n    set enc-algorithm disable', 'warning', 'turns SSL encryption off'],
+          ['', 'info', 'enc-algorithm high, the FortiOS default'],
+          ['\n    set enc-algorithm high-medium', 'info', 'could not confirm'],
+        ] as const) {
+          const failures = failuresOf(LogTransportEncrypted, faz('config log fortiguard setting', line));
+          expect(failures).toMatchObject([{ level, nodeId: 'config log fortiguard setting' }]);
+          expect(failures[0]?.message).toContain(text);
+        }
+        const info = failuresOf(LogTransportEncrypted, faz('config log fortiguard setting', ''));
+        expect(info[0]?.message).toContain('FortiCloud has no reliable setting');
+      });
+
+      test('FortiCloud has no certificate-verification setting, so the line is not read there', () => {
+        const failures = failuresOf(LogTransportEncrypted, faz('config log fortiguard setting', '\n    set certificate-verification disable'));
+        expect(failures).toMatchObject([{ level: 'info' }]);
+      });
+
+      test('an enabled WebTrends destination is a warning that says it has no encryption setting (it had no result before)', () => {
+        const failures = failuresOf(LogTransportEncrypted, `config log webtrends setting\n    set status enable\n    set server "192.0.2.80"\nend\n`);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log webtrends setting', loc: { startLine: 0 } }]);
+        expect(failures[0]?.message).toContain('no encryption setting (only status and server)');
+      });
+
+      test('FortiCloud and WebTrends that are not enabled pass', () => {
+        for (const block of ['config log fortiguard setting', 'config log webtrends setting']) {
+          for (const status of ['', '\n    set status disable']) {
+            expect(runRule(LogTransportEncrypted, `${block}${status}\n    set server "192.0.2.80"\nend\n`)).toMatchObject([{ passed: true, level: 'info' }]);
+          }
+        }
+      });
+
+      test('their filter blocks give no result', () => {
+        for (const block of ['config log fortiguard filter', 'config log fortianalyzer-cloud filter', 'config log webtrends filter']) {
+          expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
+        }
+      });
+    });
+
+    describe('the VDOM override blocks of FortiAnalyzer Cloud and FortiCloud', () => {
+      const vdom = (body: string) => `config vdom\nedit root\n${body}next\nend\n`;
+      const fazCloud = 'config log fortianalyzer-cloud override-setting\n    set status enable\nend\n';
+      const fortiCloud = (override: string) => `config log fortiguard override-setting\n${override}    set status enable\nend\n`;
+
+      test('an enabled FortiAnalyzer Cloud override block that faz-override puts in use is an info (it had no result before)', () => {
+        const results = runRule(LogTransportEncrypted, vdom(`config log setting\n    set faz-override enable\nend\n${fazCloud}`));
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config log fortianalyzer-cloud override-setting' }]);
+        expect(results[0]?.message).toContain('in VDOM "root" is enabled and in use (faz-override is enabled in "config log setting")');
+        expect(results[0]?.message).toContain('gives this override block no encryption setting, so the rule could not confirm that the FortiAnalyzer Cloud logs it sends are encrypted in transit');
+      });
+
+      test('an enabled FortiCloud override block with override enable is an info (it had no result before)', () => {
+        const results = runRule(LogTransportEncrypted, vdom(fortiCloud('    set override enable\n')));
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config log fortiguard override-setting' }]);
+        expect(results[0]?.message).toContain('in use (config log fortiguard override-setting has override enable)');
+        expect(results[0]?.message).toContain('the FortiCloud logs it sends');
+      });
+
+      test('an inherited low enc-algorithm in the global block does not make the override block a warning', () => {
+        const config = `config global\nconfig log fortiguard setting\n    set status enable\n    set enc-algorithm low\nend\nend\n${vdom(fortiCloud('    set override enable\n'))}`;
+        const override = runRule(LogTransportEncrypted, config).filter((r) => r.nodeId === 'config log fortiguard override-setting');
+        expect(override).toMatchObject([{ passed: false, level: 'info' }]);
+      });
+
+      test('an enabled override block the VDOM does not use passes, naming the switch that is off', () => {
+        const unusedFaz = runRule(LogTransportEncrypted, vdom(fazCloud));
+        expect(unusedFaz).toMatchObject([{ passed: true, level: 'info' }]);
+        expect(unusedFaz[0]?.message).toContain('is not used, because faz-override is not enabled in "config log setting" (default disable)');
+        const unusedCloud = runRule(LogTransportEncrypted, vdom(fortiCloud('    set override disable\n')));
+        expect(unusedCloud).toMatchObject([{ passed: true, level: 'info' }]);
+        expect(unusedCloud[0]?.message).toContain('is not used, because its override setting is not enabled');
+      });
+
+      test('an override block that is not enabled passes', () => {
+        for (const block of ['config log fortianalyzer-cloud override-setting', 'config log fortiguard override-setting']) {
+          expect(runRule(LogTransportEncrypted, vdom(`config log setting\n    set faz-override enable\nend\n${block}\n    set override enable\n    set status disable\nend\n`))).toMatchObject([
+            { passed: true, level: 'info' },
+          ]);
+        }
+      });
+    });
   });
 
   describe('FGT-LOG-003: event logging is enabled', () => {
-    const memoryOn = `config log memory setting\n    set status enable\nend\n`;
+    const memoryOn = `config log memory setting\n    set status enable\nend\nconfig log memory filter\n    set severity information\nend\n`;
     const localOff = `config log memory setting\n    set status disable\nend\nconfig log disk setting\n    set status disable\nend\n`;
 
     test('an absent eventfilter passes at config system global (defaults enable), naming the log device found on', () => {
@@ -2171,6 +2499,12 @@ config log setting
 end
 `;
 
+      /** The config log setting switch that puts an override-setting block in use; nothing for a global block. */
+      const overrideOn = (block: string) => {
+        if (!block.endsWith('override-setting')) return '';
+        return `config log setting\n    set ${block.includes('fortianalyzer') ? 'faz' : 'syslog'}-override enable\nend\n`;
+      };
+
       test('memory, disk and null device off with no remote destination is one warning at the memory block', () => {
         const failures = failuresOf(EventLoggingEnabled, allOff);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting', loc: { startLine: 4 } }]);
@@ -2187,7 +2521,7 @@ end
       test.each([
         ['config log disk setting', 'config log disk setting\n    set status enable\nend\n'],
         ['config log syslogd setting', 'config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\n'],
-        ['config log syslogd3 override-setting', 'config log syslogd3 override-setting\n    set status enable\n    set server "syslog.example.com"\nend\n'],
+        ['config log syslogd3 override-setting', 'config log setting\n    set syslog-override enable\nend\nconfig log syslogd3 override-setting\n    set status enable\n    set server "syslog.example.com"\nend\n'],
         ['config log fortianalyzer2 setting', 'config log fortianalyzer2 setting\n    set status enable\n    set server "192.0.2.51"\nend\n'],
         ['config log fortianalyzer-cloud setting', 'config log fortianalyzer-cloud setting\n    set status enable\nend\n'],
         ['config log fortiguard setting', 'config log fortiguard setting\n    set status enable\nend\n'],
@@ -2205,7 +2539,7 @@ end
         ['config log fortianalyzer3 override-setting', ''],
         ['config log webtrends setting', ''],
       ])('%s enabled with no server keeps nothing, and the warning names it (it counted before)', (block, server) => {
-        const failures = failuresOf(EventLoggingEnabled, `${allOff}${block}\n    set status enable${server}\nend\n`);
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}${overrideOn(block)}${block}\n    set status enable${server}\nend\n`);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
         expect(failures[0]?.message).toContain(`${block} has status enable but no server (server has no default)`);
       });
@@ -2217,7 +2551,7 @@ end
         ['config log webtrends setting', '::', '::'],
         ['config log fortianalyzer2 override-setting', '0:0:0:0:0:0:0:0', '0:0:0:0:0:0:0:0'],
       ])('%s with server %s (the unspecified address) keeps nothing, and the warning names it (it counted before)', (block, written, server) => {
-        const failures = failuresOf(EventLoggingEnabled, `${allOff}${block}\n    set status enable\n    set server ${written}\nend\n`);
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}${overrideOn(block)}${block}\n    set status enable\n    set server ${written}\nend\n`);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
         expect(failures[0]?.message).toContain(`${block} has status enable but server ${server}, the unspecified address, which names no host`);
       });
@@ -2276,6 +2610,9 @@ end
 ${global}${localOff}end
 config vdom
 edit root
+config log setting
+    set syslog-override enable
+end
 config log syslogd override-setting
     set status enable
     set server "192.0.2.50"
@@ -2296,6 +2633,200 @@ end
       test('a VDOM sees a device turned on in the global section', () => {
         const config = `config global\n${global}${localOff}config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\nend\nconfig vdom\nedit root\nnext\nedit dmz\nnext\nend\n`;
         expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+      });
+
+      describe('VDOM override switches (faz-override, syslog-override, override)', () => {
+        const fazGlobal = 'config log fortianalyzer setting\n    set status enable\n    set server "192.0.2.51"\nend\n';
+        const vdoms = (globalBody: string, root: string, dmz = '') =>
+          `config global\n${global}${localOff}${globalBody}end\nconfig vdom\nedit root\n${root}next\nedit dmz\n${dmz}next\nend\n`;
+        const logSetting = (line: string) => `config log setting\n    ${line}\nend\n`;
+
+        test('a VDOM whose faz-override is on does not count the global FortiAnalyzer (it did before)', () => {
+          const dmz = `${logSetting('set faz-override enable')}config log fortianalyzer override-setting\n    set status disable\nend\n`;
+          const failures = failuresOf(EventLoggingEnabled, vdoms(fazGlobal, '', dmz));
+          expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+          expect(failures[0]?.message).toMatch(/^In VDOM "dmz", no log device keeps records/);
+          expect(failures[0]?.message).toContain('config log fortianalyzer setting has status enable but does not apply, because faz-override is enabled in "config log setting", which sends these logs to the override-setting blocks instead');
+        });
+
+        test('with faz-override on, the VDOM counts its own enabled override block', () => {
+          const dmz = `${logSetting('set faz-override enable')}config log fortianalyzer2 override-setting\n    set status enable\n    set server "198.51.100.7"\nend\n`;
+          const results = runRule(EventLoggingEnabled, vdoms('', '', dmz));
+          expect(results.filter((r) => !r.passed)).toMatchObject([{ message: expect.stringMatching(/^In VDOM "root", no log device/) }]);
+        });
+
+        test('an enabled override block is not used while its switch is off (it counted before)', () => {
+          const root = 'config log syslogd override-setting\n    set status enable\n    set server "192.0.2.50"\nend\n';
+          const failures = failuresOf(EventLoggingEnabled, vdoms('', root));
+          expect(failures[0]?.message).toMatch(/^In VDOM "root", no log device keeps records/);
+          expect(failures[0]?.message).toContain('config log syslogd override-setting has status enable but is not used, because syslog-override is not enabled in "config log setting" (default disable)');
+          // syslog-override disable written out, or set and then unset, is the same
+          for (const line of ['set syslog-override disable', 'set syslog-override enable\n    unset syslog-override']) {
+            expect(failuresOf(EventLoggingEnabled, vdoms('', `${logSetting(line)}${root}`))[0]?.message).toContain('is not used, because syslog-override');
+          }
+        });
+
+        test('each switch covers its own destinations: syslog-override leaves the global FortiAnalyzer in use', () => {
+          const dmz = logSetting('set syslog-override enable');
+          expect(failuresOf(EventLoggingEnabled, vdoms(fazGlobal, '', dmz))).toEqual([]);
+        });
+
+        test('faz-override also takes FortiAnalyzer Cloud to the VDOM override block', () => {
+          const cloud = 'config log fortianalyzer-cloud setting\n    set status enable\nend\n';
+          const off = failuresOf(EventLoggingEnabled, vdoms(cloud, '', logSetting('set faz-override enable')));
+          expect(off[0]?.message).toContain('config log fortianalyzer-cloud setting has status enable but does not apply, because faz-override is enabled');
+          const own = `${logSetting('set faz-override enable')}config log fortianalyzer-cloud override-setting\n    set status enable\nend\n`;
+          expect(failuresOf(EventLoggingEnabled, vdoms(cloud, own, own))).toEqual([]);
+        });
+
+        test('FortiCloud follows the override setting of its own override block', () => {
+          const forticloud = 'config log fortiguard setting\n    set status enable\nend\n';
+          const replaced = failuresOf(EventLoggingEnabled, vdoms(forticloud, '', 'config log fortiguard override-setting\n    set override enable\n    set status disable\nend\n'));
+          expect(replaced[0]?.message).toContain('config log fortiguard setting has status enable but does not apply, because config log fortiguard override-setting has override enable');
+          const unused = failuresOf(EventLoggingEnabled, vdoms('', 'config log fortiguard override-setting\n    set status enable\nend\n'));
+          expect(unused[0]?.message).toContain('config log fortiguard override-setting has status enable but is not used, because its override setting is not enabled (default disable)');
+          expect(unused[0]?.message).toMatch(/^In VDOM "root"/);
+        });
+
+        test('the 6.0 form, override enable in the FortiAnalyzer override block, puts it in use', () => {
+          const own = 'config log fortianalyzer override-setting\n    set override enable\n    set status enable\n    set server "198.51.100.7"\nend\n';
+          expect(failuresOf(EventLoggingEnabled, vdoms('', own, own))).toEqual([]);
+        });
+
+        test('without VDOMs, the root config log setting decides', () => {
+          const config = `${allOff}config log setting\n    set faz-override enable\nend\n${fazGlobal}`;
+          expect(failuresOf(EventLoggingEnabled, config)[0]?.message).toContain('config log fortianalyzer setting has status enable but does not apply');
+          expect(failuresOf(EventLoggingEnabled, `${config}config log fortianalyzer override-setting\n    set status enable\n    set server "198.51.100.7"\nend\n`)).toEqual([]);
+        });
+      });
+
+      describe('log filters (severity)', () => {
+        const memoryFilter = (severity: string) => `config log memory filter\n    set severity ${severity}\nend\n`;
+        const memoryEnabled = (rest: string) => `${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status disable\nend\n${rest}`;
+
+        test.each(['emergency', 'alert', 'critical', 'error', 'WARNING', 'notification'])(
+          'memory logging with filter severity %s keeps no information-level events: a warning (it passed before)',
+          (severity) => {
+            const failures = failuresOf(EventLoggingEnabled, memoryEnabled(memoryFilter(severity)));
+            expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+            expect(failures[0]?.message).toContain(`memory logging drops information-level events (config log memory filter severity ${severity.toLowerCase()} keeps only that severity and above), disk logging is off (status disable), and no remote`);
+            expect(failures[0]?.message).toContain('with a filter severity of information or debug');
+          }
+        );
+
+        test.each([
+          ['information', memoryFilter('information')],
+          ['debug', memoryFilter('debug')],
+          ['a value the rule does not know', memoryFilter('verbose')],
+        ])('memory logging with %s keeps records', (_case, filter) => {
+          expect(failuresOf(EventLoggingEnabled, memoryEnabled(filter))).toEqual([]);
+        });
+
+        describe('memory filter with no severity line (documents disagree from FortiOS 7.0)', () => {
+          // The CLI gives the engine the file's text, which holds the header; parse alone does not.
+          const scanned = (config: string) =>
+            new RuleEngine()
+              .run(ConfigDocument.from({ roots: parseFortigate(config), text: config, vendor: FortinetFortiGateSchema }), [EventLoggingEnabled])
+              .filter((r) => r.ruleId === EventLoggingEnabled.id && !r.passed);
+          const header = (release: string) => `#config-version=FGT60F-${release}-FW-build1639-240313:opmode=0:vdom=0:user=admin\n`;
+          const disputed = 'config log memory filter sets no severity, and Fortinet\'s documents disagree on its default from FortiOS 7.0';
+
+          test('memory as the only device on a 7.2 header is an info at the memory block that names severity information', () => {
+            const failures = scanned(`${header('7.2.8')}${memoryEnabled('')}`);
+            expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory setting' }]);
+            expect(failures[0]?.message).toContain(`config log memory setting has status enable, but ${disputed}`);
+            expect(failures[0]?.message).toContain('a Fortinet technical tip says memory logging keeps only warning and above');
+            expect(failures[0]?.message).toContain('this configuration is FortiOS 7.2.8');
+            expect(failures[0]?.message).toContain('set "severity information"');
+            expect(failures[0]?.message).not.toContain('differs between FortiGate models');
+          });
+
+          test.each([
+            ['no header', ''],
+            ['a 7.0.0 header', '7.0.0'],
+            ['an 8.0 header', '8.0.1'],
+          ])('with %s it is an info too', (_case, release) => {
+            const failures = scanned(`${release ? header(release) : ''}${memoryEnabled('')}`);
+            expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory setting' }]);
+            expect(failures[0]?.message).toContain(disputed);
+          });
+
+          test.each([
+            ['a 6.4 header', header('6.4.15'), ''],
+            ['the older 6.2 header form', '#config-version=FortiGate-VM64 v6.2.3,build1066,191218 (GA):opmode=1:vdom=0:user=demo\n', ''],
+            ['severity information on a 7.2 header', header('7.2.8'), memoryFilter('information')],
+            ['severity debug on a 7.2 header', header('7.2.8'), memoryFilter('debug')],
+          ])('with %s, memory logging keeps records', (_case, head, filter) => {
+            expect(scanned(`${head}${memoryEnabled(filter)}`)).toEqual([]);
+          });
+
+          test.each([
+            ['disk logging', `${header('7.2.8')}${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status enable\nend\n`],
+            ['a syslog server', `${header('7.2.8')}${memoryEnabled('config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\n')}`],
+          ])('with %s also keeping records it passes', (_case, config) => {
+            expect(scanned(config)).toEqual([]);
+          });
+
+          test.each([
+            ['severity set and then unset', 'config log memory filter\n    set severity emergency\n    unset severity\nend\n'],
+            ['a filter of another destination only', 'config log disk filter\n    set severity emergency\nend\n'],
+          ])('%s leaves the memory severity unset: pass on 6.4, info on 7.2', (_case, filter) => {
+            expect(scanned(`${header('6.4.15')}${memoryEnabled(filter)}`)).toEqual([]);
+            expect(scanned(`${header('7.2.8')}${memoryEnabled(filter)}`)).toMatchObject([{ level: 'info' }]);
+          });
+
+          test('beside a disk block that does not set status, both are named in one info', () => {
+            const config = `${header('7.2.8')}${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set max-log-file-size 100\nend\n`;
+            const failures = scanned(config);
+            expect(failures).toMatchObject([{ level: 'info' }]);
+            expect(failures[0]?.message).toContain(`${disputed}`);
+            expect(failures[0]?.message).toContain('config log disk setting does not set status');
+            expect(failures[0]?.message).toContain('differs between FortiGate models');
+          });
+
+          test('memory logging that is off is not disputed: memory and disk off stays a warning', () => {
+            const config = `${header('7.2.8')}${global}config log memory setting\n    set status disable\nend\nconfig log disk setting\n    set status disable\nend\n`;
+            expect(scanned(config)).toMatchObject([{ level: 'warning' }]);
+          });
+        });
+
+        test('a filtered memory device whose status is unset is a warning, not an info', () => {
+          const config = `${global}config log memory setting\n    unset status\nend\nconfig log disk setting\n    set status disable\nend\n${memoryFilter('alert')}`;
+          expect(failuresOf(EventLoggingEnabled, config)).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+        });
+
+        test('a filtered memory device beside an absent disk block is named in the info', () => {
+          const failures = failuresOf(EventLoggingEnabled, `${global}${memoryFilter('emergency')}`);
+          expect(failures).toMatchObject([{ level: 'info', absent: true }]);
+          expect(failures[0]?.message).toContain('config log disk setting is not in the configuration');
+          expect(failures[0]?.message).toContain('models; memory logging drops information-level events (config log memory filter severity emergency keeps only that severity and above), and no remote');
+        });
+
+        test('a remote destination whose filter is above information keeps nothing, and the warning names the filter', () => {
+          const config = `${allOff}config log fortianalyzer setting\n    set status enable\n    set server "192.0.2.51"\nend\nconfig log fortianalyzer filter\n    set severity critical\nend\n`;
+          const failures = failuresOf(EventLoggingEnabled, config);
+          expect(failures).toMatchObject([{ level: 'warning' }]);
+          expect(failures[0]?.message).toContain('config log fortianalyzer setting has status enable but its filter keeps only messages of severity critical and above (config log fortianalyzer filter severity critical), so it drops information-level events');
+        });
+
+        test('each destination has its own filter: a syslogd2 filter leaves syslogd in use', () => {
+          const config = `${allOff}config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\nconfig log syslogd2 filter\n    set severity emergency\nend\n`;
+          expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+        });
+
+        test('an override block is judged by its override-filter', () => {
+          const body = (severity: string) => `config log setting\n    set faz-override enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set server "198.51.100.7"\nend\nconfig log fortianalyzer override-filter\n    set severity ${severity}\nend\n`;
+          const config = (severity: string) => `config global\n${global}${localOff}end\nconfig vdom\nedit root\n${body(severity)}next\nend\n`;
+          expect(failuresOf(EventLoggingEnabled, config('information'))).toEqual([]);
+          expect(failuresOf(EventLoggingEnabled, config('alert'))[0]?.message).toContain('(config log fortianalyzer override-filter severity alert)');
+        });
+
+        test("a VDOM's own memory filter comes before the one outside config vdom", () => {
+          const config = `config global\n${global}${memoryFilter('information')}end\nconfig vdom\nedit root\nconfig log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status disable\nend\n${memoryFilter('emergency')}next\nedit dmz\nconfig log memory setting\n    set status enable\nend\nnext\nend\n`;
+          const failures = failuresOf(EventLoggingEnabled, config);
+          expect(failures).toHaveLength(1);
+          expect(failures[0]?.message).toMatch(/^In VDOM "root", no log device keeps records/);
+        });
       });
     });
   });
@@ -3295,6 +3826,92 @@ describe('FortiGate hardening rules', () => {
         const results = scanned(`${header('7.2.8')}${global('    append admin-https-ssl-versions tlsv1-2\n')}`);
         expect(results).toMatchObject([{ passed: true }]);
       });
+
+      describe('append and unselect without a known default list (unknown release or before 5.2.2)', () => {
+        const fiveOne = '#config-version=FGT60D-5.2.1-FW-build618-141030:opmode=0:vdom=0:user=admin\n';
+        const fiveSix = '#config-version=FGT60E-5.6.3-FW-build1547-171204:opmode=0:vdom=0:user=admin\n';
+
+        test.each([
+          ['an unknown release', '', 'does not show its FortiOS release (no "#config-version=" header): the default those lines edit is tlsv1-2 tlsv1-3'],
+          ['FortiOS 5.2.1', fiveOne, 'a Fortinet note says the setting was added in FortiOS 5.2.2, so the list those lines edit on FortiOS 5.2.1 is not known'],
+        ])('a list that is only edited is an info that says so on %s', (_case, head, text) => {
+          for (const lines of [
+            '    append admin-https-ssl-versions tlsv1-2 tlsv1-3\n',
+            '    set strong-crypto disable\n    append admin-https-ssl-versions tlsv1-2\n',
+            '    append admin-https-ssl-versions tlsv1-1\n    unselect admin-https-ssl-versions tlsv1-1\n',
+            '    unselect admin-https-ssl-versions tlsv1-1\n',
+            '    set admin-https-ssl-versions tlsv1-2\n    unset admin-https-ssl-versions\n    append admin-https-ssl-versions tlsv1-3\n',
+          ]) {
+            const results = scanned(`${head}${global(lines)}`);
+            expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config system global' }]);
+            expect(results[0]?.message).toContain('admin-https-ssl-versions is not set, only edited by append or unselect lines, and');
+            expect(results[0]?.message).toContain(text);
+          }
+        });
+
+        test('an unselect-only list on an unknown release says it was only edited (it said "not set" before)', () => {
+          const results = scanned(global('    unselect admin-https-ssl-versions tlsv1-1\n'));
+          expect(results).toMatchObject([{ passed: false, level: 'info' }]);
+          expect(results[0]?.message).toContain('only edited by append or unselect lines');
+          expect(scanned(global(''))[0]?.message).toContain('admin-https-ssl-versions is not set, and the configuration does not show');
+        });
+
+        test('an appended weak version still counts as listed, whatever the default', () => {
+          const disabled = scanned(global('    set strong-crypto disable\n    append admin-https-ssl-versions tlsv1-1\n'));
+          expect(disabled).toMatchObject([{ passed: false, level: 'warning' }]);
+          expect(disabled[0]?.message).toContain('allows tlsv1-1 (admin-https-ssl-versions)');
+          const strong = scanned(global('    append admin-https-ssl-versions tlsv1-1\n'));
+          expect(strong).toMatchObject([{ passed: false, level: 'info' }]);
+          expect(strong[0]?.message).toContain('lists tlsv1-1');
+          const early = scanned(`${fiveOne}${global('    append admin-https-ssl-versions tlsv1-0 tlsv1-2\n')}`);
+          expect(early).toMatchObject([{ passed: false, level: 'warning' }]);
+          expect(early[0]?.message).toContain('allows tlsv1-0 (admin-https-ssl-versions) on FortiOS 5.2.1');
+        });
+
+        test('a set or select line before the append makes the list a written one', () => {
+          for (const verb of ['set', 'select']) {
+            const results = scanned(global(`    ${verb} admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n`));
+            expect(results).toMatchObject([{ passed: true }]);
+          }
+          expect(scanned(`${fiveOne}${global('    set admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n')}`)).toMatchObject([{ passed: true }]);
+        });
+
+        test.each([
+          ['5.2.1', fiveOne],
+          ['5.0.14', '#config-version=FGT60D-5.0.14-FW-build4440-151111:opmode=0:vdom=0:user=admin\n'],
+        ])('before 5.2.2, an absent list is a warning that names no default list (it claimed one before): FortiOS %s', (release, head) => {
+          for (const strong of ['', '    set strong-crypto disable\n']) {
+            const results = scanned(`${head}${global(strong)}`);
+            expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+            expect(results[0]?.message).toContain(`a Fortinet note says the setting was added in FortiOS 5.2.2, so FortiOS ${release} has no such list and the rule cannot show that HTTPS administration is limited to TLS 1.2 and later`);
+            expect(results[0]?.message).toContain('Upgrade to a release that has the setting');
+            expect(results[0]?.message).not.toContain('default list');
+          }
+        });
+
+        test.each([
+          ['unselect tlsv1-1 (it warned "includes tlsv1-1" before)', '    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+          ['append, then unselect tlsv1-1', '    append admin-https-ssl-versions tlsv1-1\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+          ['append tlsv1-2 tlsv1-3', '    append admin-https-ssl-versions tlsv1-2 tlsv1-3\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
+          ['unset, then append tlsv1-3', '    set admin-https-ssl-versions tlsv1-2\n    unset admin-https-ssl-versions\n    append admin-https-ssl-versions tlsv1-3\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
+          ['unselect tlsv1-2', '    unselect admin-https-ssl-versions tlsv1-2\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
+          ['no list', '', false, 'admin-https-ssl-versions is not set, so FortiOS 5.6.3 uses its default list, which includes tlsv1-1'],
+        ])('from 5.2.2, edits apply to the tlsv1-1 tlsv1-2 default of Fortinet note 98750: %s', (_case, lines, passes, text) => {
+          const results = scanned(`${fiveSix}${global(lines)}`);
+          expect(results).toHaveLength(1);
+          expect(results[0]?.passed).toBe(passes);
+          if (text) {
+            expect<string | undefined>(results[0]?.level).toBe('warning');
+            expect(results[0]?.message).toContain(text);
+          }
+        });
+
+        test('with a known default from 6.0, append still edits that default as before', () => {
+          const results = scanned(`${header('6.4.9')}${global('    append admin-https-ssl-versions tlsv1-3\n')}`);
+          expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+          expect(results[0]?.message).toContain('allows tlsv1-1');
+        });
+      });
     });
 
     test('the warning names the weak versions; the info note says strong-crypto overrides them', () => {
@@ -3381,7 +3998,7 @@ end
             set server "${address}"${extra}
         next
 `;
-  const keyed = '\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1';
+  const keyed = '\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1\n            set key-type SHA256';
 
   test('judges nothing while synchronization is off (the default) or the block is absent', () => {
     const off = `config system ntp\n    set type custom\n${'    config ntpserver\n'}${server(1, '192.0.2.123')}    end\nend\n`;
@@ -3413,7 +4030,7 @@ end
     expect(failures).toHaveLength(2);
     expect(failures.map((f) => [f.nodeId, f.level, f.loc?.startLine])).toEqual([
       ['edit 1', 'warning', 4],
-      ['edit 3', 'warning', 13],
+      ['edit 3', 'warning', 14],
     ]);
     expect(failures[0]?.message).toContain('the FortiOS default is disable');
     expect(failures[1]?.message).not.toContain('default');
@@ -3434,7 +4051,7 @@ end
   test.each([
     ['set authentication enable\n            unset authentication\n            set key ENC placeholder', 'not authenticated'],
     ['set authentication enable\n            set key ENC placeholder\n            unset key', 'no key'],
-    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1', undefined],
+    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1\n            set key-type SHA1', undefined],
   ])('applies the last direct setting of %s', (lines, message) => {
     const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', `\n            ${lines}`)));
     if (message === undefined) expect(failures).toEqual([]);
@@ -3442,7 +4059,7 @@ end
   });
 
   test('reads values case-insensitively and quoted', () => {
-    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder\n            set key-id "7"'));
+    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder\n            set key-id "7"\n            set key-type "sha256"'));
     expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
     const disabled = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication DISABLE'));
     expect(failuresOf(NtpServerAuthentication, disabled)).toHaveLength(1);
@@ -3463,9 +4080,9 @@ end
   });
 
   test('a key-id from 1 passes, and the pass names the key-id', () => {
-    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 4294967295')));
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 4294967295\n            set key-type SHA256')));
     expect(results).toMatchObject([{ passed: true }]);
-    expect(results[0]?.message).toContain('a key and a nonzero key-id');
+    expect(results[0]?.message).toContain('a key, a nonzero key-id and a key type other than MD5');
   });
 
   test('skips entries without a server and passes when no custom server is left', () => {
@@ -3479,6 +4096,170 @@ end
     const failures = failuresOf(NtpServerAuthentication, config);
     expect(failures).toHaveLength(1);
     expect(failures[0]?.nodeId).toBe('edit 1');
+  });
+
+  test.each([
+    ['a word', 'abc'],
+    ['two numbers', '1 2'],
+    ['a negative number', '-1'],
+    ['a number above 4294967295', '4294967296'],
+    ['a hexadecimal value', '0x10'],
+  ])('reports a key-id that is %s as not a usable key ID (it passed before)', (_case, value) => {
+    const lines = `\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id ${value}\n            set key-type SHA256`;
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', lines)));
+    expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+    expect(failures[0]?.message).toContain(`key-id is "${value}", which is not a whole number from 0 to 4294967295`);
+    expect(failures[0]?.message).toContain('not a usable key ID');
+    expect(failures[0]?.message).not.toContain('placeholder-not-a-key');
+  });
+
+  test('a later numeric key-id replaces an earlier word, and the last line decides', () => {
+    const lines = (ids: string) => `\n            set authentication enable\n            set key ENC placeholder\n${ids}            set key-type SHA1`;
+    const fixed = ntp('    set type custom\n', server(1, '192.0.2.123', lines('            set key-id abc\n            set key-id 3\n')));
+    expect(failuresOf(NtpServerAuthentication, fixed)).toEqual([]);
+    const broken = ntp('    set type custom\n', server(1, '192.0.2.123', lines('            set key-id 3\n            set key-id abc\n')));
+    expect(failuresOf(NtpServerAuthentication, broken)).toHaveLength(1);
+  });
+
+  describe('the key type (RFC 8573 deprecates MD5)', () => {
+    const scanned = (config: string) =>
+      new RuleEngine()
+        .run(ConfigDocument.from({ roots: parseFortigate(config), text: config, vendor: FortinetFortiGateSchema }), [NtpServerAuthentication])
+        .filter((r) => r.ruleId === NtpServerAuthentication.id);
+    const header = (release: string) => `#config-version=FGT60F-${release}-FW-build1234-240101:opmode=0:vdom=0:user=admin\n`;
+    const entry = (extra: string) =>
+      ntp('    set type custom\n', server(1, '192.0.2.123', `\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1${extra}`));
+
+    test.each([
+      ['key-type MD5', '\n            set key-type MD5'],
+      ['key-type md5', '\n            set key-type md5'],
+      ['key-type SHA256 replaced by MD5', '\n            set key-type SHA256\n            set key-type MD5'],
+    ])('reports %s as a warning on any release (it passed before)', (_case, extra) => {
+      for (const head of ['', header('7.2.8')]) {
+        const failures = scanned(`${head}${entry(extra)}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('authenticates with MD5 (key-type');
+        expect(failures[0]?.message).toContain('RFC 8573 deprecates');
+        expect(failures[0]?.message).not.toContain('placeholder-not-a-key');
+      }
+    });
+
+    test.each(['SHA1', 'SHA256', 'AES128', '"sha256"'])('key-type %s passes on any release', (type) => {
+      for (const head of ['', header('8.0.0'), header('7.4.3')]) {
+        expect(scanned(`${head}${entry(`\n            set key-type ${type}`)}`)).toMatchObject([{ passed: true }]);
+      }
+    });
+
+    test.each(['7.4.4', '7.4.8', '7.6.0', '8.0.0', '6.0.4'])('an unset key-type on FortiOS %s is MD5, the default, and a warning', (release) => {
+      const failures = scanned(`${header(release)}${entry('')}`).filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain(`key-type is not set, and the FortiOS ${release} default is MD5`);
+    });
+
+    test.each(['6.2.16', '6.4.9', '7.0.12', '7.2.11', '7.4.3'])('an unset key-type on FortiOS %s, where the documents differ, is an info', (release) => {
+      const failures = scanned(`${header(release)}${entry('')}`).filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain(`may authenticate with MD5 (key-type is not set, and for FortiOS ${release} Fortinet's documents differ`);
+    });
+
+    test('an unset key-type with the release unknown is an info that says why', () => {
+      for (const head of ['', '#config-version=unknown:opmode=0\n']) {
+        const failures = scanned(`${head}${entry('')}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('the default is MD5 from FortiOS 7.4.4 and 7.6.0');
+        expect(failures[0]?.message).toContain('#config-version=');
+      }
+    });
+
+    test('an unset key-type with ntpv3 enabled is MD5 and a warning on every release', () => {
+      for (const head of ['', header('7.2.8'), header('8.0.0')]) {
+        const failures = scanned(`${head}${entry('\n            set ntpv3 enable')}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'warning' }]);
+        expect(failures[0]?.message).toContain('authenticates with MD5 (ntpv3 enable, and NTPv3 supports only MD5)');
+        expect(failures[0]?.message).toContain('"ntpv3 disable"');
+      }
+    });
+
+    test.each([
+      ['7.4.4', 'SHA1'],
+      ['7.4.4', 'SHA256'],
+      ['8.0.0', 'AES128'],
+      ['8.0.0', 'sha256'],
+    ])('ntpv3 enable on FortiOS %s is reported whatever key-type %s says (it passed before)', (release, type) => {
+      for (const order of [`\n            set ntpv3 enable\n            set key-type ${type}`, `\n            set key-type ${type}\n            set ntpv3 enable`]) {
+        const failures = scanned(`${header(release)}${entry(order)}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses NTPv3 (ntpv3 enable), which supports only MD5 authentication, so its key-type ${type} does not work`);
+        expect(failures[0]?.message).toContain('Set "ntpv3 disable" and set "key-type SHA256"');
+      }
+    });
+
+    test('ntpv3 disable with a non-MD5 key-type passes', () => {
+      expect(scanned(`${header('7.4.4')}${entry('\n            set ntpv3 disable\n            set key-type SHA256')}`)).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['6.0.4', 'FortiOS 6.0.4 offers only MD5 for NTP authentication', 'needs an upgrade', 'key-type SHA256'],
+      ['7.2.8', 'On FortiOS 7.2.8, keep NTPv4 ("ntpv3 disable", the default) and authenticate with SHA1', '"key-type SHA1" selects', 'key-type SHA256'],
+      ['7.4.3', 'On FortiOS 7.4.3, keep NTPv4', 'authenticate with SHA1', 'AES128'],
+      ['7.4.4', 'Set "key-type SHA256", the same type as on the server.', 'RFC 8573 deprecates MD5', 'AES128'],
+      ['7.6.0', 'Set "key-type SHA256", the same type as on the server.', 'RFC 8573 deprecates MD5', 'AES128'],
+      ['8.0.0', 'Set "key-type SHA256" or "key-type AES128", the same type as on the server.', 'RFC 8573 deprecates MD5', 'upgrade'],
+    ])('the advice for an MD5 key fits FortiOS %s', (release, advice, also, absent) => {
+      const failures = scanned(`${header(release)}${entry('\n            set key-type MD5')}`).filter((r) => !r.passed);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain(advice);
+      expect(failures[0]?.message).toContain(also);
+      expect(failures[0]?.message).not.toContain(absent);
+    });
+
+    test('with the release unknown, the advice covers every release range', () => {
+      const failures = scanned(entry('\n            set key-type MD5')).filter((r) => !r.passed);
+      expect(failures[0]?.message).toContain('Set "key-type SHA256" (FortiOS 7.4.4 and later; 8.0 also offers AES128), or authenticate with SHA1 over NTPv4 on 6.2 to 7.4.3');
+      expect(failures[0]?.message).toContain('releases before 6.2 offer only MD5');
+    });
+
+    test('the advice is added after a bad key-id too', () => {
+      const failures = scanned(`${header('6.0.4')}${ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 0'))}`).filter((r) => !r.passed);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('key-id is 0');
+      expect(failures[0]?.message).toContain('The entry also authenticates with MD5 (key-type is not set, and the FortiOS 6.0.4 default is MD5)');
+      expect(failures[0]?.message).toContain('needs an upgrade');
+    });
+
+    test('a key-type set and then unset returns to the release default', () => {
+      const failures = scanned(`${header('7.6.0')}${entry('\n            set key-type SHA256\n            unset key-type')}`).filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ level: 'warning' }]);
+      expect(failures[0]?.message).toContain('default is MD5');
+    });
+
+    test('a bad key-id and MD5 on one entry give one warning that names both', () => {
+      const config = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 0\n            set key-type MD5'));
+      const failures = failuresOf(NtpServerAuthentication, config);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain('key-id is 0');
+      expect(failures[0]?.message).toContain('The entry also authenticates with MD5 (key-type MD5)');
+    });
+
+    test('the block-level key-type for server-mode is not read', () => {
+      const config = ntp('    set type custom\n    set key-type MD5\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1\n            set key-type SHA256'));
+      expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
+    });
+  });
+
+  test('reads every config ntpserver subsection and entries placed directly in the block (a second one was not read before)', () => {
+    const config = `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+${server(1, '192.0.2.123', keyed)}    end
+    config ntpserver
+${server(2, '198.51.100.7')}    end
+${server(3, '203.0.113.9')}end
+`;
+    const failures = failuresOf(NtpServerAuthentication, config);
+    expect(failures.map((f) => f.nodeId).sort()).toEqual(['edit 2', 'edit 3']);
+    expect(failures.every((f) => f.level === 'warning')).toBe(true);
   });
 });
 

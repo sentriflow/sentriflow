@@ -283,22 +283,22 @@ controls:
     title: "Enable Event Logging"
     rules:
       - id: FGT-LOG-003
-        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. In a full configuration, one with config system global, it also reports memory and disk logging both off while no remote log destination is on, where a FortiAnalyzer, syslog or WebTrends destination counts only with a server address, and gives an informational finding when the memory or disk setting is not shown and no other log device is on."
-        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-15" }
+        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. In a full configuration, one with config system global, it also reports, per VDOM, memory and disk logging off while no enabled remote destination that the VDOM uses has a server address where needed. A device whose filter severity is above information drops administrator logins and does not count; nothing else in that filter is read. If nothing counts, an unshown memory or disk setting, or a memory filter severity left unset from 7.0 or on an unknown release, where Fortinet's documents disagree, gives an informational finding."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-16" }
   - benchmark: cis-fortigate-7-4
     id: "7.3.1"
     title: "Encrypt Log Transmission to FortiAnalyzer / FortiManager"
     rules:
       - id: FGT-LOG-002
-        note: "Fortinet's FortiAnalyzer administration guide says logs go to FortiAnalyzer over UDP without encryption until reliable logging is on. The rule reports an enabled FortiAnalyzer destination with reliable off, the FortiOS default, or with enc-algorithm set to low or disable. An enabled FortiAnalyzer Cloud destination, which has no reliable setting, gets an informational finding, or a warning with low or disable. Certificate and TLS version settings are not read."
-        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+        note: "Fortinet's FortiAnalyzer administration guide says logs go to FortiAnalyzer over UDP without encryption until reliable logging is on. The rule reports an enabled FortiAnalyzer destination with reliable off, the FortiOS default, with enc-algorithm set to low or disable, with certificate-verification off, or with a minimum TLS version below 1.2, its own or, by default, the global one. An enabled FortiAnalyzer Cloud destination, which has no reliable setting, gets an informational finding, or a warning for any of the other faults; its VDOM override block gets the informational finding only while the VDOM uses it. Which certificates are installed or trusted is not read."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-16" }
   - benchmark: cis-fortigate-7-4
     id: "7.3.2"
     title: "Encrypt Log Transmission to Syslog"
     rules:
       - id: FGT-LOG-002
-        note: "Syslog sends log records in clear unless TLS is on. The rule reports an enabled syslog destination unless its mode is reliable with enc-algorithm high or high-medium; the FortiOS defaults, udp mode with enc-algorithm off, are reported. It also reports enabled FortiAnalyzer destinations with reliable logging off or with enc-algorithm set to low or disable."
-        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+        note: "Syslog sends log records in clear unless TLS is on. The rule reports an enabled syslog destination unless its mode is reliable with enc-algorithm high or high-medium and its minimum TLS version is 1.2 or later; the FortiOS defaults, udp mode with enc-algorithm off, are reported. It also reports enabled FortiAnalyzer destinations with reliable logging off, enc-algorithm low or disable, certificate-verification off or a minimum TLS version below 1.2."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-16" }
   - benchmark: cis-fortigate-7-0
     id: "1.2"
     title: "Ensure intra-zone traffic is not always allowed"
@@ -402,15 +402,15 @@ controls:
     title: "Enable Event Logging"
     rules:
       - id: FGT-LOG-003
-        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. In a full configuration, one with config system global, it also reports memory and disk logging both off while no remote log destination is on, where a FortiAnalyzer, syslog or WebTrends destination counts only with a server address, and gives an informational finding when the memory or disk setting is not shown and no other log device is on."
-        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-15" }
+        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. In a full configuration, one with config system global, it also reports, per VDOM, memory and disk logging off while no enabled remote destination that the VDOM uses has a server address where needed. A device whose filter severity is above information drops administrator logins and does not count; nothing else in that filter is read. If nothing counts, an unshown memory or disk setting, or a memory filter severity left unset from 7.0 or on an unknown release, where Fortinet's documents disagree, gives an informational finding."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-16" }
   - benchmark: cis-fortigate-7-0
     id: "7.2.1"
     title: "Encrypt Log Transmission to FortiAnalyzer / FortiManager"
     rules:
       - id: FGT-LOG-002
-        note: "Fortinet's FortiAnalyzer administration guide says logs go to FortiAnalyzer over UDP without encryption until reliable logging is on. The rule reports an enabled FortiAnalyzer destination with reliable off, the FortiOS default, or with enc-algorithm set to low or disable. An enabled FortiAnalyzer Cloud destination, which has no reliable setting, gets an informational finding, or a warning with low or disable. Certificate and TLS version settings are not read."
-        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
+        note: "Fortinet's FortiAnalyzer administration guide says logs go to FortiAnalyzer over UDP without encryption until reliable logging is on. The rule reports an enabled FortiAnalyzer destination with reliable off, the FortiOS default, with enc-algorithm set to low or disable, with certificate-verification off, or with a minimum TLS version below 1.2, its own or, by default, the global one. An enabled FortiAnalyzer Cloud destination, which has no reliable setting, gets an informational finding, or a warning for any of the other faults; its VDOM override block gets the informational finding only while the VDOM uses it. Which certificates are installed or trusted is not read."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-16" }
   - benchmark: cis-arista-eos
     id: "1.1.1.1"
     title: "Ensure the Management VRF Exists"

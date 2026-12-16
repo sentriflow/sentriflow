@@ -2654,6 +2654,9 @@ end
 config log memory setting
     set status enable
 end
+config log memory filter
+    set severity information
+end
 config log eventfilter
     set event enable
     set system enable
@@ -3400,6 +3403,7 @@ end
             set authentication enable
             set key ENC example-key-placeholder
             set key-id 1
+            set key-type SHA256
         next
     end
 end
@@ -3414,12 +3418,14 @@ end
             set authentication enable
             set key ENC example-key-placeholder
             set key-id 1
+            set key-type SHA256
         next
         edit 2
             set server "198.51.100.123"
             set authentication enable
             set key ENC example-key-placeholder
             set key-id 1
+            set key-type SHA256
         next
     end
 end

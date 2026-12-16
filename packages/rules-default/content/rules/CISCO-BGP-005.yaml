@@ -1,6 +1,6 @@
 title: "BGP should log neighbour changes where the messages are kept"
 checks: |
-  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command, or if the configuration shows no logging destination that keeps the messages. On NX-OS it also returns one when a BGP logging level below 5 stops the messages from being logged.
+  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding when neighbour changes are not logged, or when the configuration shows no logging destination that keeps the messages. On NX-OS it also returns one for each `vrf` section whose neighbours are not logged, for each neighbour that turns the logging off, and when a BGP logging level below 5 stops the messages from being logged.
 
   ### Cisco IOS
 
@@ -9,19 +9,28 @@ checks: |
   With that line present, the rule also reads the top-level `logging` lines to see whether the messages are kept. A neighbour change is logged as `%BGP-5-ADJCHANGE` (IOS XE 17 BGP guide), and the digit in that name is the message's level, 5 (notifications), in Cisco's system message format. The later line of a setting wins, and levels are read as a number from 0 to 7 or as its name. One of these must keep level 5:
 
   - The logging buffer, `logging buffered`, set without a level or with a level of 5 to 7. Cisco's Embedded Syslog Manager (ESM) command reference says buffer logging is off by default on most platforms and that its default level is generally 7, so a configuration without `logging buffered` is read as having no buffer. The BGP command reference says that without syslog the messages stay in the router's internal buffer; the rule follows the ESM default and asks for the buffer to be set.
-  - A syslog server, `logging host <address>`, `logging host ipv6 <address>` or the older `logging <host>` form, with a `logging trap` level of 5 to 7. In the older form the word after `logging` counts as a host when it is an IPv4 or IPv6 address, or a name with a dot and a letter in it such as `syslog.example.com`, and is not one of the `logging` keywords listed in the ESM reference. A single word such as `logging syslogsrv` is not read as a host, because it may be a keyword of another release. Without `logging trap`, or after `no logging trap`, the level is 6 (informational), per the ESM reference.
+  - A syslog server, `logging host <address>`, `logging host ipv6 <address>` or the older `logging <host>` form, with a `logging trap` level of 5 to 7. In the older form the word after `logging` counts as a host when it is an IPv4 or IPv6 address, or a name with a dot and a letter in it such as `syslog.example.com`, and is not one of the `logging` keywords listed in the ESM reference. A single word such as `logging syslogsrv` is not read as a host, because it may be a keyword of another release. The unspecified address, `0.0.0.0` or an IPv6 address made only of zeros such as `::`, is never a host: RFC 1122 allows `{0, 0}` only as a source during start-up, and RFC 4291 says `::` "must not be used as the destination address". Without a `logging trap` line the level is 6 (informational), per the ESM reference.
+
+  Cisco's documents disagree on `no logging trap`. The ESM reference says the no form returns "the logging to remote hosts to the default level". The Catalyst 2960 and 2960-S configuration guide for 12.2(55)SE says "To disable logging to syslog servers, use the no logging trap global configuration command." The rule takes the second reading: after `no logging trap`, and until a later `logging trap` line, no syslog host counts as keeping the messages, and the finding names the line and both readings.
 
   `no logging on` overrides both: the ESM reference says only the console then receives messages. The console (`logging console`) and terminal lines (`logging monitor`) display messages and keep none, so they do not count. `logging persistent` writes only what the buffer lets through, so it is not read on its own. Discriminators, `logging buffered xml`, `logging buffered filtered` and `logging file` are not read. When no line keeps level 5, the finding says that the configuration has no logging buffer or syslog host line that keeps the messages, and why. Because the buffer's default varies by platform, it does not claim that the messages are lost.
 
   ### Cisco NX-OS
 
-  - The last `log-neighbor-changes` or `no log-neighbor-changes` line directly under `router bgp` determines whether the NX-OS setting is enabled.
-  - `log-neighbor-changes disable` applies to one neighbour. The command also appears as `disable log-neighbor-changes` in Cisco's NX-OS 10.6(x) BGP chapter (Tune BGP and Configuration Examples). Neither form nor a command under `vrf` counts as the router-level setting.
-  - The chapter says the router command logs every neighbour state change (Tune BGP). It lists no default for the command (Default Settings). The disagreement described below applies to IOS.
+  The router level, which is the default VRF, and each `vrf <name>` section under `router bgp` are judged apart. In each, the last `log-neighbor-changes` or `no log-neighbor-changes` line directly in that section decides. Cisco's Nexus 9000 command reference for 10.2(x) lists `[no] log-neighbor-changes` in the per-VRF command mode of `router bgp`. The 10.6(x) BGP chapter says the router command logs a state change of any neighbour (Tune BGP), and no Cisco document read says whether that includes neighbours under a `vrf`. So the router-level line is not read as reaching them:
 
-  With the router command on, the rule reads the top-level `logging` lines, where the later line of a setting wins. The defaults come from the system message logging chapter of the Nexus 9000 system management guide for 10.6(x). On a configuration it reads as NX-OS, the IOS destination check above is skipped.
+  - A `vrf` section with neighbours and no line of its own gets an `info` finding at its `vrf` line. The finding names the VRF and up to three of its neighbours.
+  - A `vrf` section with its own line passes, also when the router level has none.
+  - The router level gets the finding when one of its own neighbours is not logged, or when no section has a neighbour and the router level has no line.
+  - A `vrf` section without neighbours is not judged.
+  - Sections that repeat a VRF name are read as one VRF, and sections that repeat a template name as one template, their lines in order.
+  - In text that has lost its indentation, the lines after a `vrf` line are read as that VRF's. Such text also puts a `log-neighbor-changes` line written after an `address-family` line under that address family; the command reference lists the command in no address-family mode, so there it is read as the router's or the VRF's.
 
-  - `logging level bgp <level>` or `logging level all <level>` with a level below 5 limits what the BGP process logs, so the neighbour messages are not logged and the finding says so. A `no logging level bgp` line, or `no logging level` with no facility, returns to the default. The chapter gives no default level for one facility (it points to `show logging level`) and advises keeping every facility at its default, so a configuration with neither line counts as logging the messages. The NX-OS guides read do not name the message's level; the rule takes it as 5, as on IOS.
+  A neighbour can set its own logging. The same command reference lists `log-neighbor-changes [disable]` in the neighbour session mode: the plain form logs that neighbour's changes, and `disable` is described as "Disable logging of neighbor up/down event". The 10.6(x) chapter places the per-neighbour command in an address-family mode and writes it as `disable log-neighbor-changes` in its configuration example. So the rule reads these lines anywhere under the `neighbor` section, takes both disable forms, and lets the last line win. `no` and `default` forms clear the neighbour's own setting. A neighbour without its own line takes the setting of the first template it inherits with `inherit peer` or `inherit peer-session` that has one; a template's own line comes before the templates it inherits. When the neighbour's section has the line on, a neighbour whose setting is `disable` gets an `info` finding at its `neighbor` line. The finding names the neighbour, its VRF if it has one, and the template the setting comes from if it is inherited. When the section has no line, a neighbour whose own or inherited setting is the plain `log-neighbor-changes` counts as logged, and the others are covered by the section's finding.
+
+  When a neighbour is logged, or a section without neighbours has the line on, the rule reads the top-level `logging` lines, where the later line of a setting wins. The defaults come from the system message logging chapter of the Nexus 9000 system management guide for 10.6(x). On a configuration it reads as NX-OS, the IOS destination check above is skipped.
+
+  - `logging level bgp <level>` or `logging level all <level>` with a level below 5 limits what the BGP process logs, so the neighbour messages are not logged and the finding says so. A `no logging level bgp` line, or `no logging level` with no facility, returns to the default. The chapter gives no default level for one facility (it points to `show logging level`) and advises keeping every facility at its default. No Cisco document read gives the default for the BGP facility, so a configuration with neither line is assumed to log the messages. Cisco's NX-OS Routing Messages Reference lists the neighbour message as `BGP-5-ADJCHANGE`, so its level is 5, as on IOS.
   - The log file keeps level 5 unless `no logging logfile` turns it off or `logging logfile <name> <level>` gives a level below 5. The chapter's default settings table has the log file on at level 5, so a configuration with no `logging logfile` line keeps the messages there. The guide writes the command as `[no] logging logfile`, and the rule reads the `no` form as turning the log file off.
   - A syslog server, `logging server <host>`, keeps them when written without a level or with a level of 5 to 7; the chapter's example says a server written without a level gets all messages. `no logging server <host>` removes that server.
 
@@ -55,7 +64,17 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
   - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Configuring System Message Logging"
     url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
+  - title: "Catalyst 2960 and 2960-S Switch Software Configuration Guide, 12.2(55)SE: Configuring System Message Logging"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960/software/release/12-2_55_se/configuration/guide/scg_2960/swlog.html
+  - title: "Cisco Nexus 9000 Series NX-OS Command Reference (Configuration Commands), 10.2(x): L Commands (log-neighbor-changes, logging level bgp)"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/command-reference/config/b_n9k_config_commands_1021/m_l_cmds.html
+  - title: "Cisco NX-OS Routing Messages Reference: Routing Messages and Recovery Procedures (BGP-5-ADJCHANGE)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/sw/routing_messages/reference/7k_rout_mess_ref_book/7k_rout_mess_ref_2mess.html
+  - title: "RFC 1122: Requirements for Internet Hosts, Communication Layers (3.2.1.3, addressing)"
+    url: https://www.rfc-editor.org/rfc/rfc1122
+  - title: "RFC 4291: IP Version 6 Addressing Architecture (2.5.2, the unspecified address)"
+    url: https://www.rfc-editor.org/rfc/rfc4291
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
-  date: 2026-12-15
+  date: 2026-12-16
 topic: bgp-neighbor-logging

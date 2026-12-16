@@ -1,6 +1,6 @@
 title: "IPv4 filter drop entry lacks logging, or its log entries are not kept"
 checks: |
-  **Drop entries.** Reports each enabled `/ip firewall filter` addition using `drop`, `reject` or `tarpit` without `log=yes`. It skips entries whose state list contains only `invalid`. A `log-prefix` alone does not satisfy the check.
+  **Drop entries.** Reports each enabled `/ip firewall filter` addition using `drop`, `reject` or `tarpit` without `log=yes`. It skips entries whose state list contains only `invalid`. A `log-prefix` alone does not satisfy the check. A filter table without such an entry passes, and the result says that there is no drop entry to judge.
 
   **Where the log entries go.** This part runs once per filter table, and only when the table has a drop entry of the kind above. An export without `/system logging` or `/system logging action` lines keeps the RouterOS defaults, so it reports nothing here. Otherwise the rule starts from the defaults: the rules `info`, `error` and `warning` to `memory` and `critical` to `echo`, and the actions `memory`, `disk`, `echo` and `remote` (no server address). It then applies the export's `add`, `set`, `remove`, `enable` and `disable` lines, in order. A line may name its items by number (the default items, in the order above), by action name, or with a `[ find ]` of `key=value` pairs; a line written any other way is not evaluated.
 
@@ -27,4 +27,4 @@ sources:
     url: https://manual.mikrotik.com/docs/cli-reference/system/logging/action/
 checked:
   against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
-  date: 2026-12-15
+  date: 2026-12-16

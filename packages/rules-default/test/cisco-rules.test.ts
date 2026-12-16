@@ -1557,9 +1557,52 @@ line vty 0 4
         expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\n`).map((r) => r.message)).toEqual([
             LOST(`${DEFAULT_BUFFER}, and "logging trap" sends messages up to level 4 only`),
         ]);
-        expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\nno logging trap\n`)).toEqual([]);
         expect(run(`${bgp}logging host 192.0.2.10\nno logging host 192.0.2.10\n`)).toHaveLength(1);
         expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\nlogging buffered informational\n`)).toEqual([]);
+    });
+
+    const TRAP_OFF =
+        '"no logging trap" is read as turning logging to the syslog hosts off: Cisco\'s Catalyst switch configuration guides say it disables logging to syslog servers, while the ESM command reference says it returns the host level to its default';
+    const LOST_TRAP = (why: string) =>
+        `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but the configuration has no logging buffer or syslog host line that keeps the messages (%BGP-5-ADJCHANGE, level 5): ${why}. Configure "logging buffered" with a level of at least 5 (notifications), or replace "no logging trap" with "logging trap notifications" or a less severe level.`;
+
+    test('"no logging trap" beside a host: the hosts are not read as keeping the messages (it passed before)', () => {
+        expect(run(`${bgp}logging host 192.0.2.10\nno logging trap\n`).map((r) => [r.level, r.message])).toEqual([['info', LOST_TRAP(`${DEFAULT_BUFFER}, and ${TRAP_OFF}`)]]);
+        // after a level below 5 too, and in the older "logging <address>" form
+        expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\nno logging trap\n`).map((r) => r.message)).toEqual([LOST_TRAP(`${DEFAULT_BUFFER}, and ${TRAP_OFF}`)]);
+        expect(run(`${bgp}no logging trap\nlogging 198.51.100.10\nno logging buffered\n`).map((r) => r.message)).toEqual([
+            LOST_TRAP(`"no logging buffered" turns the buffer off, and ${TRAP_OFF}`),
+        ]);
+    });
+
+    test('"no logging trap" leaves the buffer judged, and a later "logging trap" line restores the hosts', () => {
+        expect(results(`${bgp}logging host 192.0.2.10\nno logging trap\nlogging buffered 16384 informational\n`).map((r) => [r.passed, r.message])).toEqual([
+            [true, 'BGP log-neighbor-changes is enabled, and the logging buffer keeps the messages.'],
+        ]);
+        expect(run(`${bgp}logging host 192.0.2.10\nno logging trap\nlogging trap notifications\n`)).toEqual([]);
+        expect(run(`${bgp}logging host 192.0.2.10\nno logging trap\nlogging trap\n`)).toEqual([]);
+        // without a host the finding is about the missing host, as before
+        expect(run(`${bgp}no logging trap\n`).map((r) => r.message)).toEqual([LOST(`${DEFAULT_BUFFER}, and no "logging host" is configured`)]);
+    });
+
+    test('the unspecified address (0.0.0.0, ::) is not a syslog host (it counted before)', () => {
+        const UNSPECIFIED = (address: string) => LOST(`${DEFAULT_BUFFER}, and the only syslog host given is the unspecified address ${address}, which names no host`);
+        for (const [line, address] of [
+            ['logging ::', '::'],
+            ['logging 0.0.0.0', '0.0.0.0'],
+            ['logging host 0.0.0.0', '0.0.0.0'],
+            ['logging host ipv6 ::', '::'],
+            ['logging host ipv6 0:0:0:0:0:0:0:0', '0:0:0:0:0:0:0:0'],
+        ] as const) {
+            expect(run(`${bgp}${line}\n`).map((r) => r.message)).toEqual([UNSPECIFIED(address)]);
+        }
+        // removed again: no host at all
+        expect(run(`${bgp}logging 0.0.0.0\nno logging 0.0.0.0\n`).map((r) => r.message)).toEqual([LOST(`${DEFAULT_BUFFER}, and no "logging host" is configured`)]);
+        // a real host beside it still keeps the messages; addresses that only contain zeros are hosts
+        expect(run(`${bgp}logging host 0.0.0.0\nlogging host 192.0.2.10\n`)).toEqual([]);
+        expect(run(`${bgp}logging host ipv6 2001:db8::10\nlogging ::\n`)).toEqual([]);
+        expect(run(`${bgp}logging 10.0.0.1\n`)).toEqual([]);
+        expect(run(`${bgp}logging host ipv6 ::1\n`)).toEqual([]);
     });
 });
 
