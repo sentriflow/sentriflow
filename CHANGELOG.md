@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Docker image on release:** the Release CLI workflow now publishes `ghcr.io/sentriflow/cli` tagged with the released version, and moves `latest` for a final version only. The Docker workflow's tag trigger never ran for a release, because GitHub starts no workflow from a tag that another workflow creates, so 0.24.1 and 0.25.0 got no image. A manual run of the Docker workflow with a prerelease version no longer moves `latest`.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added
