@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Related controls for FortiGate rules:** 13 new mappings, made possible by the rule fixes listed under Fixed. Four CIS FortiGate Benchmark mappings: `FGT-MGMT-010` under the new control 2.4.7 of 7.4.x v1.0.1 and 7.0.x v1.4.0, and `FGT-LOG-002` under the new controls 7.3.1 (7.4.x) and 7.2.1 (7.0.x). Four PCI DSS v4.0.1 mappings: `FGT-POL-005` under the new requirement 1.2.5, `FGT-MGMT-012` under 2.2.7, `FGT-LOG-003` under the new requirement 10.2.1 and `FGT-SYS-009` under the new requirement 10.6.2. Five NIST CSF 2.0 mappings: `FGT-SYS-009` under PR.AA-03, `FGT-LOG-002` and `FGT-MGMT-012` under PR.DS-02, `FGT-LOG-003` under PR.PS-04 and `FGT-POL-005` under PR.IR-01. Each mapping was drafted from its source, checked against it by a separate automated pass and confirmed by an independent automated review.
+
+### Changed
+
+- **Related controls:** the notes of existing mappings are rewritten to match the fixed rules: `FGT-MGMT-012` (CIS 2.1.10), `FGT-POL-005` (CIS 3.2) and `FGT-LOG-003` (CIS 7.1.1) in both CIS FortiGate Benchmarks, `FGT-LOG-002` (CIS FortiGate 7.4.x 7.3.2), `FGT-IF-002` (PCI DSS v4.0.1 2.2.7 and NIST CSF 2.0 PR.DS-02), and `FGT-ROUTE-001` and `ARUWLC-AAA-002` (NIST CSF 2.0 PR.AA-03).
+
 ### Fixed
 
 - FGT-SYS-004 reads `admintimeout` only as a single value written in digits, so values such as `10abc` or `10 20` are reported, and reports a global value of 0.

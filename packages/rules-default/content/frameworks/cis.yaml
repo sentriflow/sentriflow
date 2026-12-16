@@ -227,7 +227,7 @@ controls:
     title: "Ensure management GUI listens on secure TLS version"
     rules:
       - id: FGT-MGMT-012
-        note: "Limiting HTTPS administration to TLS 1.2 and later keeps the management GUI off older TLS versions. The rule reports TLS 1.1 or older in admin-https-ssl-versions, and an unset list while strong-crypto is off."
+        note: "Limiting HTTPS administration to TLS 1.2 and later keeps the management GUI off older TLS versions. The rule reports TLS 1.1 or older in admin-https-ssl-versions, as informational while strong-crypto is on unless the release is before 7.0, and an unset list on releases before 7.0, whose documented defaults include TLS 1.1. From 7.0 the default is TLS 1.2 and 1.3, so an unset list passes; when the configuration does not show its release, an unset list gets an informational finding."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-4
     id: "2.2.1"
@@ -258,6 +258,13 @@ controls:
         note: "Trusted hosts limit the source addresses an administrator account can log in from. The rule reports accounts whose IPv4 and IPv6 trusted hosts are all unset or admit every address."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-4
+    id: "2.4.7"
+    title: "Ensure default Admin ports are changed"
+    rules:
+      - id: FGT-MGMT-010
+        note: "Moving administrative access off its well-known ports keeps it off the ports that scans try first. The rule reports, as informational, each of admin-sport (HTTPS, 443), admin-ssh-port (SSH, 22), admin-port (HTTP, 80) and admin-telnet-port (Telnet, 23) left at its default, whether or not that service is allowed on any interface."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
     id: "2.5.1"
     title: "Ensure High Availability configuration is enabled"
     rules:
@@ -269,21 +276,28 @@ controls:
     title: "Ensure that policies do not use  \"ALL\" as Service"
     rules:
       - id: FGT-POL-005
-        note: "An enabled accept or IPsec policy with the ALL service lets through any traffic that meets its other conditions, whatever the service. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables. A policy with service negation on is reported unless its list holds ALL, which then matches nothing. The rule reads the service names on the policy and does not resolve groups."
+        note: "An enabled accept or IPsec policy with the ALL service lets through any traffic that meets its other conditions, whatever the service. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables, together with a custom service just as wide for any address and a service group that holds any of these. A policy with service negation on is reported unless its list holds ALL, which then matches nothing. It also gives an informational finding to an NGFW security policy that names no service and no application or Internet Service; such a policy does not use ALL."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-4
     id: "7.1.1"
     title: "Enable Event Logging"
     rules:
       - id: FGT-LOG-003
-        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. It does not check that memory, disk or remote logging is on to keep the records."
+        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. In a full configuration, one with config system global, it also reports memory and disk logging both off while no remote log destination is on, where a FortiAnalyzer, syslog or WebTrends destination counts only with a server address, and gives an informational finding when the memory or disk setting is not shown and no other log device is on."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "7.3.1"
+    title: "Encrypt Log Transmission to FortiAnalyzer / FortiManager"
+    rules:
+      - id: FGT-LOG-002
+        note: "Fortinet's FortiAnalyzer administration guide says logs go to FortiAnalyzer over UDP without encryption until reliable logging is on. The rule reports an enabled FortiAnalyzer destination with reliable off, the FortiOS default, or with enc-algorithm set to low or disable. An enabled FortiAnalyzer Cloud destination, which has no reliable setting, gets an informational finding, or a warning with low or disable. Certificate and TLS version settings are not read."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-4
     id: "7.3.2"
     title: "Encrypt Log Transmission to Syslog"
     rules:
       - id: FGT-LOG-002
-        note: "Syslog sends log records in clear unless TLS is on. The rule reports an enabled syslog destination with enc-algorithm off, the FortiOS default, or low; it does not read the transport mode. It also reports FortiAnalyzer destinations set to low."
+        note: "Syslog sends log records in clear unless TLS is on. The rule reports an enabled syslog destination unless its mode is reliable with enc-algorithm high or high-medium; the FortiOS defaults, udp mode with enc-algorithm off, are reported. It also reports enabled FortiAnalyzer destinations with reliable logging off or with enc-algorithm set to low or disable."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-0
     id: "1.2"
@@ -339,7 +353,7 @@ controls:
     title: "Ensure management GUI listens on secure TLS version"
     rules:
       - id: FGT-MGMT-012
-        note: "Limiting HTTPS administration to TLS 1.2 and later keeps the management GUI off older TLS versions. The rule reports TLS 1.1 or older in admin-https-ssl-versions, and an unset list while strong-crypto is off."
+        note: "Limiting HTTPS administration to TLS 1.2 and later keeps the management GUI off older TLS versions. The rule reports TLS 1.1 or older in admin-https-ssl-versions, as informational while strong-crypto is on unless the release is before 7.0, and an unset list on releases before 7.0, whose documented defaults include TLS 1.1. From 7.0 the default is TLS 1.2 and 1.3, so an unset list passes; when the configuration does not show its release, an unset list gets an informational finding."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-0
     id: "2.2.1"
@@ -363,6 +377,13 @@ controls:
         note: "Trusted hosts limit the source addresses an administrator account can log in from. The rule reports accounts whose IPv4 and IPv6 trusted hosts are all unset or admit every address."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-0
+    id: "2.4.7"
+    title: "Ensure default Admin ports are changed"
+    rules:
+      - id: FGT-MGMT-010
+        note: "Moving administrative access off its well-known ports keeps it off the ports that scans try first. The rule reports, as informational, each of admin-sport (HTTPS, 443), admin-ssh-port (SSH, 22), admin-port (HTTP, 80) and admin-telnet-port (Telnet, 23) left at its default, whether or not that service is allowed on any interface."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
     id: "2.5.1"
     title: "Ensure High Availability configuration is enabled"
     rules:
@@ -374,15 +395,22 @@ controls:
     title: "Ensure that policies do not use  \"ALL\" as Service"
     rules:
       - id: FGT-POL-005
-        note: "An enabled accept or IPsec policy with the ALL service lets through any traffic that meets its other conditions, whatever the service. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables. A policy with service negation on is reported unless its list holds ALL, which then matches nothing. The rule reads the service names on the policy and does not resolve groups."
+        note: "An enabled accept or IPsec policy with the ALL service lets through any traffic that meets its other conditions, whatever the service. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables, together with a custom service just as wide for any address and a service group that holds any of these. A policy with service negation on is reported unless its list holds ALL, which then matches nothing. It also gives an informational finding to an NGFW security policy that names no service and no application or Internet Service; such a policy does not use ALL."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-0
     id: "7.1.1"
     title: "Enable Event Logging"
     rules:
       - id: FGT-LOG-003
-        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. It does not check that memory, disk or remote logging is on to keep the records."
+        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. In a full configuration, one with config system global, it also reports memory and disk logging both off while no remote log destination is on, where a FortiAnalyzer, syslog or WebTrends destination counts only with a server address, and gives an informational finding when the memory or disk setting is not shown and no other log device is on."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
+    id: "7.2.1"
+    title: "Encrypt Log Transmission to FortiAnalyzer / FortiManager"
+    rules:
+      - id: FGT-LOG-002
+        note: "Fortinet's FortiAnalyzer administration guide says logs go to FortiAnalyzer over UDP without encryption until reliable logging is on. The rule reports an enabled FortiAnalyzer destination with reliable off, the FortiOS default, or with enc-algorithm set to low or disable. An enabled FortiAnalyzer Cloud destination, which has no reliable setting, gets an informational finding, or a warning with low or disable. Certificate and TLS version settings are not read."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
   - benchmark: cis-arista-eos
     id: "1.1.1.1"
     title: "Ensure the Management VRF Exists"
