@@ -52,4 +52,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/185479485/config-log-fortianalyzer-cloud-override-setting
   - title: "FortiOS 8.0.0 CLI reference for config log fortiguard override-setting"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/387114700/config-log-fortiguard-override-setting
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
+  date: 2026-12-16
 topic: remote-syslog
