@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1]
+
+### Added
+
+- The README, and so the Marketplace and Open VSX listings, shows three short captioned videos: fixing a Telnet finding, turning a folder scan into an executive HTML report, and sanitising a configuration copy before sharing it. The videos and their previews are served from docs.sentriflow.com.au, so the extension package does not grow.
+
 ## [0.19.0]
 
 ### Added
