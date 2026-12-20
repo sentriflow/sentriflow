@@ -8,6 +8,15 @@ It does not check command syntax and does not connect to devices. Everything run
 - Documentation: [docs.sentriflow.com.au](https://docs.sentriflow.com.au)
 - Try it in the browser: [playground](https://www.sentriflow.com.au/play/)
 
+## Watch SentriFlow in VS Code
+
+These short, silent videos use sample Cisco IOS configurations. Each step is captioned.
+
+| [Fix a Telnet finding](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4) | [Turn a folder scan into a report](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4) | [Sanitise a configuration](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4) |
+| --- | --- | --- |
+| [![Play the 14-second video showing a Telnet finding in VS Code](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.png)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4) | [![Play the 23-second video showing an executive report from a folder scan](https://docs.sentriflow.com.au/vscode-demos/folder-report.png)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4) | [![Play the 18-second video showing a sanitised configuration copy](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.png)](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4) |
+| Open the finding in **Problems**, switch to SSH only and watch the error clear. | Scan three files in **Explorer** and export the findings as an executive HTML report. | Run **Sanitise Configuration Copy…** and review the replacements before sharing. |
+
 ## Getting started
 
 1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors. The **Get Started with SentriFlow** walkthrough opens the first time the extension starts.
