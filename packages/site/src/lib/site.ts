@@ -14,6 +14,7 @@ export const links = {
   docsGitlab: `${DOCS}/integrations/gitlab-ci/`,
   docsPreCommit: `${DOCS}/integrations/docker-pre-commit/`,
   docsVscode: `${DOCS}/vscode/installation/`,
+  vscodeTelnetDemo: `${DOCS}/vscode-demos/fix-telnet.mp4`,
   docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,
   // Short redirects (public/_redirects), so a changed target never needs a copy change.

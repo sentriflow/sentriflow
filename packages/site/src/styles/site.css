@@ -258,6 +258,10 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .checks p { color: var(--muted); margin-block: var(--s2) var(--s3); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
 @media (min-width: 60rem) { .split { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: start; } }
+.vscode-demo { align-items: center; margin-top: var(--s6); padding-top: var(--s6); border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.vscode-demo:hover .btn { background: var(--accent-hover); }
+.vscode-preview { aspect-ratio: 960 / 352; border-radius: var(--radius-lg); overflow: hidden; background: var(--term); }
+.vscode-preview img { display: block; width: 100%; height: auto; }
 .aside-note { border-left: 3px solid var(--border); padding-left: var(--s4); color: var(--muted); font-size: 0.9375rem; }
 .aside-note h3 { color: var(--text); margin-bottom: var(--s2); }
 .aside-note p + p { margin-top: var(--s3); }

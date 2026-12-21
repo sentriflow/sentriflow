@@ -7,7 +7,8 @@
  * the design's table. It also binds the Copy button (ruling C2: /play/ loads
  * no /copy.js).
  *
- * Nothing is stored anywhere: no localStorage, no cookies. The only requests it
+ * On the homepage, a fixed same-origin illustration loads when it scrolls into view.
+ * Nothing is stored anywhere: no localStorage, no cookies. The only code requests it
  * can make are `import()` of /play/examples/<RULE-ID>.js for `?rule=` and of the
  * "Sanitise to share" panel (/play/share.<hash8>.js) on that button's
  * first click, which the page's script-src allows; connect-src is 'none'. (The
@@ -865,6 +866,23 @@ function fromUrl(): void {
   request('quiet');
 }
 fromUrl();
+
+// Native lazy loading can finish a single-play GIF before it reaches the viewport.
+const preview = document.querySelector<HTMLTemplateElement>('#vscode-preview');
+if (preview?.parentElement) {
+  const show = () => preview.replaceWith(preview.content);
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry && entry.intersectionRatio >= 0.5) {
+        observer.disconnect();
+        show();
+      }
+    }, { threshold: 0.5 });
+    observer.observe(preview.parentElement);
+  } else {
+    show();
+  }
+}
 
 function engineFailed(): void {
   down = true;
