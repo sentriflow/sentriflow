@@ -16,6 +16,29 @@ test('home and /play/ carry the same single playground CSP', async ({ request })
   expect(home).toBe(csp);
 });
 
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`home defers the VS Code preview and honours motion preference: ${motion}`, async ({ page }) => {
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/vscode-demos/')) requests.push(pathname);
+    });
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.goto('/');
+    await engineReady(page);
+    const preview = page.locator('.vscode-preview');
+    await expect(preview).not.toBeInViewport();
+    expect(requests).toEqual([]);
+    const height = await preview.evaluate((el) => el.clientHeight);
+    expect(height).toBeGreaterThan(0);
+    await preview.scrollIntoViewIfNeeded();
+    await expect(preview.locator('img')).toHaveJSProperty('naturalWidth', 960);
+    expect(await preview.evaluate((el) => el.clientHeight)).toBe(height);
+    expect(requests).toEqual([motion === 'reduce' ? '/vscode-demos/fix-telnet-still.png' : '/vscode-demos/fix-telnet-preview.gif']);
+    await expect(page.locator('.vscode-demo')).toHaveAttribute('href', 'https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4');
+  });
+}
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 

@@ -7,7 +7,9 @@ import { Callout } from 'nextra/components'
 
 # Features Guide
 
-The SentriFlow VS Code extension validates network configuration files as you edit them. This guide covers its UI features and workflows. All processing is local: the extension makes no network calls and collects no telemetry.
+The SentriFlow VS Code extension validates network configuration files as you edit them. The extension processes files locally, makes no network calls and collects no telemetry.
+
+The three silent videos in this guide show each step on screen using sample Cisco IOS configurations.
 
 ## Real-Time Validation
 
@@ -31,6 +33,25 @@ View all issues in the Problems panel (`Ctrl+Shift+M` / `Cmd+Shift+M`). Each dia
 
 Click any issue to jump to its location in the editor.
 
+### Fix a Telnet finding
+
+1. Select [NET-MGMT-001](https://www.sentriflow.com.au/rules/NET-MGMT-001/) in the Problems panel to jump to the line that allows Telnet.
+2. Hover over the diagnostic to read the suggested fix. In this Cisco IOS example, change `transport input telnet ssh` to `transport input ssh` under the VTY lines.
+3. Save the file and check that the next scan clears the finding.
+
+<video
+  aria-label="Fix a Telnet finding in VS Code"
+  className="my-[1.5rem] block h-auto w-full rounded-[8px]"
+  loading="lazy"
+  controls
+  playsInline
+  preload="none"
+  width={1600}
+  height={900}
+  poster="/vscode-demos/fix-telnet-preview.webp"
+  src="/vscode-demos/fix-telnet.mp4"
+/>
+
 ### Generate an assessment report
 
 #### Review files or folders together
@@ -38,6 +59,21 @@ Click any issue to jump to its location in the editor.
 1. In a trusted workspace, select one or more local files or folders in the Explorer. Right-click and choose **SentriFlow: Scan Files or Folders**. For custom filenames, choose **SentriFlow: Scan Matching Files…** on a folder and enter a pattern such as `**/*.backup`.
 2. In the scan notification, choose **Generate Report**. You can also choose **View Coverage** and then **Generate Report**.
 3. Choose **Internal**, **Executive** or **Anonymised**, then **HTML** or **Excel**. Save the report under a new filename.
+
+The demo exports an **Executive** report in **HTML**. Open the saved report in your browser to review priority actions and how to verify each fix.
+
+<video
+  aria-label="Generate an executive HTML report from a folder scan in VS Code"
+  className="my-[1.5rem] block h-auto w-full rounded-[8px]"
+  loading="lazy"
+  controls
+  playsInline
+  preload="none"
+  width={1600}
+  height={900}
+  poster="/vscode-demos/folder-report-preview.webp"
+  src="/vscode-demos/folder-report.mp4"
+/>
 
 The export uses the scan that produced the notification. It preserves the vendor choices, suppressions and category filter used during that scan. A category filter limits the findings shown in the report. Clear the filter and repeat the folder scan for all enabled categories. Later edits require another scan. Only the three most recent Explorer scans remain available for export. Repeat an older scan to export it. Selecting a folder together with one of its files scans that file once.
 
@@ -81,6 +117,29 @@ Press `Ctrl+.` (Windows/Linux) or `Cmd+.` (macOS) on a diagnostic, or click the 
 | **Choose vendor for this file...** | On the vendor hint: picks the vendor for an undetected file |
 
 To fix a finding, follow the remediation text in the hover and save the file to re-scan.
+
+## Sanitise a copy
+
+Create a separate local copy for review. The original configuration stays intact.
+
+1. Open the configuration and choose **SentriFlow: Sanitise Configuration Copy…** from the Command Palette. You can also choose it from the Explorer context menu for a configuration file.
+2. Select **Create Copy** and save it under a new filename.
+3. Check the placeholders for names and credentials. Review the whole copy for remaining sensitive or identifying details before sharing. Never deploy the sanitised copy to a device.
+
+<video
+  aria-label="Create and review a sanitised configuration copy in VS Code"
+  className="my-[1.5rem] block h-auto w-full rounded-[8px]"
+  loading="lazy"
+  controls
+  playsInline
+  preload="none"
+  width={1600}
+  height={900}
+  poster="/vscode-demos/sanitise-copy-preview.webp"
+  src="/vscode-demos/sanitise-copy.mp4"
+/>
+
+For multiple configurations, right-click their folder in the Explorer and choose **SentriFlow: Sanitise Folder Copies…**. Choose a destination outside the source folder. SentriFlow creates a new folder of copies with neutral filenames. Choose **Review Copies** in the notification to check the results.
 
 ## Suppressions
 

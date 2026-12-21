@@ -21,6 +21,7 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
+  '.gif': 'image/gif',
 };
 
 function resolveFile(pathname: string): string | undefined {

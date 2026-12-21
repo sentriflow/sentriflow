@@ -10,6 +10,15 @@
 
 SentriFlow is an open-source validation tool for network device configurations. It checks configurations against security best practices and policy rules — either industry standards or your company-specific requirements.
 
+[Watch the full VS Code walkthrough (14 seconds)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4)
+
+<a href="https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="packages/site/public/vscode-demos/fix-telnet-still.png">
+    <img src="packages/site/public/vscode-demos/fix-telnet-preview.gif" alt="SentriFlow flags Telnet in VS Code. Switching to SSH only clears the error.">
+  </picture>
+</a>
+
 **Assessment reports.** In VS Code, right-click files or folders and choose **SentriFlow: Scan Files or Folders**, then **Generate Report**. In the CLI, add `--report reviews/run-01 --report-format html,xlsx` to a scan. Both produce an offline review and an editable Excel action register. [Choose a report audience](https://docs.sentriflow.com.au/cli/commands/#assessment-reports).
 
 **Example:** Given this Cisco IOS configuration with security gaps:

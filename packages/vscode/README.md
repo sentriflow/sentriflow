@@ -10,12 +10,13 @@ It does not check command syntax and does not connect to devices. Everything run
 
 ## Watch SentriFlow in VS Code
 
-These short, silent videos use sample Cisco IOS configurations. Each step is captioned.
+[![SentriFlow flags Telnet in VS Code. Switching to SSH only clears the error.](https://www.sentriflow.com.au/vscode-demos/fix-telnet-preview.gif)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4)
 
-| [Fix a Telnet finding](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4) | [Turn a folder scan into a report](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4) | [Sanitise a configuration](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4) |
-| --- | --- | --- |
-| [![Play the 14-second video showing a Telnet finding in VS Code](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.png)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4) | [![Play the 23-second video showing an executive report from a folder scan](https://docs.sentriflow.com.au/vscode-demos/folder-report.png)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4) | [![Play the 18-second video showing a sanitised configuration copy](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.png)](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4) |
-| Open the finding in **Problems**, switch to SSH only and watch the error clear. | Scan three files in **Explorer** and export the findings as an executive HTML report. | Run **Sanitise Configuration Copy…** and review the replacements before sharing. |
+Follow the on-screen steps in these silent walkthroughs of sample Cisco IOS configurations.
+
+- [Fix a Telnet finding (14 seconds)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4). Jump from **Problems** to the affected line and allow only SSH.
+- [Turn a folder scan into a report (23 seconds)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4). Scan three files in **Explorer** and export an executive HTML report.
+- [Sanitise a configuration (18 seconds)](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4). Create a separate copy and review the replacements before sharing.
 
 ## Getting started
 

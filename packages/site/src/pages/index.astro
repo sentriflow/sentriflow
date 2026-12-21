@@ -119,6 +119,25 @@ const jsonLd = [
       <a class="more ext" href={links.docsVscode}>Extension guide</a>
     </article>
   </div>
+  <a class="split vscode-demo" href={links.vscodeTelnetDemo}>
+    <div class="vscode-preview">
+      <template id="vscode-preview">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="/vscode-demos/fix-telnet-preview.gif" />
+          <img src="/vscode-demos/fix-telnet-still.png" alt="" width="960" height="352" decoding="async" loading="lazy" />
+        </picture>
+      </template>
+      <noscript><img src="/vscode-demos/fix-telnet-still.png" alt="" width="960" height="352" loading="lazy" /></noscript>
+    </div>
+    <div class="way">
+      <h3>Fix a Telnet finding in VS Code</h3>
+      <p>Follow the error in the Problems panel to the line that allows Telnet. Switch to SSH only and watch the error clear.</p>
+      <span class="btn btn-primary">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path fill="currentColor" d="M2 1v12l11-6z" /></svg>
+        Watch the demo (14 seconds)
+      </span>
+    </div>
+  </a>
 </div></section>
 
 <section class="section" aria-labelledby="check-h"><div class="wrap">
