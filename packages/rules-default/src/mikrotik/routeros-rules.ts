@@ -1226,22 +1226,33 @@ export const MikrotikFirewallRuleActions: IRule = {
   },
 };
 
-const STATEFUL_ACTIONS = ['accept', 'fasttrack-connection'];
+const normalizeRosBoolean = (value = ''): string => {
+  const lower = value.toLowerCase();
+  if (lower === 'true') return 'yes';
+  if (lower === 'false') return 'no';
+  return lower;
+};
 
-/** Accepts (or fasttracks) established/related connections. */
-const isStatefulAccept = (cmd: RosCommand): boolean => {
+const enabledFilterAdds = (cmds: RosCommand[]): RosCommand[] =>
+  cmds.filter((c) => isAdd(c) && normalizeRosBoolean(prop(c, 'disabled')) !== 'yes');
+
+const TRACKED_STATES = ['established', 'related'] as const;
+const NON_MATCHING_ACCEPT_PROPERTIES = new Set(['action', 'chain', 'comment', 'connection-state', 'disabled', 'log', 'log-prefix']);
+
+/** States explicitly accepted without another packet matcher. */
+const unrestrictedAcceptedStates = (cmd: RosCommand): string[] => {
+  if (!is(prop(cmd, 'action') ?? 'accept', 'accept')) return [];
+  const properties = maskQuotedValues(cmd.text).matchAll(/(?:^|\s)([a-z][a-z0-9-]*)=/gi);
+  for (const [, key] of properties) {
+    if (!key || !NON_MATCHING_ACCEPT_PROPERTIES.has(key.toLowerCase())) return [];
+  }
   const states = connectionStates(cmd);
-  return (
-    STATEFUL_ACTIONS.some((a) => is(prop(cmd, 'action'), a)) &&
-    (states.includes('established') || states.includes('related'))
-  );
+  return states.some((state) => state.startsWith('!')) ? [] : states;
 };
 
 /**
- * MIK-FW-004: Established/related traffic should be accepted before the default drop
- * Checked per input and forward chain: the stateful accept must come before
- * the first default-deny drop. Targeted drops (blocklists, invalid state) may
- * come first.
+ * MIK-FW-004: Look for unrestricted established and related accepts before
+ * the first default-deny drop in each checked chain. Targeted drops may come first.
  */
 export const MikrotikStatefulFirst: IRule = {
   id: 'MIK-FW-004',
@@ -1253,21 +1264,25 @@ export const MikrotikStatefulFirst: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Each filtering chain should accept established and related connections before its default drop rule.',
-    remediation: 'Add stateful tracking as first rule: add chain=input action=accept connection-state=established,related',
+    remediation: 'In each affected chain, place an unrestricted accept for connection-state=established,related before the default drop. In forward, keep the accept even when using FastTrack.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = scopedCommands(node, context, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-004', node);
 
-    const rules = activeRules(cmds);
+    const rules = enabledFilterAdds(cmds);
     const findings: RuleResult[] = [];
+    let checkedDrop = false;
     for (const chain of ['input', 'forward']) {
       const inChain = rules.filter((c) => is(prop(c, 'chain'), chain));
       const firstDrop = inChain.findIndex(isDefaultDrop);
       const drop = inChain[firstDrop];
       if (!drop) continue;
-      if (!inChain.slice(0, firstDrop).some(isStatefulAccept)) {
-        findings.push(failAt('MIK-FW-004', drop, `The ${chain} chain default drop comes before any rule accepting established,related connections.`, 'warning'));
+      checkedDrop = true;
+      const accepted = new Set(inChain.slice(0, firstDrop).flatMap(unrestrictedAcceptedStates));
+      const missing = TRACKED_STATES.filter((state) => !accepted.has(state));
+      if (missing.length > 0) {
+        findings.push(failAt('MIK-FW-004', drop, `The ${chain} chain has no unrestricted accept for ${missing.join(' and ')} connections before its default drop.`, 'warning'));
       }
     }
 
@@ -1276,7 +1291,9 @@ export const MikrotikStatefulFirst: IRule = {
       'MIK-FW-004',
       node,
       true,
-      'Established,related connections are accepted before the default drop rules.',
+      checkedDrop
+        ? 'Unrestricted accepts for established and related connections appear before the checked default drop rules.'
+        : 'No qualifying default drop in the input or forward chain.',
       'info'
     );
   },
@@ -1485,13 +1502,15 @@ const loggingCommandsFact = defineFact('mikrotik-routeros/logging-commands', (do
 
 /** A `[ find ... ]` selector the rule evaluates: nothing, or `key=value` pairs; undefined for anything else. */
 const findFilter = (cmd: RosCommand): Array<[string, string]> | undefined => {
-  const inner = FIND_EXPR.exec(cmd.text)?.[1]?.trim() ?? '';
-  if (inner === '') return [];
+  const inner = FIND_EXPR.exec(cmd.text)?.[1]?.trim().replace(/^where\s+/i, '') ?? '';
   const pairs: Array<[string, string]> = [];
-  for (const word of inner.split(/\s+/)) {
-    const m = /^([a-z-]+)=("?)([^"]*)\2$/i.exec(word);
-    if (!m?.[1] || m[3] === undefined) return undefined;
-    pairs.push([m[1].toLowerCase(), m[3].toLowerCase()]);
+  const pair = /([a-z-]+)=(?:"((?:[^"\\]|\\.)*)"|([^\s"]+))(?:\s+|$)/iy;
+  while (pair.lastIndex < inner.length) {
+    const match = pair.exec(inner);
+    const key = match?.[1]?.toLowerCase();
+    const value = match?.[2] ?? match?.[3];
+    if (key === undefined || value === undefined) return undefined;
+    pairs.push([key, value]);
   }
   return pairs;
 };
@@ -1513,9 +1532,17 @@ const selectedItems = <T>(
   if (FIND_EXPR.test(cmd.text)) {
     const filter = findFilter(cmd);
     if (!filter || filter.some(([key]) => !keys.has(key))) return undefined;
-    return live.filter((item) => filter.every(([key, want]) => value(item, key) === (key === 'topics' ? listOf(want).sort().join(',') : want)));
+    return live.filter((item) =>
+      filter.every(([key, want]) => {
+        if (key === 'name' || key === 'action') return value(item, key) === want;
+        if (key === 'topics') return value(item, key) === listOf(want).sort().join(',');
+        const expected = key === 'disabled' || key === 'default' ? normalizeRosBoolean(want) : want.toLowerCase();
+        return value(item, key) === expected;
+      })
+    );
   }
-  const word = /^\S+\s+([^\s=[]+)(?:\s|$)/.exec(cmd.text)?.[1]?.toLowerCase();
+  const target = /^\S+\s+(?:"((?:[^"\\]|\\.)*)"|([^\s=[]+))(?:\s|$)/.exec(cmd.text);
+  const word = target?.[1] ?? target?.[2];
   if (word === undefined) return undefined;
   if (/^\d+(?:,\d+)*$/.test(word)) {
     const picked = word.split(',').map((n) => defaults[Number(n)]);
@@ -1526,12 +1553,15 @@ const selectedItems = <T>(
   return byName.length > 0 ? byName : undefined;
 };
 
+const hasRemoteDestination = (action: LogAction): boolean =>
+  action.target === 'remote' && action.remote !== '' && action.remote !== '0.0.0.0' && action.remote !== '::';
+
 /** Whether entries an action receives are kept: memory and disk keep them, echo shows them, remote needs a server. */
 const keepsEntries = (action: LogAction | undefined): Tri => {
   if (!action) return 'maybe';
   if (action.target === 'memory' || action.target === 'disk') return 'yes';
   if (action.target === 'echo') return 'no';
-  if (action.target === 'remote') return action.remote === '' || action.remote === '0.0.0.0' || action.remote === '::' ? 'no' : 'yes';
+  if (action.target === 'remote') return hasRemoteDestination(action) ? 'yes' : 'no';
   return 'maybe';
 };
 
@@ -1549,21 +1579,16 @@ type LoggingVerdict =
   | { kind: 'lost'; at: ConfigNode }
   | { kind: 'unknown'; at: ConfigNode; why: string };
 
-/**
- * Whether `/system logging` passes firewall entries to an action that keeps
- * them, after every logging command of the export. Undefined when the export
- * changes no logging (the defaults keep them).
- */
-const firewallLogVerdict = (context: Context): LoggingVerdict | undefined => {
-  const { commands, owner } = documentOf(context)?.memo(loggingCommandsFact) ?? { commands: new Map<string, RosCommand[]>(), owner: undefined };
-  if (!owner) return undefined;
+/** Evaluate the logging export against the factory action and topic defaults. */
+const loggingConfigurationFact = defineFact('mikrotik-routeros/logging-configuration', (doc) => {
+  const { commands, owner } = doc.memo(loggingCommandsFact);
 
   const defaultActions: LogAction[] = ['memory', 'disk', 'echo', 'remote'].map((name) => ({ name, target: name, remote: '0.0.0.0', isDefault: true }));
   const actions = [...defaultActions];
   const actionKeys = new Set(['name', 'target', 'default']);
   const actionValue = (a: LogAction, key: string): string => (key === 'name' ? a.name : key === 'target' ? a.target : a.isDefault ? 'yes' : 'no');
   const update = (a: LogAction, cmd: RosCommand): void => {
-    a.name = prop(cmd, 'name')?.toLowerCase() ?? a.name;
+    a.name = prop(cmd, 'name') ?? a.name;
     a.target = prop(cmd, 'target')?.toLowerCase() ?? a.target;
     a.remote = prop(cmd, 'remote') ?? a.remote;
   };
@@ -1571,7 +1596,7 @@ const firewallLogVerdict = (context: Context): LoggingVerdict | undefined => {
   for (const cmd of commands.get(LOGGING_ACTION_PATH) ?? []) {
     const verb = /^\S+/.exec(cmd.text)?.[0]?.toLowerCase();
     if (verb === 'add') {
-      actions.push({ name: prop(cmd, 'name')?.toLowerCase() ?? '', target: prop(cmd, 'target')?.toLowerCase() ?? '', remote: prop(cmd, 'remote') ?? '0.0.0.0', isDefault: false });
+      actions.push({ name: prop(cmd, 'name') ?? '', target: prop(cmd, 'target')?.toLowerCase() ?? '', remote: prop(cmd, 'remote') ?? '0.0.0.0', isDefault: false });
       continue;
     }
     const picked = verb === 'set' || verb === 'remove' ? selectedItems(cmd, actions, defaultActions, actionKeys, actionValue, (a, name) => a.name === name) : undefined;
@@ -1595,9 +1620,9 @@ const firewallLogVerdict = (context: Context): LoggingVerdict | undefined => {
   const set = (r: LogRule, cmd: RosCommand): void => {
     const topics = prop(cmd, 'topics');
     if (topics !== undefined) r.topics = listOf(topics);
-    r.action = prop(cmd, 'action')?.toLowerCase() ?? r.action;
+    r.action = prop(cmd, 'action') ?? r.action;
     const disabled = prop(cmd, 'disabled');
-    if (disabled !== undefined) r.disabled = is(disabled, 'yes');
+    if (disabled !== undefined) r.disabled = normalizeRosBoolean(disabled) === 'yes';
     const regex = prop(cmd, 'regex');
     if (regex !== undefined) r.regex = regex !== '';
   };
@@ -1621,6 +1646,18 @@ const firewallLogVerdict = (context: Context): LoggingVerdict | undefined => {
     }
   }
 
+  return { actions, rules, owner, unresolved };
+});
+
+/**
+ * Whether `/system logging` passes firewall entries to an action that keeps
+ * them, after every logging command of the export. Undefined when the export
+ * changes no logging (the defaults keep them).
+ */
+const firewallLogVerdict = (context: Context): LoggingVerdict | undefined => {
+  const config = documentOf(context)?.memo(loggingConfigurationFact);
+  if (!config?.owner) return undefined;
+  const { actions, rules, owner, unresolved } = config;
   if (unresolved) {
     return { kind: 'unknown', at: unresolved.node, why: 'the rule does not evaluate this logging command (only add, set, remove, enable and disable naming numbered default items, an action name, or a [ find ] selector of key=value pairs)' };
   }
@@ -1670,9 +1707,9 @@ export const MikrotikFirewallLogging: IRule = {
     const cmds = ownCommands(node, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-008', node);
 
-    const judged = (list: RosCommand[]): RosCommand[] => activeRules(list).filter((c) => isDropAction(c) && !isInvalidOnlyDrop(c));
+    const judged = (list: RosCommand[]): RosCommand[] => enabledFilterAdds(list).filter((c) => isDropAction(c) && !isInvalidOnlyDrop(c));
     const findings: RuleResult[] = judged(cmds)
-      .filter((c) => !is(prop(c, 'log'), 'yes'))
+      .filter((c) => normalizeRosBoolean(prop(c, 'log')) !== 'yes')
       .map((c) => failAt('MIK-FW-008', c, `Drop rule in ${prop(c, 'chain') ?? 'unknown'} chain has no logging enabled.`, 'info'));
 
     // Where the entries go: judged once, at the first node of the filter table, when it has a drop rule.
@@ -2480,20 +2517,25 @@ export const MikrotikRemoteSyslog: IRule = {
       cwe: ['CWE-778'],
     },
   },
-  ...judgedByDefaults('/system logging action', (node, cmds) => {
-    for (const cmd of cmds) {
-      const remote = prop(cmd, 'remote');
-      if (!remote || remote === '0.0.0.0' || remote === '::') continue;
-      const target = prop(cmd, 'target');
-      if (is(target, 'remote') || (isSet(cmd) && target === undefined)) {
-        return result('MIK-LOG-001', node, true, `Remote syslog is configured to: ${remote}`, 'info');
+  ...judgedByDefaults(LOGGING_ACTION_PATH, (node, _cmds, context) => {
+    const config = documentOf(context)?.memo(loggingConfigurationFact);
+    if (config?.unresolved) {
+      return result('MIK-LOG-001', node, false, 'Could not verify remote logging assignments because a logging command or selector could not be evaluated.', 'warning');
+    }
+    if (config) {
+      const enabledActions = new Set<string>();
+      for (const rule of config.rules) {
+        if (!rule.disabled) enabledActions.add(rule.action);
+      }
+      if (config.actions.some((action) => action.name !== '' && enabledActions.has(action.name) && hasRemoteDestination(action))) {
+        return result('MIK-LOG-001', node, true, 'An enabled logging rule uses a remote action with a configured destination.', 'info');
       }
     }
     return result(
       'MIK-LOG-001',
       node,
       false,
-      'No remote syslog configured. Logs should be sent to a central logging server.',
+      'No enabled logging rule uses a remote action with a configured destination.',
       'warning'
     );
   }),

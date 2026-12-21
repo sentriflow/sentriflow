@@ -3778,6 +3778,7 @@ add action=accept chain=input protocol=icmp
     'MIK-FW-004': {
         vendor: 'mikrotik',
         fail: `/ip firewall filter
+add action=accept chain=input connection-state=related
 add action=drop chain=input in-interface-list=!LAN
 add action=accept chain=input connection-state=established,related
 add action=drop chain=forward
@@ -3838,7 +3839,7 @@ set 2 disabled=yes
         failCount: 3,
         pass: `/ip firewall filter
 add action=drop chain=input connection-state=invalid
-add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
+add action=drop chain=input in-interface-list=!LAN log=true log-prefix=INPUT-DROP
 `,
     },
     'MIK-NAT-001': {
@@ -4093,12 +4094,14 @@ add area=backbone-v2 auth=sha256 auth-id=1 auth-key=ospf-key interfaces=ether5
     },
     'MIK-LOG-001': {
         vendor: 'mikrotik',
+        // The factory remote action is number 3. It needs an enabled assignment.
         fail: `/system logging action
-set 0 memory-lines=5000
+set 3 remote=192.0.2.50
 `,
-        // the factory "remote" action is number 3
         pass: `/system logging action
 set 3 remote=192.0.2.50
+/system logging
+add topics=info action=remote
 `,
     },
     'FGT-ADMIN-002': {
@@ -8503,12 +8506,12 @@ no web-management plaintext
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "guest"
    essid "Guest"
-   opmode opensystem
+   opmode wpa2-psk-tkip
 !
 `,
         pass: `wlan ssid-profile "guest"
    essid "Guest"
-   opmode wpa2-aes
+   opmode wpa2-psk-aes
 !
 `,
     },
@@ -8715,6 +8718,7 @@ user-role iot
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "corp"
    essid "Corp"
+   opmode enhanced-open
    opmode wpa2-aes
 !
 wlan ssid-profile "staff"
@@ -8733,6 +8737,7 @@ wlan ssid-profile "staff"
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "corp-sae"
    essid "Corp SAE"
+   opmode wpa2-aes
    opmode wpa3-sae-aes
 !
 `,
@@ -8937,14 +8942,13 @@ configure bgp restart both
     'EXOS-OSPF-001': {
         vendor: 'exos',
         fail: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf area 0.0.0.0 authentication encrypted md5 1 "example"
 configure ospf add vlan core2 area 0.0.0.0
-configure ospf vlan core2 authentication simple-password secret
-configure ospf add vlan users area 0.0.0.0 passive
 `,
-        failCount: 2,
+        failCount: 1,
         pass: `configure ospf add vlan core1 area 0.0.0.0
-configure ospf vlan core1 authentication encrypted md5 1 "x1"
-configure ospf add vlan users area 0.0.0.0 passive
+configure ospf add vlan core2 area 0.0.0.0
+configure ospf area 0.0.0.0 authentication encrypted md5 1 "example"
 `,
     },
     'EXOS-OSPF-002': {
@@ -9005,10 +9009,10 @@ boot config flags telnetd
     },
     'VOSS-MGMT-003': {
         vendor: 'voss',
-        fail: `ssh
-cli timeout 1800
+        fail: `cli timeout 600
+default cli timeout
 `,
-        pass: `ssh
+        pass: `default cli timeout
 cli timeout 600
 `,
     },
@@ -9017,8 +9021,9 @@ cli timeout 600
         fail: `web-server enable
 no web-server secure-only
 `,
-        // secure-only is on by default.
         pass: `web-server enable
+no web-server secure-only
+default web-server secure-only
 `,
     },
     'VOSS-MGMT-005': {
@@ -9051,8 +9056,8 @@ boot config flags block-snmp
         vendor: 'voss',
         fail: `password default-lockout-retries 10
 `,
-        // Absent: VOSS locks out after 3 failed attempts by default.
-        pass: `password default-lockout-time 300
+        pass: `password default-lockout-retries 10
+default password default-lockout-retries
 `,
     },
     'VOSS-MGMT-011': {

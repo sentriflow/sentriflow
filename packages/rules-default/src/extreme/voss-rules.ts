@@ -185,16 +185,20 @@ const negatedWords = (node: ConfigNode): { neg?: 'no' | 'default'; words: string
 
 /**
  * State of a command without arguments: the last of `<cmd>`, `no <cmd>` and
- * `default <cmd>` wins. `default` restores the VOSS default, which is off for
- * every command read this way here.
+ * `default <cmd>` wins. `default` restores the setting's VOSS default.
  */
-const lastExactToggle = (lines: readonly ConfigNode[], cmd: string): { on: boolean; node: ConfigNode } | undefined => {
+const lastExactToggle = (
+  lines: readonly ConfigNode[],
+  cmd: string,
+  defaultOn = false
+): { on: boolean; node: ConfigNode } | undefined => {
   const on = cmd.toLowerCase();
   let state: { on: boolean; node: ConfigNode } | undefined;
   for (const line of lines) {
     const text = normalized(line);
     if (text === on) state = { on: true, node: line };
-    else if (text === `no ${on}` || text === `default ${on}`) state = { on: false, node: line };
+    else if (text === `no ${on}`) state = { on: false, node: line };
+    else if (text === `default ${on}`) state = { on: defaultOn, node: line };
   }
   return state;
 };
@@ -942,16 +946,33 @@ export const VossTelnetDisabled: IRule = {
   }),
 };
 
+/** Last explicit value or reset of a global numeric setting. A reset has a null value. */
+const lastGlobalNumber = (
+  index: VossIndex,
+  command: string
+): { value: number | null; node: ConfigNode } | undefined => {
+  const prefix = `${command} `;
+  let setting: { value: number | null; node: ConfigNode } | undefined;
+  for (const node of index.global) {
+    const text = normalized(node);
+    if (text === `default ${command}`) {
+      setting = { value: null, node };
+    } else if (text.startsWith(prefix)) {
+      const argument = text.slice(prefix.length);
+      if (/^\d+$/.test(argument)) setting = { value: Number(argument), node };
+    }
+  }
+  return setting;
+};
+
 const MAX_CLI_TIMEOUT = 600;
 const DEFAULT_CLI_TIMEOUT = 900;
 
 /**
  * VOSS-MGMT-003: Idle CLI sessions should time out within 600 seconds
  *
- * `cli timeout <30-65535>` is the idle logoff for CLI sessions (console,
- * Telnet, SSH); the default is 900 seconds. The earlier rule read
- * `ssh timeout`, which is the SSH authentication timeout (1-120 seconds,
- * default 60), so its 600-second limit could never be exceeded.
+ * `cli timeout <30-65535>` configures idle logoff. The VOSS 9.1 default
+ * is 900 seconds.
  */
 export const VossCliTimeout: IRule = {
   id: 'VOSS-MGMT-003',
@@ -970,9 +991,8 @@ export const VossCliTimeout: IRule = {
   },
   scope: 'config',
   check: wholeConfig('VOSS-MGMT-003', 'CLI idle timeout is 600 seconds or less.', (index, anchor) => {
-    const lines = linesMatching(index.global, /^cli\s+timeout\s+\d+/i);
-    const last = lines[lines.length - 1];
-    if (!last) {
+    const setting = lastGlobalNumber(index, 'cli timeout');
+    if (!setting) {
       return [
         vossFail(
           'VOSS-MGMT-003',
@@ -983,14 +1003,16 @@ export const VossCliTimeout: IRule = {
         ),
       ];
     }
-    const seconds = parseInteger(vossWords(last)[2] ?? '');
-    if (seconds !== null && seconds > MAX_CLI_TIMEOUT) {
+    const seconds = setting.value ?? DEFAULT_CLI_TIMEOUT;
+    if (seconds > MAX_CLI_TIMEOUT) {
       return [
         vossFail(
           'VOSS-MGMT-003',
           'warning',
-          `CLI idle timeout (${seconds} seconds) exceeds ${MAX_CLI_TIMEOUT} seconds.`,
-          last
+          setting.value === null
+            ? `CLI idle timeout is reset to the VOSS default of ${seconds} seconds, which exceeds ${MAX_CLI_TIMEOUT} seconds.`
+            : `CLI idle timeout (${seconds} seconds) exceeds ${MAX_CLI_TIMEOUT} seconds.`,
+          setting.node
         ),
       ];
     }
@@ -1001,10 +1023,7 @@ export const VossCliTimeout: IRule = {
 /**
  * VOSS-MGMT-004: Web management should be HTTPS only
  *
- * `web-server secure-only` is on by default and the web server is off by
- * default, so only `no web-server secure-only` on an enabled web server is
- * reported. (The earlier rule read `no web-server secure-only enable`,
- * which is not the VOSS syntax.)
+ * VOSS 9.1 enables secure-only and disables the web server by default.
  */
 export const VossWebServerSecure: IRule = {
   id: 'VOSS-MGMT-004',
@@ -1024,25 +1043,24 @@ export const VossWebServerSecure: IRule = {
     tags: VOSS_TAGS('https', 'management-plane'),
   },
   scope: 'config',
-  check: wholeConfig(
-    'VOSS-MGMT-004',
-    (index) =>
-      isOn(index.global, 'web-server enable')
-        ? 'Web server accepts HTTPS only (secure-only is on by default).'
-        : 'Web server is disabled (VOSS default).',
-    (index) => {
-      const secureOnly = lastToggle(index.global, 'web-server secure-only');
-      if (!isOn(index.global, 'web-server enable') || !secureOnly || secureOnly.on) return [];
-      return [
-        vossFail(
-          'VOSS-MGMT-004',
-          'error',
-          'Web server secure-only is disabled, so the web interface accepts plain HTTP. Enable it: web-server secure-only.',
-          secureOnly.node
-        ),
-      ];
+  check: judgedOnce((index, anchor) => {
+    const webServer = lastExactToggle(index.global, 'web-server enable');
+    if (!webServer?.on) {
+      return [vossPass('VOSS-MGMT-004', anchor, 'Web server is disabled.')];
     }
-  ),
+    const secureOnly = lastExactToggle(index.global, 'web-server secure-only', true);
+    if (!secureOnly || secureOnly.on) {
+      return [vossPass('VOSS-MGMT-004', anchor, 'Web server is configured for HTTPS only.')];
+    }
+    return [
+      vossFail(
+        'VOSS-MGMT-004',
+        'error',
+        'The web server is enabled and secure-only is disabled, permitting plain HTTP. Configure web-server secure-only.',
+        secureOnly.node
+      ),
+    ];
+  }),
 };
 
 /** `radius server host` lines that authenticate CLI users. */
@@ -1256,13 +1274,9 @@ export const VossSnmpv1v2cDisabled: IRule = {
 const MAX_LOCKOUT_RETRIES = 5;
 
 /**
- * VOSS-MGMT-010: Failed logins should lock out after at most 5 attempts
+ * VOSS-MGMT-010: The default login lockout threshold should be at most 5 attempts
  *
- * VOSS always locks out a host after `password default-lockout-retries`
- * failed logins (default 3) for `password default-lockout-time` (default 60
- * seconds), so an absent setting passes. (The earlier rule read
- * `cli password lockout`, which is not a VOSS command, and failed whenever it
- * was absent.)
+ * The VOSS 9.1 default threshold is 3. Lockout duration is configured separately.
  */
 export const VossPasswordLockout: IRule = {
   id: 'VOSS-MGMT-010',
@@ -1272,7 +1286,7 @@ export const VossPasswordLockout: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'Failed CLI logins should lock out the host after at most 5 attempts.',
+    description: 'The default login lockout threshold should be 5 failed attempts or fewer.',
     remediation: 'Limit login attempts: password default-lockout-retries 5 (VOSS default: 3)',
     security: {
       cwe: ['CWE-307'],
@@ -1282,19 +1296,16 @@ export const VossPasswordLockout: IRule = {
   scope: 'config',
   check: wholeConfig(
     'VOSS-MGMT-010',
-    'Login lockout applies after at most 5 failed attempts (VOSS default: 3).',
+    'The default login lockout threshold is 5 failed attempts or fewer.',
     (index) => {
-      const lines = linesMatching(index.global, /^password\s+default-lockout-retries\s+\d+/i);
-      const last = lines[lines.length - 1];
-      if (!last) return [];
-      const retries = parseInteger(vossWords(last)[2] ?? '');
-      if (retries === null || retries <= MAX_LOCKOUT_RETRIES) return [];
+      const setting = lastGlobalNumber(index, 'password default-lockout-retries');
+      if (!setting || setting.value === null || setting.value <= MAX_LOCKOUT_RETRIES) return [];
       return [
         vossFail(
           'VOSS-MGMT-010',
           'warning',
-          `Login lockout allows ${retries} failed attempts; use ${MAX_LOCKOUT_RETRIES} or fewer.`,
-          last
+          `The default login lockout threshold is ${setting.value} failed attempts. Configure ${MAX_LOCKOUT_RETRIES} or fewer.`,
+          setting.node
         ),
       ];
     }

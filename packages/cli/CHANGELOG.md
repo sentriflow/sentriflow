@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Extreme VOSS now applies `default` commands in order. A reset restores a 900-second CLI timeout (VOSS-MGMT-003), HTTPS-only web management (VOSS-MGMT-004) and a three-attempt login lockout threshold (VOSS-MGMT-010).
+- ExtremeXOS reports an active OSPF VLAN added after an area authentication command unless a later command covers it (EXOS-OSPF-001). The check reads the authentication mode separately from the key.
+- Aruba SSID profiles using Enhanced Open pass the encryption check. WPA2 with TKIP produces an error even in a mixed list. A missing or unverified mode produces a warning (ARUWLC-WLAN-001). The WPA3 and SAE checks follow the same final mode after changes or resets (ARU-WIFI-001 and ARU-WIFI-002).
+- MikroTik checks for both established and related traffic before a qualifying drop in each IPv4 input or forward chain (MIK-FW-004). A restricted accept or FastTrack alone cannot satisfy this check. Remote logging now requires an enabled rule using a configured remote destination (MIK-LOG-001). The logging checks resolve supported selectors and match action names exactly (MIK-LOG-001 and MIK-FW-008).
+
 ## [0.26.0] - 2026-12-16
 
 ### Fixed

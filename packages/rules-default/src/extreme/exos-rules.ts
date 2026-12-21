@@ -1516,46 +1516,64 @@ interface ExosOspfInterface {
   node: ConfigNode;
 }
 
+const ospfInterfaceFrom = ({ text, node }: ExosLine): ExosOspfInterface | undefined => {
+  const m = text.match(/^configure\s+ospf\s+add\s+vlan\s+(\S+)\s+area\s+(\S+)(.*)$/i);
+  if (!m?.[1] || !m[2]) return;
+  return { vlan: exosName(m[1]), area: m[2], passive: /\bpassive\b/i.test(m[3] ?? ''), node };
+};
+
 const exosOspfInterfaces = (index: ExosIndex): ExosOspfInterface[] =>
-  index.lines.flatMap((l) => {
-    const m = l.text.match(/^configure\s+ospf\s+add\s+vlan\s+(\S+)\s+area\s+(\S+)(.*)$/i);
-    if (!m?.[1] || !m[2]) return [];
-    return [{ vlan: exosName(m[1]), area: m[2], passive: /\bpassive\b/i.test(m[3] ?? ''), node: l.node }];
-  });
+  index.lines.flatMap((line) => ospfInterfaceFrom(line) ?? []);
 
-type OspfAuth = 'md5' | 'simple' | 'none';
+type OspfAuth = 'md5' | 'simple-password' | 'none';
 
-/**
- * Authentication of an OSPF VLAN: its own `configure ospf vlan <vlan>
- * authentication`, else `vlan all`, else its area's. The last statement of
- * each scope wins.
- */
-const ospfAuthOf = (index: ExosIndex, intf: ExosOspfInterface): OspfAuth => {
-  let own: OspfAuth | undefined;
-  let all: OspfAuth | undefined;
-  let area: OspfAuth | undefined;
-  for (const l of index.lines) {
-    const m = l.text.match(/^configure\s+ospf\s+(vlan|area)\s+(\S+)\s+authentication\s+(.*)$/i);
-    if (!m?.[1] || !m[2] || m[3] === undefined) continue;
-    const kind: OspfAuth = /\bmd5\b/i.test(m[3]) ? 'md5' : /\bsimple-password\b/i.test(m[3]) ? 'simple' : 'none';
-    const target = exosName(m[2]);
-    if (m[1].toLowerCase() === 'area') {
-      if (target === intf.area.toLowerCase()) area = kind;
-    } else if (target === intf.vlan) {
-      own = kind;
-    } else if (target === 'all') {
-      all = kind;
+interface OspfAuthSetting {
+  order: number;
+  mode: OspfAuth;
+}
+
+const ospfAuthMode = (options: string): OspfAuth | undefined => {
+  if (/^none$/i.test(options)) return 'none';
+  // Only inspect the command prefix. Quoting and escaping in a key must never
+  // change which type of authentication we report.
+  if (/^(?:encrypted\s+)?simple-password(?:\s|$)/i.test(options)) return 'simple-password';
+  if (/^(?:encrypted\s+)?md5\s+\d+\s+\S/i.test(options)) return 'md5';
+  return undefined;
+};
+
+/** Index the last setting in each scope so a bulk change costs one lookup per VLAN. */
+const exosOspfAuthentication = (index: ExosIndex) => {
+  const members: Array<ExosOspfInterface & { order: number }> = [];
+  const areas = new Map<string, OspfAuthSetting>();
+  const vlans = new Map<string, OspfAuthSetting>();
+  for (const [order, line] of index.lines.entries()) {
+    const intf = ospfInterfaceFrom(line);
+    if (intf) {
+      if (!intf.passive) members.push({ ...intf, order });
+      continue;
     }
+    const m = line.text.match(/^configure\s+ospf\s+(vlan|area)\s+(\S+)\s+authentication\s+(.+)$/i);
+    if (!m?.[1] || !m[2] || !m[3]) continue;
+    const mode = ospfAuthMode(m[3]);
+    const settings = m[1].toLowerCase() === 'area' ? areas : vlans;
+    if (mode) settings.set(exosName(m[2]), { order, mode });
   }
-  return own ?? all ?? area ?? 'none';
+
+  return members.map(({ vlan, area, node, order }) => {
+    // Only commands issued after the VLAN joined can apply. The most recent wins.
+    let last: OspfAuthSetting = { order, mode: 'none' };
+    for (const setting of [areas.get(exosName(area)), vlans.get('all'), vlans.get(vlan)]) {
+      if (setting && setting.order > last.order) last = setting;
+    }
+    return { vlan, node, auth: last.mode };
+  });
 };
 
 /**
  * EXOS-OSPF-001: OSPF interfaces should use MD5 authentication
  *
- * Interfaces are added with `configure ospf add vlan <vlan> area <area>`;
- * authentication is set per VLAN, for all VLANs or per area. Passive
- * interfaces send no hellos and are not judged; simple-password is cleartext.
+ * Evaluate authentication commands in order against VLANs already added to
+ * OSPF. Passive interfaces send no hellos and are skipped.
  */
 export const ExosOspfAuthentication: IRule = {
   id: 'EXOS-OSPF-001',
@@ -1565,7 +1583,7 @@ export const ExosOspfAuthentication: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure OSPF authentication: configure ospf vlan <vlan> authentication md5 <key-id> <key> (or configure ospf area <area> authentication md5 <key-id> <key>)',
+    remediation: 'After adding the VLAN to OSPF, configure its authentication with configure ospf vlan <vlan> authentication md5 <key-id> <key>. Coordinate the change with the peer.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 7.5,
@@ -1576,14 +1594,13 @@ export const ExosOspfAuthentication: IRule = {
   scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-OSPF-001';
-    const active = exosOspfInterfaces(index).filter((i) => !i.passive);
+    const active = exosOspfAuthentication(index);
     if (active.length === 0) return [passAt(id, anchor, 'No active OSPF interfaces are configured.')];
     const results: RuleResult[] = [];
     for (const intf of active) {
-      const auth = ospfAuthOf(index, intf);
-      if (auth === 'simple') {
+      if (intf.auth === 'simple-password') {
         results.push(failAt(id, intf.node, 'error', `OSPF VLAN ${intf.vlan} uses cleartext simple-password authentication; use MD5.`));
-      } else if (auth === 'none') {
+      } else if (intf.auth === 'none') {
         results.push(failAt(id, intf.node, 'error', `OSPF VLAN ${intf.vlan} has no authentication.`));
       }
     }

@@ -283,6 +283,51 @@ describe('MikroTik rules: RouterOS defaults', () => {
     expect(failuresOf(MikrotikLoginBanner, '/system note\nset note="Authorized use only" show-at-login=no\n')).toHaveLength(1);
   });
 
+  test('MIK-FW-004: both states need an enabled accept before the same chain drop', () => {
+    const filter = '/ip firewall filter\n';
+    const established = 'add chain=input action=accept connection-state=established\n';
+    const related = 'add chain=input action=accept connection-state=related\n';
+    const drop = 'add chain=input action=drop\n';
+
+    expect(failuresOf(MikrotikStatefulFirst, filter + related + drop).map((r) => r.message)).toEqual([
+      expect.stringContaining('established'),
+    ]);
+    expect(failuresOf(MikrotikStatefulFirst, filter + established + drop).map((r) => r.message)).toEqual([
+      expect.stringContaining('related'),
+    ]);
+    expect(failuresOf(MikrotikStatefulFirst, filter + established + related + drop)).toEqual([]);
+    expect(runRule(MikrotikStatefulFirst, filter + related).map((r) => r.message)).toContain(
+      'No qualifying default drop in the input or forward chain.'
+    );
+    expect(failuresOf(MikrotikStatefulFirst, filter + established + drop + related)).toHaveLength(1);
+    expect(failuresOf(MikrotikStatefulFirst, filter + established + related.replace('chain=input', 'chain=forward') + drop)).toHaveLength(1);
+    expect(failuresOf(MikrotikStatefulFirst, filter + established + related.trimEnd() + ' disabled=yes\n' + drop)).toHaveLength(1);
+  });
+
+  test('MIK-FW-004: RouterOS boolean aliases control whether accepts and drops are enabled', () => {
+    const filter = '/ip firewall filter\n';
+    const accept = 'add chain=input action=accept connection-state=established,related';
+    const drop = 'add chain=input action=drop';
+
+    expect(failuresOf(MikrotikStatefulFirst, `${filter}${accept} disabled=true\n${drop} disabled=false\n`)).toHaveLength(1);
+    expect(failuresOf(MikrotikStatefulFirst, `${filter}${accept} disabled=false\n${drop}\n`)).toEqual([]);
+    expect(failuresOf(MikrotikStatefulFirst, `${filter}${drop} disabled=true\n`)).toEqual([]);
+  });
+
+  test('MIK-FW-004: a limited accept or FastTrack alone cannot stand in for a stateful accept', () => {
+    const accept = 'add chain=forward action=accept connection-state=established,related';
+    const check = (rule: string) =>
+      failuresOf(MikrotikStatefulFirst, `/ip firewall filter\n${rule}\nadd chain=forward action=drop\n`);
+
+    expect(check(`${accept} protocol=tcp dst-port=443`)).toHaveLength(1);
+    expect(check(`${accept} in-interface-list=LAN`)).toHaveLength(1);
+    expect(check(`${accept} connection-mark=marked`)).toHaveLength(1);
+    expect(check(accept.replace('action=accept', 'action=fasttrack-connection'))).toHaveLength(1);
+    expect(check(accept.replace('established,related', '!new,established,related'))).toHaveLength(1);
+    expect(check(`${accept} comment="permit tracked connections" log=yes log-prefix="ACCEPT "`)).toEqual([]);
+    expect(check(accept.replace(' action=accept', ''))).toEqual([]);
+  });
+
   test('MIK-FW-004: a default drop before the stateful accept is reported per chain', () => {
     const config = `/ip firewall filter
 add action=accept chain=input connection-state=established,related
@@ -351,9 +396,42 @@ add interface=bridge1 name=vlan20 vlan-id=20
     expect(failuresOf(MikrotikVrrpAuthentication, '/interface vrrp\nadd interface=bridge name=v1 version=2 authentication=ah password=x\n')).toEqual([]);
   });
 
-  test('MIK-LOG-001: a remote action at 0.0.0.0 is not a syslog server', () => {
-    expect(failuresOf(MikrotikRemoteSyslog, '/system logging action\nset 3 remote=0.0.0.0\n')).toHaveLength(1);
-    expect(failuresOf(MikrotikRemoteSyslog, '/system logging action\nadd name=siem remote=192.0.2.9 target=remote\n')).toEqual([]);
+  test('MIK-LOG-001: an enabled topic assignment must reference a usable remote action', () => {
+    const action = '/system logging action\nadd name=SIEM remote=192.0.2.9 target=remote\n';
+    const logging = '/system logging\n';
+    const assignment = 'add topics=info action=SIEM\n';
+    const fail = (config: string) => expect(failuresOf(MikrotikRemoteSyslog, config)).toHaveLength(1);
+
+    fail(action);
+    fail(action + logging + 'add topics=info action=memory\n');
+    fail(action + logging + 'add topics=info action=siem\n');
+    fail(action + logging + 'add topics=info action=SIEM disabled=yes\n');
+    fail(action + logging + assignment + 'disable [ find action=SIEM ]\n');
+    fail(action + logging + assignment + 'set [ find action=SIEM ] action=memory\n');
+    expect(failuresOf(MikrotikRemoteSyslog, action + logging + assignment + 'disable [ find action=siem ]\n')).toEqual([]);
+    fail(action + 'set SIEM remote=0.0.0.0\n' + logging + assignment);
+    fail(action + 'set SIEM target=memory\n' + logging + assignment);
+    fail(action.replace('192.0.2.9', '::') + logging + assignment);
+    expect(failuresOf(MikrotikRemoteSyslog, action + logging + assignment)).toEqual([]);
+  });
+
+  test('MIK-LOG-001: disabled aliases work in both logging rules and selectors', () => {
+    const config = '/system logging action\nset 3 remote=192.0.2.9\n/system logging\n';
+    const topics = 'add topics=info action=remote';
+    expect(failuresOf(MikrotikRemoteSyslog, `${config}${topics} disabled=true\n`)).toHaveLength(1);
+    expect(failuresOf(MikrotikRemoteSyslog, `${config}${topics} disabled=false\n`)).toEqual([]);
+    expect(failuresOf(MikrotikRemoteSyslog, `${config}${topics}\nset [ find where disabled=false action=remote ] disabled=true\n`)).toHaveLength(1);
+    expect(failuresOf(MikrotikRemoteSyslog, `${config}${topics} disabled=true\nset [ find where disabled=true action=remote ] disabled=false\n`)).toEqual([]);
+  });
+
+  test('MIK-LOG-001: resolves the built-in remote action and changes to default topic rules', () => {
+    for (const selector of ['3', 'remote', '[ find name=remote ]', '[ find where name="remote" ]']) {
+      const config = `/system logging action set ${selector} remote=192.0.2.9\n/system logging set 0 action=remote\n`;
+      expect(failuresOf(MikrotikRemoteSyslog, config)).toEqual([]);
+    }
+    const config = '/system logging\nset [ find where topics=info ] action=remote\n/system logging action\nset 3 remote=192.0.2.9\n';
+    expect(failuresOf(MikrotikRemoteSyslog, config)).toEqual([]);
+    expect(failuresOf(MikrotikRemoteSyslog, config.replace('set 3', 'set 0'))).toHaveLength(1);
   });
 });
 
@@ -506,6 +584,14 @@ add action=drop chain=forward connection-state=new in-interface-list=WAN log=yes
     failuresOf(MikrotikFirewallLogging, `${filter}${logging}`).map((r) => [r.loc?.startLine, r.level, r.message]);
   const ALL_OFF = '/system logging\nset 0 disabled=yes\nset 1 disabled=yes\nset 2 disabled=yes\nset 3 disabled=yes\n';
 
+  test('filter logging and disabled flags accept the same boolean aliases as logging rules', () => {
+    expect(judged('', '/ip firewall filter\nadd action=drop chain=input disabled=false log=true\n')).toEqual([]);
+    expect(judged(ALL_OFF, '/ip firewall filter\nadd action=drop chain=input disabled=true\n')).toEqual([]);
+    expect(judged('', '/ip firewall filter\nadd action=drop chain=input disabled=false log=false\n')).toEqual([
+      [1, 'info', 'Drop rule in input chain has no logging enabled.'],
+    ]);
+  });
+
   test('without /system logging lines the default rules keep the entries (as in the oxidized RouterOS exports)', () => {
     expect(judged('')).toEqual([]);
     expect(judged('/system logging\nadd action=remote topics=info\n')).toEqual([]);
@@ -513,6 +599,9 @@ add action=drop chain=forward connection-state=new in-interface-list=WAN log=yes
 
   test('the four default rules disabled: reported once, at /system logging (it passed before)', () => {
     expect(judged(ALL_OFF)).toEqual([[4, 'info', LOST]]);
+    expect(judged(ALL_OFF.replaceAll('disabled=yes', 'disabled=true'))).toEqual([[4, 'info', LOST]]);
+    expect(judged('/system logging\nset [ find where disabled=false default=true ] disabled=true\n')).toEqual([[4, 'info', LOST]]);
+
     for (const off of ['disable 0,1,2,3', 'set [ find default=yes ] disabled=yes', 'set [ find ] disabled=yes', 'remove [ find default=yes ]']) {
       expect(judged(`/system logging\n${off}\n`)).toEqual([[4, 'info', LOST]]);
     }

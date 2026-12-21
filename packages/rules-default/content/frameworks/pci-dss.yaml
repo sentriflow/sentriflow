@@ -91,7 +91,7 @@ controls:
         note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the Telnet server when it is turned on; other cleartext services are not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: VOSS-MGMT-004
-        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports a web server that accepts HTTP alongside HTTPS; Telnet is not read."
+        note: "Plain HTTP can expose web management credentials. The rule flags an enabled web server when secure-only is off. On VOSS 9.1 a reset restores HTTPS-only access. Telnet is outside this check."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: MIK-SEC-001
         note: "Telnet, FTP, plain HTTP and the unencrypted API send management sessions, passwords included, unencrypted. The rule reports each of these four services unless it is turned off; MAC Telnet is not read."
@@ -109,7 +109,7 @@ controls:
         note: "An idle timeout ends an unattended administrator session, so a new login is needed to use it again. The rule reports a global admintimeout above 15 minutes, and an access profile that overrides it with a value above 15 minutes or 0, which never times out; the FortiOS defaults, five minutes and no override, pass. Idle timeouts for VPN and firewall users are not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
       - id: VOSS-MGMT-003
-        note: "An idle timeout ends an unattended management session, so a new login is needed to use it again. The rule reports a CLI idle timeout longer than 600 seconds, and an unset one, whose default is 900 seconds."
+        note: "The rule uses a ten-minute limit for idle CLI sessions. Omission or a reset on VOSS 9.1 restores 900 seconds and triggers a warning. This threshold is stricter than the fifteen-minute limit in requirement 8.2.8."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
   - id: "8.3.2"
     title: "Passwords and other authenticators are unreadable in transit and storage"

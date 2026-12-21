@@ -480,7 +480,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `VOSS-MGMT-005` | extreme-voss | warning | Authentication | CLI logins should be authenticated by a RADIUS or TACACS+ server. |
 | `VOSS-MGMT-008` | extreme-voss | error | Protocol-Security | SNMPv3 users should use authentication and privacy (authPriv). |
 | `VOSS-MGMT-009` | extreme-voss | error | Protocol-Security | SNMPv1/v2c communities send credentials in cleartext; use SNMPv3 only. |
-| `VOSS-MGMT-010` | extreme-voss | warning | Authentication | Failed CLI logins should lock out the host after at most 5 attempts. |
+| `VOSS-MGMT-010` | extreme-voss | warning | Authentication | The default login lockout threshold should be 5 failed attempts or fewer. |
 | `VOSS-MGMT-011` | extreme-voss | warning | Service-Hardening | A logon banner should warn users that access is restricted and monitored. |
 | `VOSS-DATA-002` | extreme-voss | warning | Protocol-Security | DHCP snooping blocks rogue DHCP servers on untrusted ports. |
 | `VOSS-DATA-003` | extreme-voss | warning | Protocol-Security | IP Source Guard drops traffic from addresses that DHCP snooping has not bound to the port. |

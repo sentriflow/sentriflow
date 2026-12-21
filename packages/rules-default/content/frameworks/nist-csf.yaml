@@ -45,7 +45,7 @@ controls:
         note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
       - id: EXOS-OSPF-001
-        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        note: "OSPF authentication helps verify routing peers. The rule checks active VLANs in command order. An area setting applies only to VLANs already in that area. Key validity and live adjacencies require separate verification."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
       - id: HUAWEI-VRRP-001
         note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
@@ -126,7 +126,7 @@ controls:
         note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
       - id: VOSS-MGMT-004
-        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        note: "An enabled web server permits unencrypted management traffic when secure-only is off. Resetting secure-only restores HTTPS-only access on VOSS 9.1. The rule checks the configuration switches and leaves certificates and negotiated protocols unverified."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
       - id: MIK-SEC-001
         note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."

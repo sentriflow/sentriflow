@@ -519,6 +519,68 @@ describe('WLC Rules', () => {
   const parser = new SchemaAwareParser({ vendor: ArubaWLCSchema });
 
   describe('ARUWLC-WLAN-001: SSID Encryption', () => {
+    const checkEncryption = (commands: string) => {
+      const ast = parser.parse(`wlan ssid-profile "Lab"\n    essid "Lab"\n${commands}\n!\n`);
+      return single(WlcSsidEncryption.check(ast[0]!, { getAst: () => ast }));
+    };
+
+    it.each([
+      'enhanced-open',
+      'bSec-128',
+      'bSec-256',
+      'mpsk-aes',
+      'wpa3-cnsa',
+      'wpa3-aes-ccm-128',
+      'wpa3-aes-gcm-256',
+      'wpa3-sae-aes',
+      'wpa2-psk-aes,wpa3-sae-aes',
+    ])('accepts supported encrypted mode %s', (mode) => {
+      expect(checkEncryption(`    opmode ${mode}`).passed).toBe(true);
+    });
+
+    it.each([
+      'wpa-aes',
+      'wpa2-tkip',
+      'wpa2-psk-tkip',
+      'opensystem,wpa2-aes',
+      'wpa2-aes wpa2-tkip',
+      'wpa2-aes,static-wep',
+      'wpa3-example,wpa2-tkip',
+    ])('reports a known weak mode in %s', (mode) => {
+      expect(checkEncryption(`    opmode ${mode}`)).toMatchObject({ passed: false, level: 'error' });
+    });
+
+    it('checks the last exact opmode statement', () => {
+      expect(checkEncryption('    opmode-transition\n    OPMODE WPA2-AES').passed).toBe(true);
+      expect(checkEncryption('    opmode wpa2-aes\n    opmode wpa2-tkip')).toMatchObject({
+        passed: false,
+        level: 'error',
+      });
+      expect(checkEncryption('    opmode wpa2-tkip\n    opmode wpa2-aes').passed).toBe(true);
+      expect(checkEncryption('    opmode wpa2-aes\n    no opmode')).toMatchObject({
+        passed: false,
+        level: 'warning',
+      });
+    });
+
+    it.each([
+      '',
+      '    opmode',
+      '    opmode-transition',
+      '    opmode wpa3-example',
+      '    opmode wpa2-aes,wpa3-example',
+    ])('requests review when the modes cannot be verified (%s)', (commands) => {
+      expect(checkEncryption(commands)).toMatchObject({ passed: false, level: 'warning' });
+    });
+
+    it('reports xSec as requiring review', () => {
+      expect(checkEncryption('    opmode xSec')).toMatchObject({
+        passed: false,
+        level: 'warning',
+        message: expect.stringContaining('could not verify (xsec)'),
+      });
+    });
+
     it('should fail when SSID is open', () => {
       const config = `wlan ssid-profile "Guest-Open"
     essid "GuestWiFi"

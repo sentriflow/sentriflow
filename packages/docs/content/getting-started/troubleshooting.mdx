@@ -136,6 +136,15 @@ FortiGate rules about a block that is missing entirely (for example no `config s
 
 Arista EOS rules about a setting that is missing entirely (no `ntp server`, no `logging host`, no login banner, no `management console` idle timeout, no `aaa authentication login default`, no control-plane ACL) report once, at the first statement of the file. A file without a top-level `hostname` line is treated as a fragment and gets no such findings.
 
+When upgrading from CLI 0.26.0 or VS Code 0.19.2, check these cases if the same export gives a different result.
+
+| Platform | What to verify |
+| --- | --- |
+| Extreme VOSS | A final `default` restores the VOSS 9.1 value. Look for a [900-second CLI timeout](https://www.sentriflow.com.au/rules/VOSS-MGMT-003/), [HTTPS-only web access](https://www.sentriflow.com.au/rules/VOSS-MGMT-004/) or [three login attempts](https://www.sentriflow.com.au/rules/VOSS-MGMT-010/). |
+| ExtremeXOS | Check the order of [OSPF commands](https://www.sentriflow.com.au/rules/EXOS-OSPF-001/). A VLAN added after the area authentication command needs a later command that covers it. |
+| ArubaOS WLC | Read the final [SSID encryption modes](https://www.sentriflow.com.au/rules/ARUWLC-WLAN-001/). Enhanced Open encrypts without client authentication. A WPA2 mode using TKIP can now fail an error-level gate. Verify an omitted mode on the controller. |
+| MikroTik RouterOS | Check for [accepts covering both established and related traffic](https://www.sentriflow.com.au/rules/MIK-FW-004/) before the drop in the same chain. For [remote logging](https://www.sentriflow.com.au/rules/MIK-LOG-001/), confirm that an enabled logging rule uses the remote action and verify delivery at the collector. |
+
 Run the new version once and review its findings before you upgrade CI. To accept a finding, see [Suppressions](/cli/suppressions).
 
 ## Output Format Issues

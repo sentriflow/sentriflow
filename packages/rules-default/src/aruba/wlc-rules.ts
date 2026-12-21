@@ -6,9 +6,6 @@ import {
   hasChildCommand,
   getChildCommand,
   getMaxClients,
-  getWlanEncryption,
-  hasSecureEncryption,
-  isOpenSsid,
   getEssid,
   getVapAaaProfile,
   getVapSsidProfile,
@@ -23,8 +20,32 @@ import { failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-
 // WLAN Security Rules
 // =============================================================================
 
+const openOpmodes = new Set(['open', 'opensystem']);
+const legacyOpmodes = new Set([
+  'static-wep',
+  'dynamic-wep',
+  'wpa-aes',
+  'wpa-psk-aes',
+  'wpa-tkip',
+  'wpa-psk-tkip',
+  'wpa2-tkip',
+  'wpa2-psk-tkip',
+]);
+const supportedEncryptionOpmodes = new Set([
+  'bsec-128',
+  'bsec-256',
+  'enhanced-open',
+  'mpsk-aes',
+  'wpa2-aes',
+  'wpa2-psk-aes',
+  'wpa3-aes-ccm-128',
+  'wpa3-aes-gcm-256',
+  'wpa3-cnsa',
+  'wpa3-sae-aes',
+]);
+
 /**
- * ARUWLC-WLAN-001: SSID profiles must use WPA2/WPA3 encryption.
+ * ARUWLC-WLAN-001: SSID profiles must specify a supported encryption mode.
  */
 export const WlcSsidEncryption: IRule = {
   id: 'ARUWLC-WLAN-001',
@@ -35,7 +56,7 @@ export const WlcSsidEncryption: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "opmode wpa2-aes" or "opmode wpa3-sae-aes" for secure encryption.',
+    remediation: 'Select a WPA2 or WPA3 mode that uses AES. For an intentionally unauthenticated network, use Enhanced Open and verify whether transition mode permits unencrypted clients.',
     security: {
       cwe: ['CWE-311'],
       cvssScore: 7.5,
@@ -45,51 +66,25 @@ export const WlcSsidEncryption: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const opmode = getWlanEncryption(node);
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const profile = `SSID profile "${extractProfileName(node.id)}"`;
+    const modes = effectiveOpmodesOf(node);
 
-    if (!opmode) {
-      return {
-        passed: false,
-        message: `SSID profile "${profileName}" has no encryption mode configured.`,
-        ruleId: 'ARUWLC-WLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    if (modes.length === 0) {
+      return failAt('ARUWLC-WLAN-001', node, `${profile} has no explicit encryption mode. Verify the effective opmode.`, 'warning');
     }
 
-    if (isOpenSsid(node)) {
-      return {
-        passed: false,
-        message: `SSID profile "${profileName}" is open/unencrypted. Use WPA2 or WPA3.`,
-        ruleId: 'ARUWLC-WLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    const insecureModes = modes.filter((mode) => openOpmodes.has(mode) || legacyOpmodes.has(mode));
+    if (insecureModes.length > 0) {
+      return failAt('ARUWLC-WLAN-001', node, `${profile} allows open or legacy modes (${insecureModes.join(', ')}).`, 'error');
     }
 
-    if (!hasSecureEncryption(node)) {
-      return {
-        passed: false,
-        message: `SSID profile "${profileName}" uses weak encryption (${opmode}). Use WPA2 or WPA3.`,
-        ruleId: 'ARUWLC-WLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    const unknownModes = modes.filter((mode) => !supportedEncryptionOpmodes.has(mode));
+    if (unknownModes.length > 0) {
+      return failAt('ARUWLC-WLAN-001', node, `${profile} has encryption modes this rule could not verify (${unknownModes.join(', ')}). Review the configured opmode.`, 'warning');
     }
 
-    return {
-      passed: true,
-      message: `SSID profile "${profileName}" uses secure encryption (${opmode}).`,
-      ruleId: 'ARUWLC-WLAN-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    return passAt('ARUWLC-WLAN-001', node, `${profile} specifies supported encryption modes (${modes.join(', ')}).`, context);
   },
 };
 
@@ -772,25 +767,23 @@ export const WlcSsidLimit: IRule = {
   },
 };
 
-/** Values of the `opmode` statement (one or more, space or comma separated), lower-cased. */
-const opmodesOf = (node: ConfigNode): string[] => {
-  const statement = node.children.find((c) => wordsOf(c)[0] === 'opmode');
+/** Values of the last explicit opmode, unless cleared by a later `no opmode`. */
+const effectiveOpmodesOf = (node: ConfigNode): string[] => {
+  const statement = node.children.findLast((child) => {
+    const [command, argument] = wordsOf(child);
+    return command === 'opmode' || (command === 'no' && argument === 'opmode');
+  });
   if (!statement) return [];
-  return statement.params
-    .slice(1)
-    .join(' ')
-    .split(/[\s,]+/)
-    .filter((v) => v.length > 0)
-    .map((v) => v.toLowerCase());
-};
 
-const isWpa3OrOwe = (mode: string): boolean => mode.startsWith('wpa3') || mode === 'enhanced-open';
+  const [command, ...modes] = wordsOf(statement);
+  return command === 'opmode' ? modes.join(' ').split(/[\s,]+/).filter((mode) => mode.length > 0) : [];
+};
 
 /**
  * ARU-WIFI-001: SSID profiles should use WPA3-Enterprise for corporate.
  *
- * Reports encrypted SSIDs that offer no WPA3 opmode. Open SSIDs (no opmode:
- * the default is opensystem) are ARUWLC-WLAN-001's finding.
+ * Reports modes other than WPA3 and Enhanced Open. Leaves explicit open modes
+ * and profiles without an explicit mode to ARUWLC-WLAN-001.
  */
 export const WlcWpa3Enterprise: IRule = {
   id: 'ARU-WIFI-001',
@@ -809,12 +802,17 @@ export const WlcWpa3Enterprise: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const name = profileNameOf(node);
-    const modes = opmodesOf(node);
-    if (modes.length === 0 || modes.every((m) => m === 'opensystem' || m === 'open')) {
+    const modes = effectiveOpmodesOf(node);
+    if (modes.length === 0) {
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" has no explicit opmode. See ARUWLC-WLAN-001.`, context);
+    }
+    if (modes.every((mode) => openOpmodes.has(mode))) {
       return passAt('ARU-WIFI-001', node, `SSID profile "${name}" is open; reported by ARUWLC-WLAN-001.`, context);
     }
-    if (modes.some(isWpa3OrOwe)) {
-      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers WPA3 (${modes.join(', ')}).`, context);
+    const offersWpa3 = modes.some((mode) => mode.startsWith('wpa3'));
+    if (offersWpa3 || modes.includes('enhanced-open')) {
+      const option = offersWpa3 ? 'WPA3' : 'Enhanced Open';
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers ${option} (${modes.join(', ')}).`, context);
     }
     return failAt(
       'ARU-WIFI-001',
@@ -852,7 +850,7 @@ export const WlcWpa3SaePassphrase: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (node.type !== 'section') return [];
-    if (!opmodesOf(node).some((m) => m.startsWith('wpa3') && m.includes('sae'))) return [];
+    if (!effectiveOpmodesOf(node).some((m) => m.startsWith('wpa3') && m.includes('sae'))) return [];
     const name = profileNameOf(node);
     const hasPassphrase = node.children.some((c) => wordsOf(c)[0] === 'wpa-passphrase' && c.params.length > 1);
     if (!hasPassphrase) {
