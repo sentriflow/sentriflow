@@ -1,25 +1,18 @@
 title: "Each OSPF area should have area authentication, or authentication on all its interfaces"
 checks: |
-  Checks authentication at each Huawei VRP `area` line, including OSPF and OSPFv3 areas. An area passes with qualifying area authentication or with qualifying authentication on every participating interface, provided at least one interface participates.
+  Checks area authentication on Huawei VRP. A warning points to the area when it has no qualifying authentication, or when any known participating interface lacks qualifying authentication.
 
-  ### Area and interface authentication
+  ### OSPF
 
-  - In the area, the first `authentication-mode` line that specifies a mode controls the result. On each interface, the last `ospf authentication-mode` line that specifies a mode applies. A mode qualifies if it is neither `simple` nor `null`. The rule accepts modes such as `md5`, `hmac-sha256` and `keychain`.
-  - The rule matches interfaces by their last `ospf enable <process> area <area>` line or by an IPv4 address covered by one of the area's `network <address> <wildcard>` lines. For an area under numbered `ospf`, the enable command must name that process. The rule treats numeric and equivalent dotted area IDs as equal and includes interfaces marked `shutdown`.
-  - A qualifying area mode passes even if an interface sets `ospf authentication-mode null`. Huawei's guide gives interface authentication precedence (p. 54). The rule skips `undo authentication-mode`.
-  - If neither path passes, the rule reports a `warning` at the `area` line. The message calls out plain-text authentication when the area mode is `simple`. A `simple` area can still pass through authentication on every participating interface.
+  Area `authentication-mode` applies to participating interfaces unless an interface has its own `ospf authentication-mode`. The last setting at each scope takes effect and `undo authentication-mode` or `undo ospf authentication-mode` clears the respective setting. A mode qualifies if it is neither `simple` nor `null`. An explicit `null` on a participating interface overrides area authentication.
 
-  ### OSPFv3 and process matching
+  The rule matches an interface by its last `ospf enable <process> area <area>` line. Without explicit assignment, it matches an interface IPv4 address covered by an area `network <address> <wildcard>` line. The rule treats numeric and equivalent dotted area IDs as equal and counts interfaces marked `shutdown`.
 
-  An `ospfv3` area, or an area under an unnumbered `ospf` process, can match an interface's `ospf enable` command from any process with the same area ID. The result message still says OSPF.
+  ### OSPFv3
 
-  The rule skips OSPFv3 process authentication, interface `ospfv3 authentication-mode`, process or area `ipsec sa`, and interface `ospfv3 ipsec sa`. An area protected only by those methods can receive a warning, including the guide's area 10.0.0.0 example with `ipsec sa sa2` (pp. 55-56).
+  The rule checks `authentication-mode` in the area and process and `ospfv3 authentication-mode` on interfaces. It also accepts a configured IPsec security association (SA) via `ipsec sa <name>` in the process or area or `ospfv3 ipsec sa <name>` on each participating interface. Interfaces are matched by `ospfv3 <process> area <area>`. When only some interfaces set authentication, the others need an effective area or process setting.
 
-  ### Command coverage
-
-  Huawei's Security Hardening Guide shows `authentication-mode hmac-sha256` in an area and `ospf authentication-mode hmac-sha256` on an interface (pp. 54-55). It also illustrates area authentication with a shared password in simple mode (p. 54). The rule's messages and remediation recommend MD5 or HMAC-SHA256.
-
-  The reviewed Security Hardening Guide and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) give no OSPF command examples with `simple`, `null`, `md5`, `keychain` or `ospf enable`. The hardening guide shows `keychain` for BGP (p. 53) and `md5` for VRRP (p. 69).
+  An SA on a virtual link protects that adjacency. The check does not use it as evidence of authentication for the whole area. The rule reads the configured authentication settings and SA names. It does not verify peer settings, SA definitions or which OSPFv3 instance on an interface uses a setting.
 why: |
   Huawei's Security Hardening Guide describes attacks in which forged OSPF (Open Shortest Path First) packets keep the switch's CPU (central processing unit) busy, or tamper with fields such as a packet's age, the sequence number of a link state advertisement or the neighbour list in a hello packet (Security Hardening Guide, p. 53).
 
@@ -43,4 +36,3 @@ checked:
   against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
   date: 2026-12-06
 topic: ospf-authentication
-knownIssue: "An OSPFv3 area protected only by process authentication, by ospfv3 authentication-mode on its interfaces or by an IPsec SA (ipsec sa) is reported as having no authentication, although Huawei's Security Hardening Guide for S series switches (Issue 24) gives each of these as a way to authenticate OSPFv3 (pp. 55-56)."

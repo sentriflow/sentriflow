@@ -181,6 +181,20 @@ end`;
       ]);
     });
 
+    test.each([
+      ['unset server', false],
+      ['set server ""', false],
+      ['unset server\n            set server "ntp.example.test"', true],
+    ])('evaluates the final server setting after %s', (commands, passed) => {
+      const config = customNtp(`    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+            ${commands}
+        next
+    end`);
+      expect(runRule(NtpRequired, config)).toMatchObject([{ passed }]);
+    });
+
     test('should reject a custom NTP server set in the table outside an edit', () => {
       const config = customNtp(`    config ntpserver
         set server 192.0.2.123
@@ -221,6 +235,23 @@ end`;
         expect(failuresOf(NtpRequired, config)).toEqual([]);
       },
     );
+
+    test('a later edit of the same custom server clears its address without clearing other entries', () => {
+      const repeated = (id: number) => customNtp(`    config ntpserver
+        edit 1
+            set server 192.0.2.123
+        next
+    end
+    config ntpserver
+        edit ${id}
+            unset server
+        next
+    end`);
+      expect(failuresOf(NtpRequired, repeated(1))).toMatchObject([{ level: 'warning' }]);
+      expect(failuresOf(NtpServerAuthentication, repeated(1))).toEqual([]);
+      expect(failuresOf(NtpRequired, repeated(2))).toEqual([]);
+      expect(failuresOf(NtpServerAuthentication, repeated(2))).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+    });
 
     test('should read every direct config ntpserver subsection, not only the first', () => {
       const config = customNtp(`    config ntpserver
@@ -1397,6 +1428,38 @@ ${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}
         .toMatchObject([{ passed: true }]);
     });
 
+    test('a consolidated accept with no service needs verification unless an Internet Service supplies it', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('consolidated policy', [
+        ['set action accept'],
+        ['set action accept', 'set service HTTPS', 'unset service'],
+        ['set action accept', 'set internet-service enable', 'set internet-service-id 65537'],
+        ['set action accept', 'set service HTTPS'],
+        ['set action deny'],
+      ]));
+      expect(results).toMatchObject([
+        { passed: false, level: 'info', nodeId: 'edit 1' },
+        { passed: false, level: 'info', nodeId: 'edit 2' },
+      ]);
+      expect(results[0]?.message).toContain('no service list');
+    });
+
+    test('a consolidated policy with no effective action or service gets one informational finding', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('consolidated policy', [
+        ['set srcaddr4 "all"', 'set dstaddr4 "all"'],
+        ['set action accept', 'unset action', 'set service "HTTPS"', 'unset service'],
+        ['set status disable'],
+        ['set action deny'],
+        ['set service "HTTPS"'],
+        ['set internet-service enable'],
+      ]));
+      expect(results).toMatchObject([
+        { passed: false, level: 'info', nodeId: 'edit 1' },
+        { passed: false, level: 'info', nodeId: 'edit 2' },
+      ]);
+      expect(results).toHaveLength(2);
+      expect(results[0]?.message).toContain('the rule could not confirm whether the entry allows traffic or which services it matches');
+    });
+
     describe('service negation (service-negate enable)', () => {
       test.each([
         ['a narrow service', ['set service "HTTPS"', 'set service-negate enable']],
@@ -2297,6 +2360,32 @@ end`;
         expect(failuresOf(LogTransportEncrypted, withGlobal('', fazReliable(`\n    set ssl-min-proto-version ${version}`)))).toEqual([]);
       });
 
+      test.each([
+        ['TLSv1-0', false, 'sets its ssl-min-proto-version to an unrecognized value'],
+        ['TLSv1.1', false, 'sets its ssl-min-proto-version to an unrecognized value'],
+        ['TLSv1.2', true, 'inherits an unrecognized ssl-min-proto-version from "config system global"'],
+      ])('an undocumented %s spelling leaves the minimum protocol unconfirmed', (version, inherited, source) => {
+        const config = inherited
+          ? withGlobal(`    set ssl-min-proto-version ${version}\n`, fazReliable(''))
+          : fazReliable(`\n    set ssl-min-proto-version ${version}`);
+        const failures = failuresOf(LogTransportEncrypted, config);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log fortianalyzer setting' }]);
+        expect(failures[0]?.message).toContain(source);
+      });
+
+      test('an explicit documented minimum overrides an unknown global value', () => {
+        const config = withGlobal('    set ssl-min-proto-version TLSv1.1\n', fazReliable('\n    set ssl-min-proto-version TLSv1-2'));
+        expect(failuresOf(LogTransportEncrypted, config)).toEqual([]);
+      });
+
+      test('an independently established transport problem remains a warning', () => {
+        const config = fazReliable('\n    set ssl-min-proto-version TLSv1.1\n    set certificate-verification disable');
+        const failures = failuresOf(LogTransportEncrypted, config);
+        expect(failures).toMatchObject([{ level: 'warning' }]);
+        expect(failures[0]?.message).toContain('does not verify');
+        expect(failures[0]?.message).not.toContain('unrecognized value');
+      });
+
       test('a destination at default follows a global ssl-min-proto-version below TLS 1.2', () => {
         for (const own of ['', '\n    set ssl-min-proto-version default']) {
           const failures = failuresOf(LogTransportEncrypted, withGlobal('    set ssl-min-proto-version TLSv1-1\n', fazReliable(own)));
@@ -2700,7 +2789,7 @@ end
         });
       });
 
-      describe('log filters (severity)', () => {
+      describe('log filters', () => {
         const memoryFilter = (severity: string) => `config log memory filter\n    set severity ${severity}\nend\n`;
         const memoryEnabled = (rest: string) => `${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status disable\nend\n${rest}`;
 
@@ -2717,9 +2806,67 @@ end
         test.each([
           ['information', memoryFilter('information')],
           ['debug', memoryFilter('debug')],
-          ['a value the rule does not know', memoryFilter('verbose')],
         ])('memory logging with %s keeps records', (_case, filter) => {
           expect(failuresOf(EventLoggingEnabled, memoryEnabled(filter))).toEqual([]);
+        });
+
+        const freeStyle = (category: string, lastCommand = '') => `    config free-style
+        edit 1
+            set category ${category}
+            set filter "logid 32001"
+            set filter-type exclude
+${lastCommand}        next
+    end
+`;
+        const filterOn = (block: string, severity: string, settings: string) =>
+          `config log ${block}\n    set severity ${severity}\n${settings}end\n`;
+
+        test('an unrecognized severity does not establish event retention', () => {
+          const failures = failuresOf(EventLoggingEnabled, memoryEnabled(memoryFilter('verbose')));
+          expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory filter' }]);
+          expect(failures[0]?.message).toContain('sets an unrecognized severity');
+        });
+
+        test('a free-style event exclusion leaves retention unconfirmed on the only enabled device', () => {
+          const excluded = filterOn('memory filter', 'information', freeStyle('event'));
+          const failures = failuresOf(EventLoggingEnabled, memoryEnabled(excluded));
+          expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+          expect(failures[0]?.message).toContain('has a free-style filter (exclude) that may affect event logging');
+          expect(failures[0]?.message).not.toContain('32001');
+
+          const withDisk = memoryEnabled(excluded).replace('set status disable', 'set status enable');
+          expect(failuresOf(EventLoggingEnabled, withDisk)).toEqual([]);
+        });
+
+        test('a reopened free-style entry clears only its own filter expression', () => {
+          const reopen = (id: number) => memoryEnabled(
+            filterOn('memory filter', 'information', freeStyle('event')) +
+            filterOn('memory filter', 'information', `    config free-style
+        edit ${id}
+            unset filter
+        next
+    end
+`));
+          expect(failuresOf(EventLoggingEnabled, reopen(1))).toEqual([]);
+          expect(failuresOf(EventLoggingEnabled, reopen(2))).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+        });
+
+        test('traffic-only and cleared free-style filters leave the severity verdict in effect', () => {
+          for (const settings of [freeStyle('traffic'), freeStyle('event', '            unset filter\n')]) {
+            expect(failuresOf(EventLoggingEnabled, memoryEnabled(filterOn('memory filter', 'information', settings)))).toEqual([]);
+          }
+          const failures = failuresOf(EventLoggingEnabled, memoryEnabled(filterOn('memory filter', 'warning', freeStyle('event'))));
+          expect(failures).toMatchObject([{ level: 'warning', message: expect.stringContaining('drops information-level events') }]);
+        });
+
+        test('legacy filter expressions leave remote event retention unconfirmed until unset', () => {
+          const syslog = 'config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\n';
+          const expression = '    set filter "event-level(information)"\n    set filter-type exclude\n';
+          const config = (lastCommand: string) => allOff + syslog + filterOn('syslogd filter', 'information', expression + lastCommand);
+          const failures = failuresOf(EventLoggingEnabled, config(''));
+          expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log syslogd filter' }]);
+          expect(failures[0]?.message).toContain('has a legacy filter expression that may affect event logging');
+          expect(failuresOf(EventLoggingEnabled, config('    unset filter\n'))).toEqual([]);
         });
 
         describe('memory filter with no severity line (documents disagree from FortiOS 7.0)', () => {
@@ -3816,6 +3963,17 @@ describe('FortiGate hardening rules', () => {
         if (level) expect<string | undefined>(results[0]?.level).toBe(level);
       });
 
+      test('deleting every allowed TLS version is informational until the effective list is verified', () => {
+        const removal = '    unselect admin-https-ssl-versions tlsv1-2 tlsv1-3\n';
+        for (const lines of [removal, '    set admin-https-ssl-versions tlsv1-2\n' + removal]) {
+          const results = scanned(`${header('7.2.8')}${global(lines)}`);
+          expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config system global' }]);
+          expect(results[0]?.message).toContain('commands leave an empty admin-https-ssl-versions list');
+        }
+        expect(scanned(`${header('7.2.8')}${global(removal + '    unset admin-https-ssl-versions\n')}`))
+          .toMatchObject([{ passed: true }]);
+      });
+
       test('an edit that leaves the default list reads as not set', () => {
         const results = scanned(`${header('6.4.9')}${global('    unselect admin-https-ssl-versions tlsv1-0\n')}`);
         expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
@@ -4144,10 +4302,27 @@ end
       }
     });
 
-    test.each(['SHA1', 'SHA256', 'AES128', '"sha256"'])('key-type %s passes on any release', (type) => {
-      for (const head of ['', header('8.0.0'), header('7.4.3')]) {
+    test.each([
+      ['SHA1', ['', header('7.4.3'), header('8.0.0')]],
+      ['"sha256"', ['', header('7.4.4'), header('7.6.0'), header('8.0.0')]],
+      ['AES128', [header('8.0.0')]],
+    ])('key-type %s passes for the documented release options', (type, headers) => {
+      for (const head of headers) {
         expect(scanned(`${head}${entry(`\n            set key-type ${type}`)}`)).toMatchObject([{ passed: true }]);
       }
+    });
+
+    test.each([
+      ['7.6.0', 'AES128', 'outside the documented options for FortiOS 7.6.0'],
+      ['7.4.3', 'SHA256', 'outside the documented options for FortiOS 7.4.3'],
+      ['6.0.4', 'SHA1', 'outside the documented options for FortiOS 6.0.4'],
+      ['', 'AES128', 'does not show its FortiOS release'],
+      ['8.0.0', 'unlisted', 'sets an unrecognized key-type'],
+    ])('key-type %s / %s leaves authentication unconfirmed', (release, type, message) => {
+      const results = scanned(`${release ? header(release) : ''}${entry(`\n            set key-type ${type}`)}`);
+      expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'edit 1' }]);
+      expect(results[0]?.message).toContain(message);
+      expect(results[0]?.message).not.toContain('placeholder-not-a-key');
     });
 
     test.each(['7.4.4', '7.4.8', '7.6.0', '8.0.0', '6.0.4'])('an unset key-type on FortiOS %s is MD5, the default, and a warning', (release) => {

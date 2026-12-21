@@ -1,8 +1,8 @@
 title: "VLANs other than VLAN 1 should have tagged or untagged ports"
 checks: |
-  Reads each Aruba AOS-Switch line that starts with `vlan` and a number, takes that number as the VLAN ID, and passes VLAN 1. For any other VLAN it reads the first line starting with `tagged` and the first starting with `untagged` directly under the `vlan` line, and reports a `warning` on the `vlan` line when neither lists a port it can count. It counts port numbers (`24`), ranges of numbers (`1-4`), single trunk names (`Trk1`), and names written with a slash, which count by the number they start with (`1/A1`, `1/1-1/4`). A VLAN passes when any one name on its line is counted (`A1,Trk3`). A second `tagged` or `untagged` line under the same VLAN is not read, and `no untagged` lines do not count.
+  Reads each Aruba AOS-Switch VLAN other than VLAN 1 and reports a `warning` when it has no `tagged` or `untagged` port assignment. Reads these membership commands on the VLAN line or as direct children of the VLAN. A valid port identifier in any comma-separated entry is sufficient. A removal command such as `no untagged B21-B24` does not count as an assignment.
 
-  Slot-prefixed names and trunk ranges such as `Trk1-Trk2` are missed. Only direct children of the VLAN count. A membership list on the header itself does not count. In fully flattened input the parser groups subsequent lines under the VLAN until an `exit`, another block or a global statement. In mixed input, an unindented VLAN body needs another indented VLAN block to establish that structure. A blank line or comment then ends the unindented body.
+  Member identifiers can be plain numbers, chassis ports such as `B21`, stack-member ports such as `1/A1`, or trunk names such as `Trk1`. The rule reads single identifiers and ranges such as `B21-B24` or `1/1-1/4` without expanding them to individual ports. It checks the shape of the identifiers. Available slots and port numbers depend on the hardware.
 why: |
   Review tagged and untagged membership to see which ports carry a VLAN. An apparently empty VLAN may still serve authenticated clients. In 802.1X Open VLAN mode a port can join temporarily when the client authenticates.
 sources:
@@ -16,4 +16,5 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/KB/content/kb/the-por-vla-tag-sta.htm
   date: 2026-12-11
 topic: vlan-ports
-knownIssue: "HPE shows VLAN 20 with untagged B21-B24. The rule fails to count those chassis ports and reports the VLAN as empty."
+remediation: |
+  Use `tagged <ports>` or `untagged <ports>` to assign the intended member ports to the VLAN.

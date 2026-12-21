@@ -2714,7 +2714,14 @@ end
     'FGT-SYS-002': {
         vendor: 'fortinet',
         fail: `config system ntp
-    set ntpsync disable
+    set ntpsync enable
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+            unset server
+        next
+    end
 end
 `,
         // ntpsync defaults to disable (show prints the enable); type fortiguard needs no servers
@@ -3558,11 +3565,11 @@ add address=pool.ntp.org
         fail: `/ip dns
 set cache-size=4096KiB
 `,
-        // no static servers, but the DHCP client learns them (use-peer-dns defaults to yes)
-        pass: `/ip dhcp-client
-add interface=ether1
-/ip dns
-set allow-remote-requests=yes
+        // The static record supplies the address of the DNS-over-HTTPS resolver.
+        pass: `/ip dns
+set use-doh-server=https://resolver.example.test/dns-query verify-doh-cert=yes
+/ip dns static
+add name=resolver.example.test address=192.0.2.53
 `,
     },
     'MIK-SEC-001': {
@@ -3632,7 +3639,7 @@ set host-key-type=ed25519 strong-crypto=yes
         fail: `/snmp
 set enabled=yes
 /snmp community
-add addresses=10.0.0.0/8 name=public
+set [ find name=public ] read-access=no write-access=no security=none
 add addresses=10.0.0.0/8 authentication-protocol=SHA1 encryption-protocol=AES name=monitor security=private
 add addresses=10.0.0.0/8 name=legacy
 `,
@@ -3778,6 +3785,7 @@ add action=accept chain=input protocol=icmp
     'MIK-FW-004': {
         vendor: 'mikrotik',
         fail: `/ip firewall filter
+add action=accept chain=input connection-state=related
 add action=drop chain=input in-interface-list=!LAN
 add action=accept chain=input connection-state=established,related
 add action=drop chain=forward
@@ -3838,7 +3846,7 @@ set 2 disabled=yes
         failCount: 3,
         pass: `/ip firewall filter
 add action=drop chain=input connection-state=invalid
-add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
+add action=drop chain=input in-interface-list=!LAN log=true log-prefix=INPUT-DROP
 `,
     },
     'MIK-NAT-001': {
@@ -3994,12 +4002,13 @@ add instance=site-as input.limit-process-routes-ipv4=1000000 local.role=ebgp nam
 add instance=site-as local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
         failCount: 2,
-        // RouterOS 7 prints input.limit-process-routes-ipv4 as .limit-... after input.filter
+        // The connection inherits its IPv4 route limit from a named template.
         pass: `/routing bgp instance
-add name=site-as as=65000 router-id=192.0.2.254
+add name=lab as=65000 router-id=192.0.2.254
+/routing bgp template
+add name=lab-limit input.limit-process-routes-ipv4=1000
 /routing bgp connection
-add instance=site-as input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
-    local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add instance=lab templates=lab-limit local.role=ebgp name=peer remote.address=192.0.2.1 .as=65001
 `,
     },
     'MIK-BGP-003': {
@@ -4013,10 +4022,12 @@ add instance=site-as local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=650
 `,
         failCount: 2,
         pass: `/routing bgp instance
-add name=site-as as=65000 router-id=192.0.2.254
+add name=lab as=65000 router-id=192.0.2.254
+/routing filter rule
+add chain=lab-in rule="if (dst in 198.51.100.0/24) { accept; }"
+add chain=lab-out rule="reject;"
 /routing bgp connection
-add instance=site-as input.filter=bgp-in local.role=ebgp name=isp-a \\
-    output.filter-chain=bgp-out remote.address=192.0.2.1 .as=65001
+add instance=lab input.filter-nlri=lab-in local.role=ebgp name=peer output.filter-chain=lab-out remote.address=192.0.2.1 .as=65001
 `,
     },
     'MIK-VPN-001': {
@@ -4069,7 +4080,7 @@ add bridge=bridge-trunk tagged=bridge-trunk,ether1 vlan-ids=20
         fail: `/interface vrrp
 add interface=bridge name=vrrp1 version=2 vrid=10
 add authentication=ah interface=bridge name=vrrp2 password=s3cret version=2 vrid=20
-add interface=bridge name=vrrp3 version=2 vrid=30
+add interface=bridge name=vrrp3 version=2 vrid=30 authentication=ah
 `,
         failCount: 2,
         // VRRPv3 (the default version) has no authentication
@@ -4093,12 +4104,14 @@ add area=backbone-v2 auth=sha256 auth-id=1 auth-key=ospf-key interfaces=ether5
     },
     'MIK-LOG-001': {
         vendor: 'mikrotik',
+        // The factory remote action is number 3. It needs an enabled assignment.
         fail: `/system logging action
-set 0 memory-lines=5000
+set 3 remote=192.0.2.50
 `,
-        // the factory "remote" action is number 3
         pass: `/system logging action
 set 3 remote=192.0.2.50
+/system logging
+add topics=info action=remote
 `,
     },
     'FGT-ADMIN-002': {
@@ -4559,10 +4572,14 @@ end
         pass: `protocols {
     ospf {
         area 0.0.0.0 {
+            virtual-link neighbor-id 192.0.2.2 transit-area 0.0.0.1;
+        }
+        area 0.0.0.1 {
             interface ge-0/0/0.0;
         }
     }
-}`,
+}
+`,
     },
     'JUN-POL-001': {
         vendor: 'junos',
@@ -5231,14 +5248,11 @@ ospf 1 router-id 192.0.2.254
  area 0.0.0.0
   network 192.0.2.0 0.0.0.3
 `,
-        // Interface authentication on every interface in the area counts.
-        pass: `interface GigabitEthernet0/0/1
- ip address 192.0.2.1 255.255.255.252
- ospf authentication-mode hmac-sha256 1 cipher %^%#key%^%#
-#
-ospf 1 router-id 192.0.2.254
- area 0.0.0.0
-  network 192.0.2.0 0.0.0.3
+        // An OSPFv3 area can reference an IPsec security association.
+        pass: `ospfv3 1
+ router-id 192.0.2.1
+ area 10.0.0.0
+  ipsec sa sa2
 `,
     },
     'HUAWEI-ISIS-001': {
@@ -5709,17 +5723,26 @@ header login information "Authorized access only"
 }`,
         pass: `configure {
     router "Base" {
-        interface "uplink" {
-            admin-state enable
+        interface "loopback" {
+            loopback true
             ipv4 {
                 primary {
                     address 192.0.2.1
-                    prefix-length 30
+                    prefix-length 32
+                }
+            }
+        }
+        interface "uplink" {
+            admin-state enable
+            ipv4 {
+                unnumbered {
+                    ip-int-name "loopback"
                 }
             }
         }
     }
-}`,
+}
+`,
     },
     'NOKIA-LAG-001': {
         vendor: 'nokia',
@@ -8041,7 +8064,6 @@ nv set interface swp1-2 storm-control broadcast 400
         fail: `interface 1/1/49
     no shutdown
     no routing
-    vlan trunk native 1
     vlan trunk allowed 1,10
 `,
         pass: `interface 1/1/49
@@ -8428,14 +8450,13 @@ interface loopback 0
     'ARU-HA-001': {
         vendor: 'aoscx',
         fail: `vsx
-    inter-switch-link lag 256
     role primary
-    keepalive peer 192.0.2.2 source 192.0.2.1
+    inter-switch-link lag 256
 `,
         pass: `vsx
-    inter-switch-link lag 256
     role primary
-    keepalive peer 192.0.2.2 source 192.0.2.1 vrf KA
+    inter-switch-link lag 256
+    keepalive peer 192.0.2.2 source 192.0.2.1
 `,
     },
     'ARU-MACSEC-001': {
@@ -8471,8 +8492,9 @@ interface 1/1/1
     },
     'ARU-AAA-003': {
         vendor: 'aoscx',
-        fail: `hostname core-sw-01
+        fail: `hostname lab
 aaa authentication login default group tacacs local
+aaa accounting all-mgmt default start-stop group local
 interface 1/1/1
     no shutdown
 `,
@@ -8503,12 +8525,12 @@ no web-management plaintext
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "guest"
    essid "Guest"
-   opmode opensystem
+   opmode wpa2-psk-tkip
 !
 `,
         pass: `wlan ssid-profile "guest"
    essid "Guest"
-   opmode wpa2-aes
+   opmode wpa2-psk-aes
 !
 `,
     },
@@ -8529,12 +8551,12 @@ no web-management plaintext
         fail: `wlan virtual-ap "corp"
    ssid-profile "corp"
    vlan 10
+   aaa-profile
 !
 `,
-        pass: `wlan virtual-ap "corp"
-   aaa-profile "corp-aaa"
-   ssid-profile "corp"
-   vlan 10
+        pass: `wlan virtual-ap "lab"
+   ssid-profile "lab"
+   vlan 20
 !
 `,
     },
@@ -8543,12 +8565,12 @@ no web-management plaintext
         fail: `wlan virtual-ap "corp"
    aaa-profile "corp-aaa"
    vlan 10
+   ssid-profile
 !
 `,
-        pass: `wlan virtual-ap "corp"
-   aaa-profile "corp-aaa"
-   ssid-profile "corp"
-   vlan 10
+        pass: `wlan virtual-ap "lab"
+   aaa-profile "lab-aaa"
+   vlan 20
 !
 `,
     },
@@ -8557,12 +8579,13 @@ no web-management plaintext
         fail: `wlan virtual-ap "corp"
    aaa-profile "corp-aaa"
    ssid-profile "corp"
+   vlan 20,guest
 !
 `,
-        pass: `wlan virtual-ap "corp"
-   aaa-profile "corp-aaa"
-   ssid-profile "corp"
-   vlan 10
+        pass: `wlan virtual-ap "lab-mobility"
+   aaa-profile "lab-aaa"
+   ssid-profile "lab"
+   vlan-mobility
 !
 `,
     },
@@ -8657,12 +8680,10 @@ rf dot11a-radio-profile "office-radio"
     },
     'ARUWLC-RF-002': {
         vendor: 'arubawlc',
-        fail: `rf dot11a-radio-profile "a-radio"
-   beacon-period 100
+        fail: `rf dot11-6ghz-radio-profile "six"
 !
 `,
         pass: `rf dot11a-radio-profile "a-radio"
-   arm-profile "arm-default"
    beacon-period 100
 !
 `,
@@ -8715,6 +8736,7 @@ user-role iot
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "corp"
    essid "Corp"
+   opmode enhanced-open
    opmode wpa2-aes
 !
 wlan ssid-profile "staff"
@@ -8733,6 +8755,7 @@ wlan ssid-profile "staff"
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "corp-sae"
    essid "Corp SAE"
+   opmode wpa2-aes
    opmode wpa3-sae-aes
 !
 `,
@@ -8792,7 +8815,7 @@ disable snmp access snmp-v1v2c
         vendor: 'exos',
         fail: `configure snmp sysname "sw1"
 `,
-        pass: `configure account all password-policy lockout-on-login-failures on
+        pass: `configure account help-off password-policy lockout-on-login-failures on
 `,
     },
     'EXOS-MGMT-010': {
@@ -8818,8 +8841,8 @@ enable dos-protect simulated
 configure vlan Users add ports 1:1-1:24 untagged
 `,
         pass: `create vlan "Users" tag 20
-configure vlan Users add ports 1:1-1:24 untagged
-configure ports 1:1-1:24 vlan Users limit-learning 4 action blackhole
+configure vlan Users add ports 1:1 untagged
+configure ports 1:1 tagged vlan 20 limit-learning 4 action blackhole
 `,
     },
     'EXOS-CTRL-004': {
@@ -8937,14 +8960,13 @@ configure bgp restart both
     'EXOS-OSPF-001': {
         vendor: 'exos',
         fail: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf area 0.0.0.0 authentication encrypted md5 1 "example"
 configure ospf add vlan core2 area 0.0.0.0
-configure ospf vlan core2 authentication simple-password secret
-configure ospf add vlan users area 0.0.0.0 passive
 `,
-        failCount: 2,
+        failCount: 1,
         pass: `configure ospf add vlan core1 area 0.0.0.0
-configure ospf vlan core1 authentication encrypted md5 1 "x1"
-configure ospf add vlan users area 0.0.0.0 passive
+configure ospf add vlan core2 area 0.0.0.0
+configure ospf area 0.0.0.0 authentication encrypted md5 1 "example"
 `,
     },
     'EXOS-OSPF-002': {
@@ -9005,10 +9027,10 @@ boot config flags telnetd
     },
     'VOSS-MGMT-003': {
         vendor: 'voss',
-        fail: `ssh
-cli timeout 1800
+        fail: `cli timeout 600
+default cli timeout
 `,
-        pass: `ssh
+        pass: `default cli timeout
 cli timeout 600
 `,
     },
@@ -9017,8 +9039,9 @@ cli timeout 600
         fail: `web-server enable
 no web-server secure-only
 `,
-        // secure-only is on by default.
         pass: `web-server enable
+no web-server secure-only
+default web-server secure-only
 `,
     },
     'VOSS-MGMT-005': {
@@ -9051,8 +9074,8 @@ boot config flags block-snmp
         vendor: 'voss',
         fail: `password default-lockout-retries 10
 `,
-        // Absent: VOSS locks out after 3 failed attempts by default.
-        pass: `password default-lockout-time 300
+        pass: `password default-lockout-retries 10
+default password default-lockout-retries
 `,
     },
     'VOSS-MGMT-011': {
@@ -9371,15 +9394,14 @@ dvr leaf 1
         vendor: 'exos',
         fail: `create vlan "VLAN20" tag 20
 `,
-        pass: `create vlan "Staff" tag 20
+        pass: `create vlan "test-lab" tag 20
 `,
     },
     'EXOS-VLAN-002': {
         vendor: 'exos',
         fail: `create vlan "Staff"
 `,
-        pass: `create vlan "Staff"
-configure vlan Staff tag 20
+        pass: `create vlan 20,30
 `,
     },
     // ---- Extreme EXOS original open rules, judged once per configuration
@@ -9491,9 +9513,8 @@ username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
 radius-server host 192.0.2.30 key 0 "Example-Key-1" authentication accounting
 `,
         failCount: 2,
-        pass: `feature password encryption aes
-tacacs-server key 6 "FLgBaJHXdYY"
-radius-server host 192.0.2.30 key 6 "FLgBaJHXdYZ" authentication accounting
+        pass: `radius-server secure dtls
+radius-server host 192.0.2.30 key radius/dtls auth-port 2083 acct-port 2083 authentication accounting
 `,
     },
     'CISCO-MGMT-009': {
@@ -9679,10 +9700,10 @@ aaa authorization commands default group TACACS local
 feature tacacs+
 tacacs-server host 192.0.2.10
 `,
-        pass: `hostname leaf1
+        pass: `hostname fixture-switch
 feature tacacs+
-tacacs-server key 7 "example-key"
-tacacs-server host 192.0.2.10
+tacacs-server secure tls
+tacacs-server host 192.0.2.10 tls client-trustpoint fixture-trustpoint
 `,
     },
     'NXOS-AAA-008': {
@@ -10143,8 +10164,8 @@ interface 1/1/1
     },
     'ARU-AAA-001': {
         vendor: 'aoscx',
-        fail: `hostname core-sw-01
-aaa authentication login default local
+        fail: `hostname lab
+aaa authentication login default group local
 interface 1/1/1
     no shutdown
 `,
@@ -10184,7 +10205,7 @@ no telnet-server
         vendor: 'aoscx',
         fail: `radius-server host 192.0.2.30 vrf mgmt
 `,
-        pass: `radius-server host 192.0.2.30 key ciphertext AQBapQ== vrf mgmt
+        pass: `radius-server host 192.0.2.30 tls
 `,
     },
     'ARU-TAC-001': {
@@ -10302,11 +10323,10 @@ vlan 20
    name "SPARE"
    exit
 `,
-        pass: `hostname "SW1"
-module 1 type j9728a
+        pass: `hostname "Lab"
 vlan 20
-   name "SPARE"
-   tagged 24
+   name "LAB"
+   untagged B21-B24
    exit
 `,
     },

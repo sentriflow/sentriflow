@@ -1,14 +1,9 @@
 // packages/rules-default/src/extreme/exos-rules.ts
 // Extreme Networks ExtremeXOS (EXOS) specific rules
 
-import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
-import { defineFact, documentOf, equalsIgnoreCase, locOf } from '@sentriflow/core';
-import {
-  getExosVlanName,
-  getExosVlanTag,
-  isExosLag,
-  getExosLagMasterPort,
-} from '@sentriflow/core/helpers/extreme';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag, Word } from '@sentriflow/core';
+import { defineFact, documentOf, lexLine, locOf } from '@sentriflow/core';
+import { isExosLag, getExosLagMasterPort } from '@sentriflow/core/helpers/extreme';
 
 // ============================================================================
 // Whole-configuration checks
@@ -420,6 +415,13 @@ export const ExosAaaRequired: IRule = {
 // VLAN Rules
 // ============================================================================
 
+const vlanCreateWords = (node: ConfigNode): readonly Word[] =>
+  node.words?.length ? node.words : lexLine(node.id).words;
+
+/** An unquoted VID or comma-separated list of VIDs and ranges can stand in for a VLAN name. */
+const isVlanIdList = (word: Word | undefined): boolean =>
+  word !== undefined && !word.quoted && /^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(word.text);
+
 /**
  * EXOS-VLAN-001: VLANs should have meaningful names
  */
@@ -434,61 +436,43 @@ export const ExosVlanNaming: IRule = {
     owner: 'NetOps',
     remediation: 'Use descriptive VLAN names: create vlan "<meaningful-name>" tag <id>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const vlanName = getExosVlanName(node);
+  check: (node: ConfigNode): RuleResult => {
+    const id = 'EXOS-VLAN-001';
+    const name = vlanCreateWords(node)[2];
+    if (isVlanIdList(name)) return passAt(id, node, 'VLANs are created by ID.');
+    if (!name?.text) return failAt(id, node, 'info', 'VLAN name not found in command.');
 
-    if (!vlanName) {
-      return {
-        passed: false,
-        message: 'VLAN name not found in command.',
-        ruleId: 'EXOS-VLAN-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    // Check for generic or poor names
     const genericNames = ['vlan', 'default', 'temp', 'test', 'new'];
-    const isGeneric = genericNames.some((g) =>
-      equalsIgnoreCase(vlanName, g) ||
-      /^vlan\d+$/i.test(vlanName)
-    );
-
-    if (isGeneric) {
-      return {
-        passed: false,
-        message: `VLAN has generic name: "${vlanName}". Use a descriptive name.`,
-        ruleId: 'EXOS-VLAN-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    if (genericNames.includes(name.text.toLowerCase()) || /^vlan\d+$/i.test(name.text)) {
+      return failAt(id, node, 'info', `VLAN has generic name: "${name.text}". Use a descriptive name.`);
     }
-
-    return {
-      passed: true,
-      message: `VLAN has descriptive name: "${vlanName}"`,
-      ruleId: 'EXOS-VLAN-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    return passAt(id, node, `VLAN has descriptive name: "${name.text}"`);
   },
 };
 
-/** `configure [vlan] <name> tag <id>`: a tag set after `create vlan <name>`. */
-const VLAN_TAG = /^configure\s+(?:vlan\s+)?(\S+)\s+tag\s+\d+\b/i;
+/** Read keyword/value pairs after the name so a description cannot supply a tag. */
+const inlineVlanTag = (words: readonly Word[]): number | undefined => {
+  for (let i = 3; i + 1 < words.length; i += 2) {
+    const keyword = words[i];
+    const value = words[i + 1];
+    if (keyword?.quoted || keyword?.text.toLowerCase() !== 'tag') continue;
+    if (value && !value.quoted && /^\d+$/.test(value.text)) return Number(value.text);
+  }
+  return undefined;
+};
 
-/** `create vlan <name>`: the name, unquoted and lower-cased. */
-const createdVlanName = (node: ConfigNode): string | undefined => {
-  const raw = /^create\s+vlan\s+(\S+)/i.exec(node.id.trim())?.[1];
-  return raw ? exosName(raw) : undefined;
+/** `configure [vlan] <name> tag <id>`: a tag set after `create vlan <name>`. */
+const configuredVlanTag = (index: ExosIndex | undefined, name: string): number | undefined => {
+  for (const line of index?.lines ?? []) {
+    const match = /^configure\s+(?:vlan\s+)?(\S+)\s+tag\s+(\d+)(?=\s|$)/i.exec(line.text);
+    if (match?.[1] && match[2] && exosName(match[1]) === name) return Number(match[2]);
+  }
+  return undefined;
 };
 
 /**
- * EXOS-VLAN-002: VLANs should have a tag assigned, on the `create vlan` line
- * or by a `configure vlan <name> tag <id>` command
+ * EXOS-VLAN-002: VLANs should have a tag assigned on creation, by a VID list
+ * or a `tag` argument, or by a separate `configure vlan <name> tag <id>` command.
  */
 export const ExosVlanTagRequired: IRule = {
   id: 'EXOS-VLAN-002',
@@ -499,51 +483,20 @@ export const ExosVlanTagRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Assign VLAN tag: create vlan "<name>" tag <id>',
+    remediation: 'For a named VLAN that needs a tag, run configure vlan "<name>" tag <id>.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const name = createdVlanName(node);
-    const tagLine =
-      name === undefined
-        ? undefined
-        : exosIndexOf(context)?.lines.find((l) => {
-            const target = VLAN_TAG.exec(l.text)?.[1];
-            return target !== undefined && exosName(target) === name;
-          });
-    const tag = getExosVlanTag(tagLine?.node ?? node);
+    const id = 'EXOS-VLAN-002';
+    const words = vlanCreateWords(node);
+    const name = words[2];
+    if (isVlanIdList(name)) return passAt(id, node, 'VLAN IDs are assigned by the create command.');
 
-    if (tag === undefined) {
-      // Check if it's not the default VLAN
-      const vlanName = getExosVlanName(node);
-      if (vlanName && equalsIgnoreCase(vlanName, 'default')) {
-        return {
-          passed: true,
-          message: 'Default VLAN does not require explicit tag.',
-          ruleId: 'EXOS-VLAN-002',
-          nodeId: node.id,
-          level: 'info',
-          loc: node.loc,
-        };
-      }
-
-      return {
-        passed: false,
-        message: 'VLAN is created without a tag. Assign a tag for inter-switch communication.',
-        ruleId: 'EXOS-VLAN-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `VLAN has tag ${tag} assigned.`,
-      ruleId: 'EXOS-VLAN-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    const normalizedName = name?.text.toLowerCase();
+    const configuredTag = normalizedName ? configuredVlanTag(exosIndexOf(context), normalizedName) : undefined;
+    const tag = configuredTag ?? inlineVlanTag(words);
+    if (tag !== undefined) return passAt(id, node, `VLAN has tag ${tag} assigned.`);
+    if (normalizedName === 'default') return passAt(id, node, 'Default VLAN does not require explicit tag.');
+    return failAt(id, node, 'warning', 'VLAN is created without a tag. Assign a tag for inter-switch communication.');
   },
 };
 
@@ -951,15 +904,20 @@ export const ExosLoginLockout: IRule = {
   scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MGMT-009';
-    const lines = matching(index, /^configure\s+account\s+\S+\s+password-policy\s+lockout-on-login-failures\s+(?:on|off)\b/i);
-    const results = lines
-      .filter((l) => /\boff\b/i.test(l.text))
-      .map((l) => failAt(id, l.node, 'warning', `Account lockout is turned off: ${l.text}`));
-    const on = lines.find((l) => /\bon\b/i.test(l.text));
-    if (!on && results.length === 0) {
-      results.push(failAt(id, anchor, 'warning', 'Account lockout after failed logins is not configured (by default accounts are never locked out).', true));
+    const results: RuleResult[] = [];
+    let enabled: ConfigNode | undefined;
+    for (const line of index.lines) {
+      const state = /^configure\s+account\s+\S+\s+password-policy\s+lockout-on-login-failures\s+(on|off)$/i
+        .exec(line.text)?.[1]?.toLowerCase();
+      if (state === 'off') {
+        results.push(failAt(id, line.node, 'warning', `Account lockout is turned off: ${line.text}`));
+      } else if (state === 'on') {
+        enabled ??= line.node;
+      }
     }
-    return results.length > 0 ? results : [passAt(id, on?.node ?? anchor, 'Accounts lock out after failed logins.')];
+    if (results.length > 0) return results;
+    if (enabled) return [passAt(id, enabled, 'Accounts lock out after failed logins.')];
+    return [failAt(id, anchor, 'warning', 'Account lockout after failed logins is not configured (by default accounts are never locked out).', true)];
   }),
 };
 
@@ -1049,7 +1007,7 @@ export const ExosDosProtection: IRule = {
  * EXOS-CTRL-003: Access ports should limit MAC learning
  *
  * Learning is unlimited by default. A limit is set per port and VLAN
- * (`configure ports <ports> vlan <vlan> limit-learning <n>` or
+ * (`configure ports <ports> [tagged [<tag>]] vlan <vlan> limit-learning <n>` or
  * `lock-learning`) or with MAC locking (`enable mac-locking ports`).
  */
 export const ExosMacLearningLimit: IRule = {
@@ -1073,7 +1031,7 @@ export const ExosMacLearningLimit: IRule = {
     if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
     const limit = index.lines.find(
       (l) =>
-        /^configure\s+ports\s+\S+\s+(?:tagged\s+\S+\s+)?vlan\s+\S+\s+(?:limit-learning|lock-learning)\b/i.test(l.text) ||
+        /^configure\s+ports\s+\S+\s+(?:tagged\s+(?:\S+\s+)?)?vlan\s+\S+\s+(?:limit-learning|lock-learning)(?=\s|$)/i.test(l.text) ||
         /^enable\s+mac-locking\s+ports\s+\S+/i.test(l.text)
     );
     if (limit) return [passAt(id, limit.node, 'MAC learning is limited on ports.')];
@@ -1516,46 +1474,64 @@ interface ExosOspfInterface {
   node: ConfigNode;
 }
 
+const ospfInterfaceFrom = ({ text, node }: ExosLine): ExosOspfInterface | undefined => {
+  const m = text.match(/^configure\s+ospf\s+add\s+vlan\s+(\S+)\s+area\s+(\S+)(.*)$/i);
+  if (!m?.[1] || !m[2]) return;
+  return { vlan: exosName(m[1]), area: m[2], passive: /\bpassive\b/i.test(m[3] ?? ''), node };
+};
+
 const exosOspfInterfaces = (index: ExosIndex): ExosOspfInterface[] =>
-  index.lines.flatMap((l) => {
-    const m = l.text.match(/^configure\s+ospf\s+add\s+vlan\s+(\S+)\s+area\s+(\S+)(.*)$/i);
-    if (!m?.[1] || !m[2]) return [];
-    return [{ vlan: exosName(m[1]), area: m[2], passive: /\bpassive\b/i.test(m[3] ?? ''), node: l.node }];
-  });
+  index.lines.flatMap((line) => ospfInterfaceFrom(line) ?? []);
 
-type OspfAuth = 'md5' | 'simple' | 'none';
+type OspfAuth = 'md5' | 'simple-password' | 'none';
 
-/**
- * Authentication of an OSPF VLAN: its own `configure ospf vlan <vlan>
- * authentication`, else `vlan all`, else its area's. The last statement of
- * each scope wins.
- */
-const ospfAuthOf = (index: ExosIndex, intf: ExosOspfInterface): OspfAuth => {
-  let own: OspfAuth | undefined;
-  let all: OspfAuth | undefined;
-  let area: OspfAuth | undefined;
-  for (const l of index.lines) {
-    const m = l.text.match(/^configure\s+ospf\s+(vlan|area)\s+(\S+)\s+authentication\s+(.*)$/i);
-    if (!m?.[1] || !m[2] || m[3] === undefined) continue;
-    const kind: OspfAuth = /\bmd5\b/i.test(m[3]) ? 'md5' : /\bsimple-password\b/i.test(m[3]) ? 'simple' : 'none';
-    const target = exosName(m[2]);
-    if (m[1].toLowerCase() === 'area') {
-      if (target === intf.area.toLowerCase()) area = kind;
-    } else if (target === intf.vlan) {
-      own = kind;
-    } else if (target === 'all') {
-      all = kind;
+interface OspfAuthSetting {
+  order: number;
+  mode: OspfAuth;
+}
+
+const ospfAuthMode = (options: string): OspfAuth | undefined => {
+  if (/^none$/i.test(options)) return 'none';
+  // Only inspect the command prefix. Quoting and escaping in a key must never
+  // change which type of authentication we report.
+  if (/^(?:encrypted\s+)?simple-password(?:\s|$)/i.test(options)) return 'simple-password';
+  if (/^(?:encrypted\s+)?md5\s+\d+\s+\S/i.test(options)) return 'md5';
+  return undefined;
+};
+
+/** Index the last setting in each scope so a bulk change costs one lookup per VLAN. */
+const exosOspfAuthentication = (index: ExosIndex) => {
+  const members: Array<ExosOspfInterface & { order: number }> = [];
+  const areas = new Map<string, OspfAuthSetting>();
+  const vlans = new Map<string, OspfAuthSetting>();
+  for (const [order, line] of index.lines.entries()) {
+    const intf = ospfInterfaceFrom(line);
+    if (intf) {
+      if (!intf.passive) members.push({ ...intf, order });
+      continue;
     }
+    const m = line.text.match(/^configure\s+ospf\s+(vlan|area)\s+(\S+)\s+authentication\s+(.+)$/i);
+    if (!m?.[1] || !m[2] || !m[3]) continue;
+    const mode = ospfAuthMode(m[3]);
+    const settings = m[1].toLowerCase() === 'area' ? areas : vlans;
+    if (mode) settings.set(exosName(m[2]), { order, mode });
   }
-  return own ?? all ?? area ?? 'none';
+
+  return members.map(({ vlan, area, node, order }) => {
+    // Only commands issued after the VLAN joined can apply. The most recent wins.
+    let last: OspfAuthSetting = { order, mode: 'none' };
+    for (const setting of [areas.get(exosName(area)), vlans.get('all'), vlans.get(vlan)]) {
+      if (setting && setting.order > last.order) last = setting;
+    }
+    return { vlan, node, auth: last.mode };
+  });
 };
 
 /**
  * EXOS-OSPF-001: OSPF interfaces should use MD5 authentication
  *
- * Interfaces are added with `configure ospf add vlan <vlan> area <area>`;
- * authentication is set per VLAN, for all VLANs or per area. Passive
- * interfaces send no hellos and are not judged; simple-password is cleartext.
+ * Evaluate authentication commands in order against VLANs already added to
+ * OSPF. Passive interfaces send no hellos and are skipped.
  */
 export const ExosOspfAuthentication: IRule = {
   id: 'EXOS-OSPF-001',
@@ -1565,7 +1541,7 @@ export const ExosOspfAuthentication: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure OSPF authentication: configure ospf vlan <vlan> authentication md5 <key-id> <key> (or configure ospf area <area> authentication md5 <key-id> <key>)',
+    remediation: 'After adding the VLAN to OSPF, configure its authentication with configure ospf vlan <vlan> authentication md5 <key-id> <key>. Coordinate the change with the peer.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 7.5,
@@ -1576,14 +1552,13 @@ export const ExosOspfAuthentication: IRule = {
   scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-OSPF-001';
-    const active = exosOspfInterfaces(index).filter((i) => !i.passive);
+    const active = exosOspfAuthentication(index);
     if (active.length === 0) return [passAt(id, anchor, 'No active OSPF interfaces are configured.')];
     const results: RuleResult[] = [];
     for (const intf of active) {
-      const auth = ospfAuthOf(index, intf);
-      if (auth === 'simple') {
+      if (intf.auth === 'simple-password') {
         results.push(failAt(id, intf.node, 'error', `OSPF VLAN ${intf.vlan} uses cleartext simple-password authentication; use MD5.`));
-      } else if (auth === 'none') {
+      } else if (intf.auth === 'none') {
         results.push(failAt(id, intf.node, 'error', `OSPF VLAN ${intf.vlan} has no authentication.`));
       }
     }

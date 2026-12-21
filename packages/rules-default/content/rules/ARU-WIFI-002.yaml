@@ -1,6 +1,6 @@
 title: "A WPA3-SAE SSID profile should have a wpa-passphrase line"
 checks: |
-  Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) whose first `opmode` line has a value that starts with `wpa3` and contains `sae`, such as `wpa3-sae-aes`, alone or listed with other modes. It reports a `warning` on the profile when it has no `wpa-passphrase` line with a value. Profiles without such a mode get no result. The rule does not read the passphrase itself, so its length and strength are not judged, and no finding shows it.
+  Reads the final `opmode` statement in each AOS 8 SSID profile. A final `no opmode` clears the list. A mode that starts with `wpa3` and contains `sae`, such as `wpa3-sae-aes`, requires a `wpa-passphrase` line with a value. A missing value or line produces a `warning` on the profile. Other profiles get no result. The check leaves the length and strength of the passphrase unassessed and never displays it.
 
   A profile that sets its key with `wpa-hexkey` instead is reported, although HPE's AOS 8 user guide accepts either a WPA hexkey or a WPA passphrase as the pre-shared key of the `wpa3-sae-aes` mode (pp. 309-310).
 why: |

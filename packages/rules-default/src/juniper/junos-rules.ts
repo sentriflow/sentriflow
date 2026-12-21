@@ -841,7 +841,7 @@ export const JunosOspfAreaInterfaces: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure interfaces under each OSPF area.',
+    remediation: 'Configure an interface in each OSPF area, or a virtual link in the backbone area when it is reached through a transit area.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isRoutingProtocolsStanza(node, context)) {
@@ -866,8 +866,11 @@ export const JunosOspfAreaInterfaces: IRule = {
 
     const findings: RuleResult[] = [];
     for (const area of areas) {
-      const hasInterface = hasChildCommand(area, 'interface');
-      if (!hasInterface) {
+      const hasInterface = hasChildCommand(area, 'interface ');
+      const backbone = /^area (?:0|0\.0\.0\.0)$/i.test(area.id);
+      const hasVirtualLink = backbone &&
+        hasStatement(area, 'virtual-link', /^virtual-link neighbor-id \S+ transit-area \S+/i);
+      if (!hasInterface && !hasVirtualLink) {
         findings.push(offenderResult('JUN-OSPF-001', area, `OSPF area "${area.id}" has no interfaces configured.`, 'warning'));
       }
     }
@@ -876,7 +879,7 @@ export const JunosOspfAreaInterfaces: IRule = {
 
     return {
       passed: true,
-      message: 'All OSPF areas have interfaces configured.',
+      message: 'All OSPF areas have an interface or a backbone virtual link configured.',
       ruleId: 'JUN-OSPF-001',
       nodeId: node.id,
       level: 'info',

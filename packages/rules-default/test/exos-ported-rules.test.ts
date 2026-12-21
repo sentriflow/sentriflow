@@ -161,6 +161,23 @@ describe('EXOS-MGMT-009 / MGMT-010', () => {
     expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'admin'));
   });
 
+  test('uses the lockout argument even when an account name contains on or off', () => {
+    const config = [
+      'configure account help-off password-policy lockout-on-login-failures ON',
+      'configure account help-on password-policy lockout-on-login-failures OFF',
+    ];
+    expect(run(ExosLoginLockout, config[0]!)[0]?.passed).toBe(true);
+    const f = failures(ExosLoginLockout, config.join('\n'));
+    expect(f.map((result) => result.loc?.startLine)).toEqual([1]);
+  });
+
+  test('a longer token beginning with on is not a lockout setting', () => {
+    const config = 'configure account help-off password-policy lockout-on-login-failures on-call';
+    const f = failures(ExosLoginLockout, config);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+  });
+
   test('absent lockout fails as absent config', () => {
     expect(failures(ExosLoginLockout, 'enable ssh2\n')[0]?.absent).toBe(true);
   });
@@ -190,6 +207,22 @@ describe('EXOS-CTRL-001 / CTRL-003 / CTRL-004', () => {
     const f = failures(ExosMacLearningLimit, ACCESS);
     expect(f).toHaveLength(1);
     expect(f[0]?.loc?.startLine).toBe(lineOf(ACCESS, 'add ports'));
+  });
+
+  test('accepts tagged VLAN IDs, ranges, port tags and named VLANs for learning limits', () => {
+    const commands = [
+      'configure ports 1:1 tagged vlan 20 limit-learning 4 action blackhole',
+      'configure ports 1:1-1:24 tagged vlan 20,30-40 lock-learning',
+      'configure ports 1:1 tagged 20 vlan Users lock-learning',
+      'configure ports 1:1-1:24 vlan Users limit-learning 4 action blackhole',
+    ];
+    for (const command of commands) {
+      const results = run(ExosMacLearningLimit, `${ACCESS}${command}\n`);
+      expect(results.map((r) => r.passed)).toEqual([true]);
+      expect(results[0]?.nodeId).toBe(command);
+    }
+    const unrelated = 'configure ports 1:1 tagged vlan 20 limit-learning-other 4';
+    expect(failures(ExosMacLearningLimit, `${ACCESS}${unrelated}\n`)).toHaveLength(1);
   });
 
   test('MAC locking on ports satisfies the learning limit', () => {
@@ -325,6 +358,59 @@ configure ospf area 0.0.0.1 authentication md5 1 key
 configure ospf vlan core1 authentication none
 `;
     expect(failures(ExosOspfAuthentication, config)).toHaveLength(1);
+  });
+
+  test('area authentication only applies to VLANs already in the area', () => {
+    const config = `configure ospf add vlan early area 0.0.0.0
+configure ospf area 0.0.0.0 authentication encrypted md5 1 "fixture"
+configure ospf add vlan core1 area 0.0.0.0
+configure ospf add vlan loopback area 0.0.0.0 passive
+`;
+    const results = failures(ExosOspfAuthentication, config);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.loc?.startLine).toBe(lineOf(config, 'add vlan core1'));
+    expect(results[0]?.message).toBe('OSPF VLAN core1 has no authentication.');
+    expect(
+      failures(ExosOspfAuthentication, config + 'configure ospf vlan core1 authentication md5 1 key\n')
+    ).toEqual([]);
+    expect(
+      failures(ExosOspfAuthentication, config + 'configure ospf area 0.0.0.0 authentication md5 1 key\n')
+    ).toEqual([]);
+  });
+
+  test('subsequent authentication commands affect their current target VLANs only', () => {
+    const config = `configure ospf add vlan first area 0.0.0.0
+configure ospf add vlan second area 0.0.0.1
+configure ospf vlan "FIRST" authentication none
+configure ospf vlan all authentication md5 1 key
+configure ospf area 0.0.0.1 authentication none
+configure ospf add vlan late area 0.0.0.0
+`;
+    expect(failures(ExosOspfAuthentication, config).map((r) => r.loc?.startLine)).toEqual([
+      lineOf(config, 'add vlan second'),
+      lineOf(config, 'add vlan late'),
+    ]);
+  });
+
+  test('authentication mode comes from the command keyword', () => {
+    const config = `configure ospf add vlan core1 area 0.0.0.0
+configure ospf vlan core1 authentication simple-password "md5"
+`;
+    const results = failures(ExosOspfAuthentication, config);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.message).toBe('OSPF VLAN core1 uses cleartext simple-password authentication; use MD5.');
+    expect(results[0]?.nodeId).toBe('configure ospf add vlan core1 area 0.0.0.0');
+  });
+
+  test('a later simple password supersedes MD5 regardless of its quoted value', () => {
+    const config = String.raw`configure ospf add vlan core1 area 0.0.0.0
+configure ospf area 0.0.0.0 authentication md5 1 example
+configure ospf vlan core1 authentication simple-password "sample\"entry"
+`;
+    const findings = failures(ExosOspfAuthentication, config);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('simple-password');
+    expect(findings[0]?.message).not.toContain('sample');
   });
 
   test('router ID absent fails as absent at the first OSPF interface', () => {

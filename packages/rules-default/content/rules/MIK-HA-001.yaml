@@ -1,11 +1,13 @@
-title: "Explicit VRRPv2 instance lacks visible authentication settings"
+title: "VRRPv2 authentication settings need review"
 topic: fhrp-authentication
 checks: |
-  For enabled `/interface vrrp` additions explicitly specifying `version=2`, warns if `authentication` is missing or `none`, or `password` is empty or missing. Version 3 and an omitted version are skipped. The rule accepts simple authentication as well as AH and does not compare settings across routers.
+  Examines enabled `/interface vrrp` additions explicitly specifying `version=2`. It warns if the authentication mode is absent or disabled or the password is explicitly empty. With `authentication=ah` or `authentication=simple`, a hidden or omitted password produces an informational finding. RouterOS defaults to VRRPv3, which has no authentication, so an omitted version and version 3 are skipped.
 why: |
   RouterOS VRRPv2 peers need compatible authentication settings to accept advertisements. The simple method sends the password in clear text. VRRPv3 uses a different protocol and the RouterOS default is version 3.
+remediation: |
+  Check the authentication mode and password locally on each VRRPv2 peer without exporting credentials. Use matching settings and verify the peers accept one another's advertisements.
 knownIssue: |
-  RouterOS normally omits the VRRP password from an export. An authenticated VRRPv2 instance can therefore produce a missing-authentication warning.
+  RouterOS normally omits the VRRP password from an export. With `ah` or `simple` visible, the file alone cannot establish whether a password is set or whether the peers agree.
 sources:
   - title: "MikroTik RouterOS, VRRP"
     url: https://manual.mikrotik.com/docs/high-availability-solutions/vrrp/

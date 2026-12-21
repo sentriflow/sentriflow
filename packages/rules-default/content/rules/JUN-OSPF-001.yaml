@@ -1,6 +1,6 @@
-title: "Each OSPF area should have at least one interface statement"
+title: "Each OSPF area should have an interface or a backbone virtual link"
 checks: |
-  Reads the `ospf` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos: the top-level one, a logical system's, a tenant system's and a routing instance's. Each `area` without an `interface` statement is a `warning` at the area's line, and an `ospf` stanza with no `area` at all is one `warning` at the `protocols` line. A `passive` or disabled interface still counts, and so does `interface all`; an area with only a `virtual-link` is reported.
+  Reads the `ospf` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos: the top-level one, a logical system's, a tenant system's and a routing instance's. An `area` with an `interface` statement passes. This includes a `passive` or disabled interface and `interface all`. The backbone (`area 0.0.0.0` or `area 0`) also passes with `virtual-link neighbor-id <router-id> transit-area <area-id>` in brace or `set` form. An area without either qualifying statement gives a `warning` at its own line. An `ospf` stanza with no area gives a `warning` at the `protocols` line.
 
   Open Shortest Path First (OSPF) version 3 (`ospf3`) is not read, and a `protocols` stanza inside `groups` is not judged. `area` is read only as a block. A one-line `area 0.0.0.0 interface ge-0/0/0.0;` is reported in brace form and passes in `set` form. In brace form, CLI 0.22.1 skips `protect: ospf { ... }`.
 why: |
@@ -16,4 +16,3 @@ checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/ospf/topics/concept/ospf-configuration-overview.html
   date: 2026-12-11
 topic: ospf-area-interfaces
-knownIssue: "The rule warns on area 0.0.0.0 when it contains only a virtual-link statement. Juniper shows this configuration on both routers in its example connecting noncontiguous areas. Check the virtual link before adding an interface."

@@ -2,7 +2,7 @@
 // Nokia SR OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { startsWithIgnoreCase, locOf, defineFact, documentOf, ConfigDocument } from '@sentriflow/core';
+import { startsWithIgnoreCase, locOf, defineFact, documentOf, ConfigDocument, lexLine } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
@@ -560,7 +560,22 @@ export const InterfaceDescriptionRequired: IRule = {
 };
 
 /**
- * NOKIA-IF-002: Router interfaces should have IP addresses configured
+ * Classic CLI sets unnumbered directly. MD-CLI names the source under ipv4 > unnumbered:
+ * `ip-int-name`, `ip-address` or, outside a VPRN, `system` (Nokia SR OS 25.10 YANG).
+ */
+const unnumberedSource = (node: ConfigNode): string | undefined => {
+  const classic = node.children.find((child) => /^unnumbered\s+\S/i.test(child.id));
+  const ipv4 = node.children.find((child) => /^ipv4$/i.test(child.id));
+  const unnumbered = ipv4?.children.find((child) => /^unnumbered$/i.test(child.id));
+  if (!classic && unnumbered?.children.some((child) => /^system$/i.test(child.id))) return 'system';
+  const setting = classic ?? unnumbered?.children.find((child) => /^(?:ip-int-name|ip-address)\s+\S/i.test(child.id));
+  if (!setting) return undefined;
+  const words = setting.words?.length ? setting.words : lexLine(setting.id).words;
+  return words[1]?.text;
+};
+
+/**
+ * NOKIA-IF-002: Router interfaces should have local or unnumbered addressing configured
  */
 export const InterfaceAddressRequired: IRule = {
   id: 'NOKIA-IF-002',
@@ -571,7 +586,8 @@ export const InterfaceAddressRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure IP address: interface "<name>" > address <ip-prefix> (classic CLI) or > ipv4 > primary > address <ip> and prefix-length <n> (MD-CLI)',
+    remediation:
+      'Configure a local address with address <ip-prefix> (classic CLI) or ipv4 > primary > address <ip> and prefix-length <n> (MD-CLI). For an unnumbered link, use unnumbered <source> (classic CLI) or ipv4 > unnumbered > interface-name <source> (MD-CLI).',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceName = getInterfaceName(node);
@@ -593,6 +609,10 @@ export const InterfaceAddressRequired: IRule = {
     }
 
     if (!hasIpAddress(node)) {
+      const source = unnumberedSource(node);
+      if (source) {
+        return referencePass('NOKIA-IF-002', node, `Interface "${interfaceName}" is unnumbered and uses "${source}" as its address source.`);
+      }
       return {
         passed: false,
         message: `Interface "${interfaceName}" has no IP address configured.`,

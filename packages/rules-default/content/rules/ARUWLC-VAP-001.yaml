@@ -1,8 +1,7 @@
-title: "Virtual AP profiles should have an aaa-profile line"
+title: "Virtual AP AAA assignments must name a profile"
 checks: |
-  Reads each AOS 8 virtual access point (AP) profile (`wlan virtual-ap`) and reports an `error` on the profile when it has no line starting with `aaa-profile` followed by a name. Any name passes, including `default`, and the named profile is not read.
-
-  The AOS 8 command reference lists `default` beside `aaa-profile`. Check the effective profile when the configuration omits that line.
+  Reads the last exact `aaa-profile` setting in each AOS 8 `wlan virtual-ap` profile. An omitted setting or `no aaa-profile` uses the documented `default` AAA profile. An explicit assignment passes when it supplies one nonempty profile name. A malformed assignment is an `error` on the command. Inspect the profile in the controller's effective configuration to verify its settings.
+remediation: 'Set `aaa-profile <name>` to the intended AAA profile. Remove the setting to use the default AAA profile.'
 why: |
   The AAA profile controls the role a client receives before authentication and the default role after MAC or 802.1X authentication. Check the profile attached to this WLAN so that a guest does not receive a role intended for a different group.
 sources:
@@ -14,4 +13,3 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-profile.html
   date: 2026-12-11
 topic: virtual-ap-aaa-profile
-knownIssue: "The rule reports a missing aaa-profile line even though the AOS 8 command reference lists default for that setting."

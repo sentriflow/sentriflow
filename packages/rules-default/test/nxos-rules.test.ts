@@ -106,7 +106,7 @@ describe('NET-SEC-001 on IOS', () => {
   });
 });
 
-describe('CISCO-SEC-002 on NX-OS RadSec', () => {
+describe('CISCO-SEC-002 on NX-OS RadSec and DTLS', () => {
   const host = 'radius-server host 192.0.2.11 key radsec auth-port 2083 acct-port 2083 authentication accounting\n';
   const head = 'hostname leaf1\nfeature password encryption aes\n';
 
@@ -122,9 +122,29 @@ describe('CISCO-SEC-002 on NX-OS RadSec', () => {
     expect(failures(NxosSecretStorage, `${head}${host}`, CiscoNXOSSchema)).toHaveLength(1);
   });
 
-  test('the DTLS key is still judged', () => {
-    const cfg = `${head}radius-server secure dtls\nradius-server host 192.0.2.11 key radius/dtls auth-port 2083 acct-port 2083 authentication accounting\n`;
-    expect(failures(NxosSecretStorage, cfg, CiscoNXOSSchema)).toHaveLength(1);
+  test('the documented DTLS token requires the matching, enabled transport', () => {
+    const dtls = host.replace('key radsec', 'key radius/dtls');
+    expect(failures(NxosSecretStorage, `${head}radius-server secure dtls\n${dtls}`, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosSecretStorage, `${head}${dtls}radius-server secure dtls\n`, CiscoNXOSSchema)).toEqual([]);
+    for (const config of [
+      dtls,
+      `radius-server secure tls\n${dtls}`,
+      `radius-server secure dtls\nno radius-server secure dtls\n${dtls}`,
+      `radius-server secure dtls\n${host}`,
+      `radius-server secure dtls\n${dtls.replace('radius/dtls', 'radius/dtls-other')}`,
+      `radius-server secure dtls\n${dtls.replace('radius/dtls', 'RADIUS/DTLS')}`,
+      `radius-server secure tls\n${host.replace('radsec', 'RADSEC')}`,
+      `radius-server secure dtls\ntacacs-server host 192.0.2.12 key radius/dtls\n`,
+    ]) {
+      expect(failures(NxosSecretStorage, head + config, CiscoNXOSSchema).map((r) => r.level)).toEqual(['error']);
+    }
+  });
+
+  test('a secure RADIUS transport leaves other keys in scope and masked', () => {
+    const cfg = `${head}radius-server secure dtls\n${host.replace('key radsec', 'key 7 radius/dtls')}tacacs-server key 0 other-key\n`;
+    const findings = failures(NxosSecretStorage, cfg, CiscoNXOSSchema);
+    expect(findings.map((r) => r.level)).toEqual(['warning', 'error']);
+    expect(JSON.stringify(findings)).not.toMatch(/radius\/dtls|other-key/);
   });
 
   test('another plain key next to the RadSec line is still judged', () => {
@@ -866,6 +886,32 @@ describe('NXOS-AAA-007 judges a host, not a line', () => {
       'radius-server host 192.0.2.11 tls client-trustpoint rad1\nradius-server host 192.0.2.11 tls idle-timeout 80\n';
     expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toEqual([]);
     expect(results(NxosAaaServerKey, config).every((r) => r.passed)).toBe(true);
+  });
+
+  test('certificate-based TACACS+ over TLS satisfies the check for that host', () => {
+    const global = 'tacacs-server secure tls\n';
+    const host = 'tacacs-server host 192.0.2.10';
+    const options = `${host} port 449\n${host} tls client-trustpoint trusttplus\n`;
+    const config = `hostname leaf1\nfeature tacacs+\n${global}${options}`;
+    expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosAaaServerKey, config + 'tacacs-server host 192.0.2.11 port 449\n', CiscoNXOSSchema).map((r) => r.nodeId))
+      .toEqual(['tacacs-server host 192.0.2.11 port 449']);
+    for (const incomplete of [
+      config.replace(global, ''),
+      config + 'no tacacs-server secure tls\n',
+      config.replace('client-trustpoint trusttplus', 'idle-timeout 80'),
+      config + `no ${host} tls client-trustpoint\n`,
+      config.replaceAll('tacacs-server host', 'radius-server host'),
+    ]) {
+      expect(failures(NxosAaaServerKey, incomplete, CiscoNXOSSchema)).toHaveLength(1);
+    }
+  });
+
+  test('a key keyword without a value does not satisfy the check', () => {
+    const head = 'hostname leaf1\ntacacs-server host 192.0.2.10';
+    for (const config of [`${head} key\n`, `${head} key 7\n`, `${head} port 449\ntacacs-server key 7\n`]) {
+      expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toHaveLength(1);
+    }
   });
 
   test('port and timeout lines of a keyed host, in either order, are not findings', () => {
@@ -3235,7 +3281,7 @@ describe('routing protocol authentication', () => {
         'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion. On NX-OS, configure "maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy".'
       );
       expect(CiscoBgpLogNeighborChanges.metadata.remediation).toBe(
-        'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp" and under each "vrf" that has neighbors, remove "log-neighbor-changes disable" from neighbors and their templates, leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.'
+        'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp" and under each "vrf" that has neighbors, remove "log-neighbor-changes disable" from neighbors and their templates, verify that "show logging level bgp" reports 5 or above or configure "logging level bgp 5" explicitly, and keep the messages in the log file or a "logging server" at level 5 or above.'
       );
     });
     test('CISCO-BGP-003: the neighbours without ttl-security (own or by template) are the two warnings, at their neighbour lines', () => {
@@ -3257,14 +3303,16 @@ describe('routing protocol authentication', () => {
       const max = failures(CiscoBgpMaxPrefix, ios);
       expect(max.map((r) => r.message)).toEqual(['BGP peer 198.51.100.2 has no maximum-prefix limit. Configure one to prevent route table exhaustion.']);
     });
+    const withBgpLevel = (config: string): string => `${config.trimEnd()}\n!\nlogging level bgp 5\n`;
+
     test('CISCO-BGP-005: "log-neighbor-changes" under router bgp passes; without it one info with the NX-OS message', () => {
-      expect(fails(CiscoBgpLogNeighborChanges, BGP)).toEqual([]);
-      const pass = shape(CiscoBgpLogNeighborChanges, BGP);
+      expect(fails(CiscoBgpLogNeighborChanges, withBgpLevel(BGP))).toEqual([]);
+      const pass = shape(CiscoBgpLogNeighborChanges, withBgpLevel(BGP));
       expect(pass).toEqual([
         { passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled, and the log file (on at level 5 by default) keeps the messages.', nodeId: 'log-neighbor-changes', line: 1, absent: undefined },
       ]);
       const without = BGP.replace('  log-neighbor-changes\n', '');
-      expect(shape(CiscoBgpLogNeighborChanges, without)).toEqual([
+      expect(shape(CiscoBgpLogNeighborChanges, withBgpLevel(without))).toEqual([
         { passed: false, level: 'info', message: NX_LOG, nodeId: 'router bgp 65001', line: 0, absent: undefined },
       ]);
     });
@@ -3273,7 +3321,7 @@ describe('routing protocol authentication', () => {
         expect(fails(CiscoBgpLogNeighborChanges, config).map((r) => r.message)).toEqual([NX_LOG]);
       }
       expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  log-neighbor-changes\n  no log-neighbor-changes\n')).toHaveLength(1);
-      expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  no log-neighbor-changes\n  log-neighbor-changes\n')).toEqual([]);
+      expect(fails(CiscoBgpLogNeighborChanges, withBgpLevel('router bgp 65001\n  no log-neighbor-changes\n  log-neighbor-changes\n'))).toEqual([]);
       // the per-neighbour "disable" form and the per-address-family line are not the router setting
       expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n    address-family ipv4 unicast\n      log-neighbor-changes disable\n')).toHaveLength(1);
       expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  vrf TENANT\n    log-neighbor-changes\n')).toHaveLength(1);
@@ -3295,8 +3343,9 @@ describe('routing protocol authentication', () => {
           '"no logging logfile" turns the log file off, and every "logging server" forwards messages up to level 4 only',
         ],
         ['no log file and a removed server', 'no logging logfile\nlogging server 192.0.2.10\nno logging server 192.0.2.10\n', '"no logging logfile" turns the log file off, and no "logging server" is configured'],
+        ['no log file and no server address', 'no logging logfile\nlogging server ::\nlogging server dns-refresh-interval 60\n', '"no logging logfile" turns the log file off, and no "logging server" is configured'],
       ])('%s is an info at router bgp (it passed before)', (_case, top, why) => {
-        expect(one(top)).toEqual([{ passed: false, level: 'info', message: NOT_KEPT(why), nodeId: 'router bgp 65001', line: lineOf(`${top}${LOGGED}`, 'router bgp 65001'), absent: undefined }]);
+        expect(one(`logging level bgp 5\n${top}`)).toEqual([{ passed: false, level: 'info', message: NOT_KEPT(why), nodeId: 'router bgp 65001', line: lineOf(`logging level bgp 5\n${top}${LOGGED}`, 'router bgp 65001'), absent: undefined }]);
       });
 
       test.each([
@@ -3308,13 +3357,12 @@ describe('routing protocol authentication', () => {
       });
 
       test.each([
-        ['no logging line (the default log file)', '', 'the log file (on at level 5 by default) keeps'],
-        ['a log file at level 6', 'logging logfile messages 6\n', 'the log file keeps'],
-        ['no log file and a server without a level', 'no logging logfile\nlogging server 192.0.2.10\n', 'a syslog server keeps'],
-        ['no log file and a server at level 5', 'no logging logfile\nlogging server syslog.example.com 5 use-vrf management\n', 'a syslog server keeps'],
-        ['a BGP level reset by its no form', 'logging level bgp 3\nno logging level bgp 3\n', 'the log file (on at level 5 by default) keeps'],
+        ['no log file line (the default log file)', 'logging level bgp 5\n', 'the log file (on at level 5 by default) keeps'],
+        ['a log file at level 6', 'logging level bgp 5\nlogging logfile messages 6\n', 'the log file keeps'],
+        ['no log file and a server without a level', 'logging level bgp 5\nno logging logfile\nlogging server 192.0.2.10\n', 'a syslog server keeps'],
+        ['no log file and a server at level 5', 'logging level bgp 5\nno logging logfile\nlogging server syslog.example.com 5 use-vrf management\n', 'a syslog server keeps'],
         ['a BGP level 5 after an all level 3', 'logging level all 3\nlogging level bgp 5\n', 'the log file (on at level 5 by default) keeps'],
-        ['a log file and a server', 'logging logfile messages 5\nlogging server 192.0.2.10 6\n', 'the log file and a syslog server keep'],
+        ['a log file and a server', 'logging level bgp 5\nlogging logfile messages 5\nlogging server 192.0.2.10 6\n', 'the log file and a syslog server keep'],
       ])('%s passes and says what keeps the messages', (_case, top, by) => {
         expect(one(top).map((r) => [r.passed, r.message])).toEqual([[true, `BGP log-neighbor-changes is enabled, and ${by} the messages.`]]);
       });
@@ -3330,7 +3378,7 @@ describe('routing protocol authentication', () => {
         `BGP neighbor ${id} inherits "log-neighbor-changes disable" from "${template}", so its state changes are not logged. Remove the line from the template, or configure "log-neighbor-changes" under "neighbor ${id}".`;
       const ROUTER = 'feature bgp\nrouter bgp 65001\n  log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65002\n';
       const withVrf = (body: string) => `${ROUTER}  vrf RED\n${body}    neighbor 203.0.113.2\n      remote-as 65004\n      address-family ipv4 unicast\n`;
-      const found = (config: string) => fails(CiscoBgpLogNeighborChanges, config).map((r) => [r.message, r.nodeId, r.loc?.startLine]);
+      const found = (config: string) => fails(CiscoBgpLogNeighborChanges, withBgpLevel(config)).map((r) => [r.message, r.nodeId, r.loc?.startLine]);
 
       test('a VRF with neighbours and no line of its own is reported at its vrf line, by name (the router line passed it before)', () => {
         bothForms(withVrf(''), (c) => expect(found(c)).toEqual([[VRF_NONE('RED', '203.0.113.2', true), 'vrf RED', lineOf(c, 'vrf RED')]]));
@@ -3344,7 +3392,7 @@ describe('routing protocol authentication', () => {
       test('a VRF with its own line and no router-level line is no longer a false alarm; the router level is still judged on its own neighbours', () => {
         const vrfOnly = 'feature bgp\nrouter bgp 65001\n  router-id 192.0.2.1\n  vrf RED\n    log-neighbor-changes\n    neighbor 203.0.113.2\n      remote-as 65004\n';
         bothForms(vrfOnly, (c) => expect(found(c)).toEqual([]));
-        expect(shape(CiscoBgpLogNeighborChanges, vrfOnly)).toEqual([
+        expect(shape(CiscoBgpLogNeighborChanges, withBgpLevel(vrfOnly))).toEqual([
           { passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled, and the log file (on at level 5 by default) keeps the messages.', nodeId: 'router bgp 65001', line: 1, absent: undefined },
         ]);
         // the destinations are judged for VRF-only logging too
@@ -3439,14 +3487,27 @@ describe('routing protocol authentication', () => {
         expect(found('router bgp 65000\n  address-family ipv4 unicast\n    log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65001\n').map(([m]) => m)).toEqual([NX_LOG]);
       });
 
-      test('pinned: without "logging level bgp" or "logging level all" the BGP facility is assumed to log level 5, so the default log file keeps the messages', () => {
+      test('an omitted or reset BGP facility level requires verification on the switch', () => {
         const cfg = 'feature bgp\nrouter bgp 65001\n  log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65002\n';
-        expect(shape(CiscoBgpLogNeighborChanges, cfg)).toEqual([
-          { passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled, and the log file (on at level 5 by default) keeps the messages.', nodeId: 'log-neighbor-changes', line: 2, absent: undefined },
-        ]);
-        // only a written level below 5 stops the messages
-        expect(found(`logging level bgp 4\n${cfg}`)).toHaveLength(1);
-        expect(found(`logging level bgp 5\n${cfg}`)).toEqual([]);
+        for (const config of [cfg, `logging level bgp 5\nno logging level bgp 5\n${cfg}`]) {
+          expect(fails(CiscoBgpLogNeighborChanges, config)).toMatchObject([
+            { passed: false, level: 'info', message: expect.stringContaining('show logging level bgp'), nodeId: 'router bgp 65001' },
+          ]);
+        }
+        expect(fails(CiscoBgpLogNeighborChanges, `logging level bgp 4\n${cfg}`)[0]?.message).toContain('not logged');
+        expect(fails(CiscoBgpLogNeighborChanges, `logging level bgp 5\n${cfg}`)).toEqual([]);
+      });
+
+      test('repeated sections of the same BGP process merge the VRF and neighbor settings', () => {
+        const start = 'router bgp 65001\n  vrf RED\n    log-neighbor-changes\n    neighbor 203.0.113.2\n      log-neighbor-changes disable\n';
+        const end = '!\nrouter bgp 65001\n  vrf RED\n    neighbor 203.0.113.2\n      remote-as 65004\n      log-neighbor-changes\n';
+        bothForms(start + end, (c) => expect(found(c)).toEqual([]));
+        bothForms(start + end.replace('      log-neighbor-changes\n', ''), (c) =>
+          expect(found(c).map(([m]) => m)).toEqual([DISABLED('203.0.113.2', ' in VRF RED')])
+        );
+        const different = start.replace('    log-neighbor-changes\n', '') + end.replace('65001', '65002');
+        expect(found(different)).toHaveLength(1);
+        expect(found(different)[0]?.[0]).toContain('VRF RED');
       });
 
       test('without a line for the context, a disabled neighbour is covered by the context finding alone', () => {
@@ -3459,8 +3520,8 @@ describe('routing protocol authentication', () => {
       const flat = flatten(BGP);
       expect(fails(CiscoBgpTtlSecurity, flat).map((r) => r.message)).toEqual([TTL('198.51.100.2'), TTL('203.0.113.2')]);
       expect(fails(CiscoBgpMaxPrefix, flat).map((r) => r.message)).toEqual([MAXP('198.51.100.6'), MAXP('203.0.113.2')]);
-      expect(fails(CiscoBgpLogNeighborChanges, flat)).toEqual([]);
-      expect(fails(CiscoBgpLogNeighborChanges, flat.replace('log-neighbor-changes\n', ''))).toHaveLength(1);
+      expect(fails(CiscoBgpLogNeighborChanges, withBgpLevel(flat))).toEqual([]);
+      expect(fails(CiscoBgpLogNeighborChanges, withBgpLevel(flat.replace('log-neighbor-changes\n', '')))).toHaveLength(1);
     });
     test('prefix peers (dynamic neighbours) are judged like any neighbour, by their own or inherited settings', () => {
       const cfg = (peer: string) => `router bgp 65001\n  log-neighbor-changes\n${peer}`;

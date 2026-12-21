@@ -1,8 +1,8 @@
-title: "VSX should have a keepalive peer in a VRF other than default"
+title: "VSX should have a keepalive peer"
 checks: |
-  Reads each top-level `vsx` block on AOS-CX. Without a `keepalive peer` line, the rule reports a `warning` on the `vsx` line; keepalive timer lines such as `keepalive hello-interval` do not count. With one, only the first is read. When it names no virtual routing and forwarding (VRF) instance, or names `vrf default` (in any case), the rule reports a `warning` on that line; any other VRF passes, `mgmt` included.
+  Reads each top-level `vsx` block on AOS-CX for `keepalive peer <peer-ip> source <source-ip> [vrf <name>]`. A missing peer command gets a `warning` on the `vsx` line. Keepalive timers alone do not configure a peer.
 
-  The command uses the default VRF when the configuration omits `vrf`. The rule checks the VRF name. It cannot test reachability or establish whether the keepalive path shares a failure point with the inter-switch link.
+  AOS-CX supports keepalive in the default VRF, the management VRF and a dedicated VRF. Omitting the VRF uses the default. All of these configurations satisfy the rule. The configuration alone does not establish reachability or whether the path remains available after an inter-switch link failure.
 why: |
   If the inter-switch link fails, keepalive gives the VSX peers another way to communicate. Verify that the configured path between the source and peer remains available during such a failure. HPE recommends keepalive for redundancy and shows examples in the default VRF.
 sources:
@@ -12,4 +12,5 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.18.xxxx/HTML/VSX/vsx-commands/keepalive-peer.html
   date: 2026-12-11
 topic: vsx-keepalive
-knownIssue: "The rule warns on the default VRF, including when the VRF is omitted. HPE documents this as a supported configuration for VSX keepalive."
+remediation: |
+  Use `keepalive peer <peer-ip> source <source-ip> [vrf <name>]` over a path that stays available when the inter-switch link fails.

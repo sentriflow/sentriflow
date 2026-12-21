@@ -1,8 +1,11 @@
-title: "Virtual AP profiles should have a vlan line"
+title: "Virtual AP VLAN assignments should use valid IDs or names"
 checks: |
-  Reads each AOS 8 virtual access point (AP) profile (`wlan virtual-ap`) and reports a `warning` on the profile when no line in it starts with `vlan`. Any such line passes: a VLAN ID, a list, a VLAN name, `vlan 1`, and also `vlan-mobility`, which is a different setting.
+  Reads the last exact `vlan` setting in each AOS 8 `wlan virtual-ap` profile. The documented default is VLAN 1 when the setting is omitted or reset with `no vlan`. The separate `vlan-mobility` setting controls behavior during roaming.
 
-  The CLI table lists `1` for `vlan`, while the user guide directs the operator to assign an existing VLAN. Confirm the effective value on the controller.
+  If a flat profile runs directly into an unindented VLAN command, the rule reports `info` because that command could also be a global declaration. Keep the original indentation and profile delimiters when exporting.
+
+  An explicit assignment passes when it provides an ID, a name, or a comma-separated list of IDs or names. IDs must be in the range 1 through 4094. Empty entries and lists that mix IDs and names give a `warning`. Check that the assigned VLANs exist on the controller.
+remediation: 'Set `vlan` to an existing VLAN ID or name, or a comma-separated list of all IDs or all names. Confirm VLAN 1 is intended when using the default.'
 why: |
   The assigned VLAN determines where clients obtain their IP addresses. Check that the configured IDs or names refer to existing VLANs for the intended users. A line for VLAN mobility does not specify that assignment.
 sources:
@@ -14,4 +17,3 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/w/wlan-virtual-ap.html
   date: 2026-12-11
 topic: virtual-ap-vlan
-knownIssue: "The rule reports no VLAN when the vlan line is absent, even though the CLI reference lists VLAN 1 as the default. A vlan-mobility line alone also passes."

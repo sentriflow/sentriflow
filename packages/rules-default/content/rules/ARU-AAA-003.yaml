@@ -1,27 +1,16 @@
 title: "Remote login authentication should come with accounting sent to a server"
 checks: |
-  On a recognised AOS-CX or AOS-Switch configuration, the rule finds the first top-level login authentication line using the same match as ARU-AAA-001. If no such line exists, or a fragment has no platform markers, the rule gives no result.
-
-  ### Which commands count
-
-  - On either platform, a line beginning with `aaa authentication` triggers the check if its third word is `login` and it contains `group`, or if its third word differs and the following words include `radius` or `tacacs`.
-  - Any top-level `aaa accounting` line with `group`, `tacacs`, `radius` or `syslog` among its later words passes. Otherwise, the first matching authentication line gets a `warning`. The rule skips indented lines.
+  Reads the top-level statements of recognised AOS-CX and AOS-Switch configurations. The rule applies when a management login or privilege elevation uses remote AAA. It reports a single `warning` at the first remote authentication command if it finds no remote management accounting. A local-only configuration and a fragment with no recognised switch markers get no result.
 
   ### AOS-CX
 
-  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), `aaa authentication login default group local`, which names no server (p. 89), triggers the rule as well.
-
-  HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says local accounting always runs and cannot be turned off, and that `aaa accounting all-mgmt <connection-type> start-stop {local | group <group-list>}` also sends the records to the listed server groups, with local accounting still there when no server can be reached (pp. 84-86, 147-148).
-
-  The rule counts any `group` word, so `aaa accounting all-mgmt default start-stop group local` passes, and so does `aaa accounting port-access ... group <name>`, which records clients admitted by 802.1X or MAC authentication rather than management sessions (p. 150).
+  The rule accepts `aaa accounting all-mgmt <connection-type> start-stop group <group-list>` with at least one remote server group. The reserved list entry `local` points to the switch's own accounting log. Accounting for the `port-access` scope records 802.1X or MAC-authenticated network access and does not satisfy this check.
 
   ### AOS-Switch
 
-  On AOS-Switch (a configuration with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), `aaa authentication ssh login radius local` triggers the rule, and so does an `enable` line such as `aaa authentication ssh enable tacacs local`.
+  Remote authentication uses `radius` or `tacacs` in a management `login` or `enable` command. The rule accepts a top-level `aaa accounting` command for `exec`, `commands` or `system` records with a `start-stop`, `stop-only` or `interim-update` control and a `radius`, `tacacs` or `syslog` destination. The `network` scope records port-based access, so it does not satisfy this check on its own.
 
-  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `aaa accounting <exec | network | system | commands> <start-stop | stop-only | interim-update> <radius | syslog | tacacs>` (p. 314). It describes exec accounting as covering login sessions over the console, Telnet or Secure Shell (SSH), and network accounting as covering 802.1X access through the switch's ports (p. 362). Any of these lines passes, `network` included; `aaa accounting session-id` does not count.
-
-  The rule does not run on ArubaOS (WLC).
+  The rule checks for remote accounting anywhere in the management configuration. It does not check accounting coverage for each access method and does not run on ArubaOS (WLC).
 why: |
   Terminal Access Controller Access-Control System Plus (TACACS+) accounting records what users do. Records are sent when a service starts, while it runs, and when it stops (RFC 8907, section 7). RFC 2866 extends Remote Authentication Dial-In User Service (RADIUS) to send such records to an accounting server (section 1).
 
@@ -55,4 +44,5 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
   date: 2026-12-06
 topic: aaa-accounting
-knownIssue: "On AOS-CX, the rule treats aaa authentication login ... group local as login by a remote server and aaa accounting ... group local as accounting sent to one, although HPE's AOS-CX 10.13 Security Guide says local is not a server group name (pp. 86, 89)."
+remediation: |
+  On AOS-CX, use `aaa accounting all-mgmt default start-stop group <server-group>`. On AOS-Switch, use `aaa accounting exec start-stop <radius|tacacs|syslog>` with the intended server.

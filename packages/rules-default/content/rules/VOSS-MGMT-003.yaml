@@ -1,7 +1,7 @@
 title: "Limit the CLI idle timeout to ten minutes"
 topic: session-timeout
 checks: |
-  Reads the last positive global `cli timeout <seconds>` line. A value above 600 gets a `warning`. Omission also warns because the VOSS 9.1 default is 900 seconds. The rule does not measure session activity or interpret `ssh timeout`, which limits the authentication exchange.
+  Reads the last global `cli timeout <seconds>` or `default cli timeout` command. A value above 600 gets a `warning`. A reset restores the VOSS 9.1 default of 900 seconds and the warning points to the reset line. Omission uses the same default and reports a missing setting. The separate `ssh timeout` setting controls SSH authentication.
 why: |
   Automatic logoff limits how long an unattended management session remains usable. Ten minutes is this rule’s threshold. Extreme documents a configurable range of 30 to 65535 seconds for the CLI idle timer.
 sources:
@@ -12,4 +12,3 @@ sources:
 checked:
   against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-17270835-018B-40A7-B4AB-96AE4D76A3DC.shtml
   date: 2026-12-11
-knownIssue: "A transaction ending in default cli timeout can pass CLI 0.22.1 and the repository scanner on the strength of an earlier 600-second or shorter setting. On VOSS 9.1 the reset restores 900 seconds, above the rule’s threshold."

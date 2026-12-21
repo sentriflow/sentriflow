@@ -6,12 +6,7 @@ import {
   hasChildCommand,
   getChildCommand,
   getMaxClients,
-  getWlanEncryption,
-  hasSecureEncryption,
-  isOpenSsid,
   getEssid,
-  getVapAaaProfile,
-  getVapSsidProfile,
   getApGroupVirtualAps,
   extractProfileName,
   findStanzas,
@@ -23,8 +18,32 @@ import { failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-
 // WLAN Security Rules
 // =============================================================================
 
+const openOpmodes = new Set(['open', 'opensystem']);
+const legacyOpmodes = new Set([
+  'static-wep',
+  'dynamic-wep',
+  'wpa-aes',
+  'wpa-psk-aes',
+  'wpa-tkip',
+  'wpa-psk-tkip',
+  'wpa2-tkip',
+  'wpa2-psk-tkip',
+]);
+const supportedEncryptionOpmodes = new Set([
+  'bsec-128',
+  'bsec-256',
+  'enhanced-open',
+  'mpsk-aes',
+  'wpa2-aes',
+  'wpa2-psk-aes',
+  'wpa3-aes-ccm-128',
+  'wpa3-aes-gcm-256',
+  'wpa3-cnsa',
+  'wpa3-sae-aes',
+]);
+
 /**
- * ARUWLC-WLAN-001: SSID profiles must use WPA2/WPA3 encryption.
+ * ARUWLC-WLAN-001: SSID profiles must specify a supported encryption mode.
  */
 export const WlcSsidEncryption: IRule = {
   id: 'ARUWLC-WLAN-001',
@@ -35,7 +54,7 @@ export const WlcSsidEncryption: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "opmode wpa2-aes" or "opmode wpa3-sae-aes" for secure encryption.',
+    remediation: 'Select a WPA2 or WPA3 mode that uses AES. For an intentionally unauthenticated network, use Enhanced Open and verify whether transition mode permits unencrypted clients.',
     security: {
       cwe: ['CWE-311'],
       cvssScore: 7.5,
@@ -45,51 +64,25 @@ export const WlcSsidEncryption: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const opmode = getWlanEncryption(node);
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const profile = `SSID profile "${extractProfileName(node.id)}"`;
+    const modes = effectiveOpmodesOf(node);
 
-    if (!opmode) {
-      return {
-        passed: false,
-        message: `SSID profile "${profileName}" has no encryption mode configured.`,
-        ruleId: 'ARUWLC-WLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    if (modes.length === 0) {
+      return failAt('ARUWLC-WLAN-001', node, `${profile} has no explicit encryption mode. Verify the effective opmode.`, 'warning');
     }
 
-    if (isOpenSsid(node)) {
-      return {
-        passed: false,
-        message: `SSID profile "${profileName}" is open/unencrypted. Use WPA2 or WPA3.`,
-        ruleId: 'ARUWLC-WLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    const insecureModes = modes.filter((mode) => openOpmodes.has(mode) || legacyOpmodes.has(mode));
+    if (insecureModes.length > 0) {
+      return failAt('ARUWLC-WLAN-001', node, `${profile} allows open or legacy modes (${insecureModes.join(', ')}).`, 'error');
     }
 
-    if (!hasSecureEncryption(node)) {
-      return {
-        passed: false,
-        message: `SSID profile "${profileName}" uses weak encryption (${opmode}). Use WPA2 or WPA3.`,
-        ruleId: 'ARUWLC-WLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    const unknownModes = modes.filter((mode) => !supportedEncryptionOpmodes.has(mode));
+    if (unknownModes.length > 0) {
+      return failAt('ARUWLC-WLAN-001', node, `${profile} has encryption modes this rule could not verify (${unknownModes.join(', ')}). Review the configured opmode.`, 'warning');
     }
 
-    return {
-      passed: true,
-      message: `SSID profile "${profileName}" uses secure encryption (${opmode}).`,
-      ruleId: 'ARUWLC-WLAN-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    return passAt('ARUWLC-WLAN-001', node, `${profile} specifies supported encryption modes (${modes.join(', ')}).`, context);
   },
 };
 
@@ -137,8 +130,50 @@ export const WlcSsidEssid: IRule = {
 // Virtual-AP Rules
 // =============================================================================
 
+type WlcAssignment =
+  | { kind: 'default' }
+  | { kind: 'invalid'; node: ConfigNode }
+  | { kind: 'value'; node: ConfigNode; value: string };
+
+const matchesWlcAssignment = (node: ConfigNode, command: string): boolean => {
+  const text = node.id.toLowerCase();
+  return text === command || text.startsWith(`${command} `) ||
+    text === `no ${command}` || text.startsWith(`no ${command} `);
+};
+
+/** Read the last exact setting. An explicit reset has the same effect as an omitted setting. */
+const wlcAssignment = (statements: readonly ConfigNode[], command: string): WlcAssignment => {
+  const node = statements.findLast((statement) => matchesWlcAssignment(statement, command));
+  if (!node || node.id.toLowerCase() === `no ${command}`) return { kind: 'default' };
+
+  const [keyword, value] = node.words;
+  if (keyword?.text.toLowerCase() !== command || node.words.length !== 2 || !value?.text.trim()) {
+    return { kind: 'invalid', node };
+  }
+  if (value.quoted && !/^(?:"[^"]+"|'[^']+')$/.test(node.id.slice(command.length + 1))) {
+    return { kind: 'invalid', node };
+  }
+  return { kind: 'value', node, value: value.text };
+};
+
+const virtualApName = (node: ConfigNode): string | undefined =>
+  /^wlan virtual-ap /i.test(node.id) && node.words.length === 3 ? node.params[2] : undefined;
+
+const vapProfileBinding = (ruleId: string, command: 'aaa-profile' | 'ssid-profile', kind: 'AAA' | 'SSID') =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const profileName = virtualApName(node);
+    if (!profileName) return [];
+    const assignment = wlcAssignment(node.children, command);
+    const profile = `Virtual AP "${profileName}"`;
+    if (assignment.kind === 'invalid') {
+      return failAt(ruleId, assignment.node, `${profile} must name one ${kind} profile in its ${command} setting.`, 'error');
+    }
+    const binding = assignment.kind === 'default' ? '"default" (implicit)' : `"${assignment.value}"`;
+    return passAt(ruleId, node, `${profile} uses ${kind} profile ${binding}.`, context);
+  };
+
 /**
- * ARUWLC-VAP-001: Virtual-AP must have AAA profile assigned.
+ * ARUWLC-VAP-001: Virtual APs must have a valid AAA profile assignment.
  */
 export const WlcVapAaaProfile: IRule = {
   id: 'ARUWLC-VAP-001',
@@ -149,36 +184,13 @@ export const WlcVapAaaProfile: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "aaa-profile <name>" in the virtual-AP profile.',
+    remediation: 'Set "aaa-profile <name>" to the intended AAA profile, or remove the setting to use the default AAA profile.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const aaaProfile = getVapAaaProfile(node);
-
-    if (!aaaProfile) {
-      return {
-        passed: false,
-        message: `Virtual-AP "${profileName}" has no AAA profile assigned.`,
-        ruleId: 'ARUWLC-VAP-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `Virtual-AP uses AAA profile "${aaaProfile}".`,
-      ruleId: 'ARUWLC-VAP-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: vapProfileBinding('ARUWLC-VAP-001', 'aaa-profile', 'AAA'),
 };
 
 /**
- * ARUWLC-VAP-002: Virtual-AP must have SSID profile assigned.
+ * ARUWLC-VAP-002: Virtual APs must have a valid SSID profile assignment.
  */
 export const WlcVapSsidProfile: IRule = {
   id: 'ARUWLC-VAP-002',
@@ -189,36 +201,24 @@ export const WlcVapSsidProfile: IRule = {
     level: 'error',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "ssid-profile <name>" in the virtual-AP profile.',
+    remediation: 'Set "ssid-profile <name>" to the SSID profile for the intended WLAN.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const ssidProfile = getVapSsidProfile(node);
+  check: vapProfileBinding('ARUWLC-VAP-002', 'ssid-profile', 'SSID'),
+};
 
-    if (!ssidProfile) {
-      return {
-        passed: false,
-        message: `Virtual-AP "${profileName}" has no SSID profile assigned.`,
-        ruleId: 'ARUWLC-VAP-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+const wlcStatementPositions = defineFact('aruba/wlc-statement-positions', (doc) =>
+  new Map(doc.statements().map((statement, index) => [statement, index])));
 
-    return {
-      passed: true,
-      message: `Virtual-AP uses SSID profile "${ssidProfile}".`,
-      ruleId: 'ARUWLC-VAP-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+const validVapVlanList = (value: string): boolean => {
+  const entries = value.split(',').map((entry) => entry.trim());
+  if (entries.some((entry) => entry.length === 0)) return false;
+  const numeric = entries.filter((entry) => /^\d+$/.test(entry));
+  return numeric.length === 0 ||
+    (numeric.length === entries.length && numeric.every((id) => Number(id) >= 1 && Number(id) <= 4094));
 };
 
 /**
- * ARUWLC-VAP-003: Virtual-AP should have VLAN assigned.
+ * ARUWLC-VAP-003: Virtual APs should have a valid VLAN assignment.
  */
 export const WlcVapVlan: IRule = {
   id: 'ARUWLC-VAP-003',
@@ -229,30 +229,29 @@ export const WlcVapVlan: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "vlan <id>" in the virtual-AP profile for proper network segmentation.',
+    remediation: 'Set "vlan" to an existing VLAN ID or name, or a comma-separated list of all IDs or all names. Confirm VLAN 1 is intended when using the default.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-
-    if (!hasChildCommand(node, 'vlan')) {
-      return {
-        passed: false,
-        message: `Virtual-AP "${profileName}" has no VLAN assigned.`,
-        ruleId: 'ARUWLC-VAP-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const profileName = virtualApName(node);
+    if (!profileName) return [];
+    const profile = `Virtual AP "${profileName}"`;
+    const assignment = wlcAssignment(node.children, 'vlan');
+    if (assignment.kind === 'default') {
+      // An adjacent unindented vlan can be a global declaration or a
+      // flattened profile assignment. A delimiter or outdent ends the profile.
+      const last = node.children.at(-1) ?? node;
+      const doc = documentOf(context);
+      const position = doc?.memo(wlcStatementPositions).get(last);
+      const next = position === undefined ? undefined : doc?.statements()[position + 1];
+      if (next && !last.indent && !next.indent && next.loc.startLine === last.loc.endLine + 1 && matchesWlcAssignment(next, 'vlan')) {
+        return failAt('ARUWLC-VAP-003', next, `${profile} is followed by an unindented VLAN command. Verify whether it belongs to the profile or the global configuration.`, 'info');
+      }
+      return passAt('ARUWLC-VAP-003', node, `${profile} uses default VLAN 1.`, context);
     }
-
-    return {
-      passed: true,
-      message: 'Virtual-AP has VLAN assigned.',
-      ruleId: 'ARUWLC-VAP-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    if (assignment.kind === 'invalid' || !validVapVlanList(assignment.value)) {
+      return failAt('ARUWLC-VAP-003', assignment.node, `${profile} must specify VLAN IDs from 1 to 4094 or VLAN names. Separate multiple entries with commas and use one type.`, 'warning');
+    }
+    return passAt('ARUWLC-VAP-003', node, `${profile} specifies VLAN assignment "${assignment.value}".`, context);
   },
 };
 
@@ -619,8 +618,36 @@ export const WlcArmProfile: IRule = {
   },
 };
 
+/** Recover radio settings from contiguous flat exports, including unmodeled radio headers. */
+const radioProfileStatements = (node: ConfigNode, context: Context): readonly ConfigNode[] => {
+  const doc = documentOf(context);
+  if (!doc) return node.children;
+  const start = doc.memo(wlcStatementPositions).get(node);
+  if (start === undefined) return node.children;
+
+  const statements: ConfigNode[] = [];
+  const ordered = doc.statements();
+  let nextLine = node.loc.endLine + 1;
+  for (let index = start + 1; index < ordered.length; index++) {
+    const child = ordered[index]!;
+    const gap = child.loc.startLine !== nextLine;
+    if (child.indent) {
+      if (doc.parentOf(child) !== node) break;
+      const separated = gap && doc.lines().slice(nextLine - doc.startLine, child.loc.startLine - doc.startLine)
+        .some((line) => line.trim() !== '');
+      if (separated) break;
+    } else {
+      const option = textOf(child).replace(/^no /, '').split(' ')[0];
+      if (gap || (!matchesWlcAssignment(child, 'arm-profile') && !flatRadioOptions.has(option ?? ''))) break;
+    }
+    statements.push(child);
+    nextLine = child.loc.endLine + 1;
+  }
+  return statements;
+};
+
 /**
- * ARUWLC-RF-002: Radio profiles should have ARM profile assigned.
+ * ARUWLC-RF-002: Check ARM assignments on AOS 8 radio profiles that support them.
  */
 export const WlcRadioArmProfile: IRule = {
   id: 'ARUWLC-RF-002',
@@ -631,42 +658,23 @@ export const WlcRadioArmProfile: IRule = {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Add "arm-profile <name>" to radio profiles for adaptive radio management.',
+    remediation: 'Verify the effective ARM profile on the controller. Use "arm-profile <name>" in the radio profile when an explicit assignment is needed.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const kind = rfHeader.exec(textOf(node))?.[1];
+    if (node.indent || !kind || kind === 'arm-profile') return [];
 
-    // Check for radio profiles (dot11a or dot11g)
-    if (!nodeId.includes('radio-profile')) {
-      return {
-        passed: true,
-        message: 'Not a radio profile.',
-        ruleId: 'ARUWLC-RF-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    const assignment = wlcAssignment(radioProfileStatements(node, context), 'arm-profile');
+    if (assignment.kind === 'invalid') {
+      return failAt('ARUWLC-RF-002', assignment.node, 'The arm-profile setting must name one ARM profile.', 'info');
     }
-
-    if (!hasChildCommand(node, 'arm-profile')) {
-      return {
-        passed: false,
-        message: 'Radio profile has no ARM profile assigned.',
-        ruleId: 'ARUWLC-RF-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    if (assignment.kind === 'value') {
+      return passAt('ARUWLC-RF-002', node, `Radio profile specifies ARM profile "${assignment.value}".`, context);
     }
-
-    return {
-      passed: true,
-      message: 'Radio profile has ARM profile assigned.',
-      ruleId: 'ARUWLC-RF-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    if (kind === 'dot11-6ghz-radio-profile') {
+      return failAt('ARUWLC-RF-002', node, '6 GHz radio profile has no explicit ARM assignment. Verify the effective ARM profile on the controller.', 'info');
+    }
+    return passAt('ARUWLC-RF-002', node, 'Radio profile uses the documented default ARM assignment.', context);
   },
 };
 
@@ -772,25 +780,23 @@ export const WlcSsidLimit: IRule = {
   },
 };
 
-/** Values of the `opmode` statement (one or more, space or comma separated), lower-cased. */
-const opmodesOf = (node: ConfigNode): string[] => {
-  const statement = node.children.find((c) => wordsOf(c)[0] === 'opmode');
+/** Values of the last explicit opmode, unless cleared by a later `no opmode`. */
+const effectiveOpmodesOf = (node: ConfigNode): string[] => {
+  const statement = node.children.findLast((child) => {
+    const [command, argument] = wordsOf(child);
+    return command === 'opmode' || (command === 'no' && argument === 'opmode');
+  });
   if (!statement) return [];
-  return statement.params
-    .slice(1)
-    .join(' ')
-    .split(/[\s,]+/)
-    .filter((v) => v.length > 0)
-    .map((v) => v.toLowerCase());
-};
 
-const isWpa3OrOwe = (mode: string): boolean => mode.startsWith('wpa3') || mode === 'enhanced-open';
+  const [command, ...modes] = wordsOf(statement);
+  return command === 'opmode' ? modes.join(' ').split(/[\s,]+/).filter((mode) => mode.length > 0) : [];
+};
 
 /**
  * ARU-WIFI-001: SSID profiles should use WPA3-Enterprise for corporate.
  *
- * Reports encrypted SSIDs that offer no WPA3 opmode. Open SSIDs (no opmode:
- * the default is opensystem) are ARUWLC-WLAN-001's finding.
+ * Reports modes other than WPA3 and Enhanced Open. Leaves explicit open modes
+ * and profiles without an explicit mode to ARUWLC-WLAN-001.
  */
 export const WlcWpa3Enterprise: IRule = {
   id: 'ARU-WIFI-001',
@@ -809,12 +815,17 @@ export const WlcWpa3Enterprise: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const name = profileNameOf(node);
-    const modes = opmodesOf(node);
-    if (modes.length === 0 || modes.every((m) => m === 'opensystem' || m === 'open')) {
+    const modes = effectiveOpmodesOf(node);
+    if (modes.length === 0) {
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" has no explicit opmode. See ARUWLC-WLAN-001.`, context);
+    }
+    if (modes.every((mode) => openOpmodes.has(mode))) {
       return passAt('ARU-WIFI-001', node, `SSID profile "${name}" is open; reported by ARUWLC-WLAN-001.`, context);
     }
-    if (modes.some(isWpa3OrOwe)) {
-      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers WPA3 (${modes.join(', ')}).`, context);
+    const offersWpa3 = modes.some((mode) => mode.startsWith('wpa3'));
+    if (offersWpa3 || modes.includes('enhanced-open')) {
+      const option = offersWpa3 ? 'WPA3' : 'Enhanced Open';
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers ${option} (${modes.join(', ')}).`, context);
     }
     return failAt(
       'ARU-WIFI-001',
@@ -852,7 +863,7 @@ export const WlcWpa3SaePassphrase: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (node.type !== 'section') return [];
-    if (!opmodesOf(node).some((m) => m.startsWith('wpa3') && m.includes('sae'))) return [];
+    if (!effectiveOpmodesOf(node).some((m) => m.startsWith('wpa3') && m.includes('sae'))) return [];
     const name = profileNameOf(node);
     const hasPassphrase = node.children.some((c) => wordsOf(c)[0] === 'wpa-passphrase' && c.params.length > 1);
     if (!hasPassphrase) {

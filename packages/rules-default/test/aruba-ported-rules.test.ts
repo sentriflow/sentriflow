@@ -384,9 +384,35 @@ describe('ArubaOS WLC: ported rules', () => {
 
     test('ARU-WIFI-001: open SSIDs are left to ARUWLC-WLAN-001; transition and OWE pass', () => {
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "o"\n   essid "O"\n!\n')).toEqual([]);
-        expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "o"\n   opmode enhanced-open\n!\n')).toEqual([]);
+        const enhancedOpen = 'wlan ssid-profile "o"\n   opmode enhanced-open\n!\n';
+        expect(wlc(WlcWpa3Enterprise, enhancedOpen)).toEqual([]);
+        const ast = new SchemaAwareParser({ vendor: ArubaWLCSchema }).parse(enhancedOpen);
+        expect(WlcWpa3Enterprise.check(ast[0]!, { getAst: () => ast })).toMatchObject({
+            passed: true,
+            message: 'SSID profile "o" offers Enhanced Open (enhanced-open).',
+        });
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "t"\n   opmode wpa2-psk-aes,wpa3-sae-aes\n!\n')).toEqual([]);
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "w"\n   opmode wpa-tkip\n!\n')).toHaveLength(1);
+    });
+
+    test('ARU-WIFI-001 and -002 evaluate the final opmode', () => {
+        const config = (commands: string) => `wlan ssid-profile "o"\n   ${commands}\n!\n`;
+        const upgraded = config('opmode wpa2-aes\n   opmode-transition\n   opmode wpa3-sae-aes');
+        expect(wlc(WlcWpa3Enterprise, upgraded)).toEqual([]);
+        expect(wlc(WlcWpa3SaePassphrase, upgraded)).toHaveLength(1);
+
+        const replaced = config('opmode wpa3-sae-aes\n   opmode wpa2-aes');
+        expect(wlc(WlcWpa3Enterprise, replaced)).toHaveLength(1);
+        expect(wlc(WlcWpa3SaePassphrase, replaced)).toEqual([]);
+
+        const reset = config('opmode wpa3-sae-aes\n   no opmode');
+        expect(wlc(WlcWpa3Enterprise, reset)).toEqual([]);
+        expect(wlc(WlcWpa3SaePassphrase, reset)).toEqual([]);
+        const ast = new SchemaAwareParser({ vendor: ArubaWLCSchema }).parse(reset);
+        expect(WlcWpa3Enterprise.check(ast[0]!, { getAst: () => ast })).toMatchObject({
+            passed: true,
+            message: 'SSID profile "o" has no explicit opmode. See ARUWLC-WLAN-001.',
+        });
     });
 
     test('ARU-WIFI-002 judges only SAE profiles', () => {

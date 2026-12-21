@@ -138,6 +138,24 @@ describe('VOSS-MGMT-003: CLI idle timeout', () => {
     expect(failures(VossCliTimeout, `${HEAD}cli timeout 600\nssh timeout 60\n`)).toEqual([]);
     expect(failures(VossCliTimeout, `${HEAD}ssh timeout 60\n`)).toHaveLength(1);
   });
+
+  test('timeout reset restores 900 seconds and reports the reset line', () => {
+    const config = `${HEAD}cli timeout 600\ndefault cli timeout\n`;
+    const f = failures(VossCliTimeout, config);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({
+      level: 'warning',
+      loc: { startLine: lineOf(config, 'default cli timeout') },
+    });
+    expect(f[0]?.absent).toBeUndefined();
+    expect(f[0]?.message).toContain('900');
+    expect(failures(VossCliTimeout, `${config}CLI   TIMEOUT 300\n`)).toEqual([]);
+  });
+
+  test('a timeout reset inside an interface block does not change the global timer', () => {
+    const config = `${HEAD}cli timeout 600\ninterface GigabitEthernet 1/1\ndefault cli timeout\nexit\n`;
+    expect(failures(VossCliTimeout, config)).toEqual([]);
+  });
 });
 
 describe('VOSS-MGMT-004: web server secure-only', () => {
@@ -156,6 +174,35 @@ no web-server secure-only
 
   test('secure-only off while the web server is disabled (the default) serves nothing', () => {
     expect(failures(VossWebServerSecure, `${HEAD}no web-server secure-only\n`)).toEqual([]);
+  });
+
+  test('resetting secure-only restores HTTPS, and a subsequent negation enables HTTP again', () => {
+    const config = `${HEAD}web-server enable\nno web-server secure-only\ndefault web-server secure-only\n`;
+    expect(failures(VossWebServerSecure, `${HEAD}web-server enable\ndefault web-server secure-only\n`)).toEqual([]);
+    expect(failures(VossWebServerSecure, config)).toEqual([]);
+    const override = `${config}NO  WEB-SERVER SECURE-ONLY\n`;
+    const f = failures(VossWebServerSecure, override);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({
+      level: 'error',
+      loc: { startLine: lineOf(override, 'NO  WEB-SERVER SECURE-ONLY') },
+    });
+  });
+
+  test('resetting or negating web-server enable shuts off exposure until it is reenabled', () => {
+    const config = `${HEAD}web-server enable\nno web-server secure-only\n`;
+    for (const action of ['default', 'no']) {
+      const disabled = `${config}${action} web-server enable\n`;
+      expect(failures(VossWebServerSecure, disabled)).toEqual([]);
+      expect(failures(VossWebServerSecure, `${disabled}web-server enable\n`)).toHaveLength(1);
+    }
+  });
+
+  test('a secure-only reset inside an interface block does not change the global setting', () => {
+    const config = `${HEAD}web-server enable\nno web-server secure-only\ninterface GigabitEthernet 1/1\ndefault web-server secure-only\nexit\n`;
+    const f = failures(VossWebServerSecure, config);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'no web-server secure-only'));
   });
 });
 
@@ -265,6 +312,25 @@ describe('VOSS-MGMT-010: login lockout', () => {
 
   test('5 retries passes', () => {
     expect(failures(VossPasswordLockout, `${HEAD}password default-lockout-retries 5\n`)).toEqual([]);
+  });
+
+  test('resetting retries restores three, and a subsequent explicit value overrides the reset', () => {
+    const config = `${HEAD}password default-lockout-retries 10\ndefault password default-lockout-retries\n`;
+    expect(failures(VossPasswordLockout, config)).toEqual([]);
+    const override = `${config}PASSWORD   DEFAULT-LOCKOUT-RETRIES 6\n`;
+    const f = failures(VossPasswordLockout, override);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({
+      level: 'warning',
+      loc: { startLine: lineOf(override, 'PASSWORD   DEFAULT-LOCKOUT-RETRIES 6') },
+    });
+  });
+
+  test('a retry reset inside an interface block does not change the global limit', () => {
+    const config = `${HEAD}password default-lockout-retries 10\ninterface GigabitEthernet 1/1\ndefault password default-lockout-retries\nexit\n`;
+    const f = failures(VossPasswordLockout, config);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'password default-lockout-retries 10'));
   });
 });
 

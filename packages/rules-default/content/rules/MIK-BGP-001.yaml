@@ -1,13 +1,13 @@
-title: "Enabled BGP connection lacks a visible TCP MD5 key"
+title: "TCP MD5 key is empty or unavailable for an enabled BGP peer"
 topic: bgp-session-auth
 checks: |
-  Reports each `/routing bgp connection` `add` without a nonempty `tcp-md5-key`, skipping commands marked `disabled=yes`. It checks the field on that connection alone without attempting a session or comparing the two peers’ keys.
-
-  The CLI 0.22.1 example uses an older connection layout. RouterOS 7.26 requires a named BGP instance on the connection. Define the local AS on that instance.
+  Examines each enabled peer added under RouterOS 7 `/routing bgp connection` or RouterOS 6 `/routing bgp peer`. An explicitly empty `tcp-md5-key` is an error. An omitted or redacted key produces an informational finding because the export may hide a configured key. A visible key establishes that the export contains a value.
 why: |
   RouterOS uses this key for TCP authentication on the BGP connection. Both peers need a matching configuration. Verify the setting locally if the export was prepared for sharing and omits secrets.
+remediation: |
+  Verify that a key is configured on each peer while signed in to the router. Configure matching keys where needed and confirm the session establishes. Keep the key out of shared exports.
 knownIssue: |
-  RouterOS normally omits the TCP MD5 key from an export. A connection that authenticates successfully can therefore appear to have no key.
+  RouterOS normally omits the TCP MD5 key from an export. The check cannot distinguish a hidden key from an unset key when the field is absent.
 sources:
   - title: "MikroTik RouterOS, /routing/bgp/connection"
     url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/

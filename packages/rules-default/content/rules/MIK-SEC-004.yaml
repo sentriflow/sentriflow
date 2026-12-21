@@ -1,12 +1,12 @@
-title: "User configuration does not show a separate account or admin rename"
+title: "User configuration does not show an enabled alternative to admin"
 checks: |
-  Checks the `/user` menu for an `add` naming a user other than `admin`, or a `set` targeting `admin` that supplies a different name. If neither appears, the rule warns. A disabled additional account still counts. The rule skips an absent user menu and does not verify permissions or the status of the original login.
-
-  CLI 0.22.1’s passing example creates a full-access user without showing a credential and disables `admin`. To keep the existing credentials when changing only the login name, rename the account. If you create a replacement account, test its login before retiring the original.
+  Checks visible `/user` additions and named changes for an enabled user other than `admin` or a rename of `admin`. An absent menu or a menu with no recognized commands produces one informational finding. Visible user commands without an enabled alternative produce a warning.
 why: |
   RouterOS starts with an administrator account in the full-access group. Individual logins let operators assign privileges according to the work each person needs to perform.
+remediation: |
+  Run `/user print` on the router and review account names, groups and enabled status. Test a named account with the privileges you need before disabling or renaming `admin`.
 knownIssue: |
-  RouterOS omits user accounts from its configuration export. A router with only its default login can therefore produce no warning. Review the user list directly on the router.
+  RouterOS omits user accounts from its configuration export. The informational finding asks for a local review because an export with no account commands cannot establish the router's account inventory.
 sources:
   - title: "MikroTik RouterOS, User"
     url: https://manual.mikrotik.com/docs/authentication-authorization-accounting/user/

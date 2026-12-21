@@ -108,13 +108,13 @@ function expectBrowserSafe(code: string): void {
   expect(code).not.toMatch(/\bprocess\.(env|argv|cwd|platform|exit)\b|\bBuffer\.|(?<![.\w])require\s*\(/);
 }
 
-/** Runs an ESM bundle in an empty context (no Node or DOM globals) and returns its exports. */
+/** Runs an ESM bundle in a worker-like context with URL but no Node or DOM globals and returns its exports. */
 function loadBundle<T>(file: string): T {
   const code = readFileSync(file, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
     const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
     return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
   });
-  const context = vm.createContext({});
+  const context = vm.createContext({ URL });
   vm.runInContext(code, context);
   return (context as { __bundle: T }).__bundle;
 }
@@ -142,6 +142,26 @@ describe('browser bundle', () => {
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
     expect(readFileSync(outfile, 'utf-8')).toContain('document/confirmed-globals');
+  });
+
+  test('omits static remediation text while retaining the finding and its rule page', () => {
+    const config = 'create vlan "test-lab" tag 20\n';
+    const vendor = 'extreme-exos';
+    const bundled = loadBundle<{ scanConfig: typeof scanConfig }>(outfile);
+    const outcome = structuredClone(bundled.scanConfig(config, vendor));
+    expect(outcome).toEqual(scanConfig(config, vendor));
+    expect(outcome.findings.find((finding) => finding.ruleId === 'EXOS-SYS-001')?.docsUrl)
+      .toBe('https://www.sentriflow.com.au/rules/EXOS-SYS-001/');
+    expect(readFileSync(outfile, 'utf-8').includes('Configure sysname using: configure snmp sysname')).toBe(false);
+  });
+
+  test('the browser scanner recognises a RouterOS DNS-over-HTTPS endpoint', () => {
+    const config = '/ip dns\nset use-doh-server=https://resolver.example.test/dns-query verify-doh-cert=yes\n';
+    const vendor = 'mikrotik-routeros';
+    const bundled = loadBundle<{ scanConfig: typeof scanConfig }>(outfile);
+    const outcome = structuredClone(bundled.scanConfig(config, vendor));
+    expect(outcome).toEqual(scanConfig(config, vendor));
+    expect(outcome.findings.some((finding) => finding.ruleId === 'MIK-SYS-003')).toBe(false);
   });
 
   test('the browser scanner keeps the surviving Junos group member on its physical line', () => {

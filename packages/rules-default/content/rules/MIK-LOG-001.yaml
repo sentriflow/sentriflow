@@ -1,14 +1,18 @@
-title: "No remote destination appears in the logging actions"
+title: "No enabled logging rule uses a configured remote destination"
 topic: remote-syslog
 checks: |
-  Looks in `/system logging action` for an `add` or `set` with a nonempty `remote` other than `0.0.0.0` or `::`. It accepts `target=remote`, or a `set` with no explicit target. An export containing another recognized RouterOS menu can also warn when logging actions are absent. The first qualifying command passes without checking later overrides, the selected topic rules or delivery.
+  Starts with the default RouterOS actions and topic rules, then applies the commands in `/system logging action` and `/system logging`. At least one enabled rule must name a remote action with a configured destination. Names must match exactly. An empty address, `0.0.0.0` or `::` does not count. An unused destination alone produces a `warning`.
+
+  The check recognises default item numbers, action names and simple equality selectors in `[ find ]`. It warns when it cannot evaluate a logging command or selector. Check topic and regex filters, reachability and delivery separately.
 why: |
   A remote collector can retain events after the local log buffer turns over. RouterOS routes messages to actions by topic, so check both the destination and its assignments before relying on off-device records.
-knownIssue: |
-  A remote action that no logging rule uses passes. Creating the destination alone does not send any topics to it.
 sources:
   - title: "MikroTik RouterOS, Log"
     url: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/
+  - title: "MikroTik RouterOS, /system/logging"
+    url: https://manual.mikrotik.com/docs/cli-reference/system/logging/
+  - title: "MikroTik RouterOS, /system/logging/action"
+    url: https://manual.mikrotik.com/docs/cli-reference/system/logging/action/
 checked:
   against: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/
   date: 2026-12-11

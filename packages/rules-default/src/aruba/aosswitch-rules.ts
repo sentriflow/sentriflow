@@ -11,8 +11,6 @@ import {
 import {
   getChildCommand,
   getAosSwitchVlanName,
-  getVlanTaggedPorts,
-  getVlanUntaggedPorts,
 } from '@sentriflow/core/helpers/aruba';
 import {
   configWide,
@@ -89,6 +87,20 @@ export const AosSwitchVlanName: IRule = {
   },
 };
 
+/** Check membership without expanding ranges or inferring a switch's port topology. */
+const hasPortAssignment = (line: string): boolean => {
+  const list = /^(?:tagged|untagged)\s+(.+)$/.exec(line)?.[1];
+  return list?.split(',').some((entry) => {
+    // Port numbers, chassis slots, stack members and trunk names.
+    const range = /^(trk|(?:\d+\/)?[a-z]?)(\d+)(?:\s*-\s*(trk|(?:\d+\/)?[a-z]?)(\d+))?$/.exec(entry.trim());
+    if (!range) return false;
+    const [, startType, start, endType, end] = range;
+    if (endType === undefined) return true;
+    if ((startType === 'trk') !== (endType === 'trk')) return false;
+    return startType !== endType || Number(start) <= Number(end);
+  }) ?? false;
+};
+
 /**
  * AOSSW-L2-002: VLANs should have ports assigned.
  */
@@ -104,23 +116,21 @@ export const AosSwitchVlanHasPorts: IRule = {
     remediation: 'Add ports to VLAN using "tagged" or "untagged" commands.',
   },
   check: (node: ConfigNode): RuleResult => {
-    const match = node.id.match(/vlan\s+(\d+)/i);
-    const vlanIdStr = match?.[1];
-    if (!vlanIdStr) {
+    const header = textOf(node);
+    const match = /^vlan (\d+)(?: |$)/.exec(header);
+    if (!match) {
       return { passed: true, message: 'Not a VLAN definition.', ruleId: 'AOSSW-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const vlanId = parseInteger(vlanIdStr);
+    const vlanId = Number(match[1]);
 
     // Skip VLAN 1 (usually has all unassigned ports)
-    if (vlanId === null || isDefaultVlan(vlanId)) {
+    if (isDefaultVlan(vlanId)) {
       return { passed: true, message: 'Default VLAN 1.', ruleId: 'AOSSW-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const tagged = getVlanTaggedPorts(node);
-    const untagged = getVlanUntaggedPorts(node);
-
-    if (tagged.length === 0 && untagged.length === 0) {
+    const inline = header.slice(match[0].length);
+    if (!hasPortAssignment(inline) && !node.children.some((child) => hasPortAssignment(textOf(child)))) {
       return {
         passed: false,
         message: `VLAN ${vlanId} has no ports assigned.`,
@@ -133,7 +143,7 @@ export const AosSwitchVlanHasPorts: IRule = {
 
     return {
       passed: true,
-      message: `VLAN ${vlanId} has ${tagged.length} tagged and ${untagged.length} untagged ports.`,
+      message: `VLAN ${vlanId} has ports assigned.`,
       ruleId: 'AOSSW-L2-002',
       nodeId: node.id,
       level: 'info',

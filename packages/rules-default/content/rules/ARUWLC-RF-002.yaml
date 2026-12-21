@@ -1,8 +1,9 @@
-title: "Radio profiles without an arm-profile line get an info finding"
+title: "Radio ARM assignments depend on the frequency band"
 checks: |
-  Reads each AOS 8 radio profile, that is each block whose first line starts with `rf dot11` and contains `radio-profile` (`rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `rf dot11a-secondary-radio-profile`, `rf dot11-6ghz-radio-profile` and `rf dot11-60GHz-radio-profile`), and reports an `info` finding on the profile when no line in it starts with `arm-profile`. Any name passes, including `default`, and the named profile is not read.
+  Reads the last exact `arm-profile` setting in each AOS 8 2.4 GHz, 5 GHz, secondary 5 GHz and 6 GHz radio profile. A setting with one nonempty name passes. A malformed assignment gets an `info` finding on the command.
 
-  HPE names `Default-a` and `Default-g` for 5 GHz and 2.4 GHz respectively. The CLI tables for both 5 GHz profiles and the 2.4 GHz profile show `default`. The 5 GHz descriptions refer to standalone controllers. The check does not distinguish controller types. The 6 GHz reference describes an ARM profile but gives no default in the parameter row. The 60 GHz syntax lists only `channel`, `clone` and `no`.
+  The documented defaults satisfy the check for 2.4 GHz and both 5 GHz profiles. The radio command tables call the defaults `default`, while HPE's ARM documentation names `default-a` and `default-g`. The 5 GHz entries describe the setting for standalone controllers. On 6 GHz, where the reference gives no default, an omitted or reset assignment produces an `info` finding to verify the effective profile. The check skips 60 GHz profiles because their CLI has no `arm-profile` setting.
+remediation: 'Verify the effective ARM profile on the controller. Use `arm-profile <name>` in the radio profile when an explicit assignment is needed.'
 why: |
   Adaptive Radio Management (ARM) adjusts radio channels and transmit power to reduce interference and improve coverage. Review the active profile when investigating a coverage gap. The absence of an explicit profile name does not establish that these adjustments are off.
 sources:
@@ -24,4 +25,3 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-arm-profile.html
   date: 2026-12-11
 topic: radio-arm-profile
-knownIssue: "A radio can use a default ARM profile without an arm-profile line on 2.4 or 5 GHz. The rule also reports every 60 GHz profile, although its documented syntax has no arm-profile setting."

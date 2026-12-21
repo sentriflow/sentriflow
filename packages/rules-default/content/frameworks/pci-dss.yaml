@@ -16,7 +16,7 @@ controls:
     title: "Firewalls allow only services and ports with a known purpose"
     rules:
       - id: FGT-POL-005
-        note: "An enabled accept or IPsec policy with the ALL service lets through every service that meets its other conditions, so what it allows is not limited to named services. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy, NGFW security policy and 6.2 consolidated policy tables, together with a custom service, for any address, just as wide or open on every SCTP or UDP-Lite port, and a service group that holds any of these. With service negation on, the policy is reported unless its list holds ALL, which then matches nothing. An NGFW security policy that names no service and no application or Internet Service gets an informational finding, with or without a URL category, as does a consolidated policy that would be reported but sets no action, since its references give no default action. A security policy matched by application alone is not reported: by default FortiOS holds it to the application's default ports, and the settings that change this are not read. Local-in, proxy and multicast policies are not read."
+        note: "An enabled accept or IPsec policy with the ALL service lets through every service that meets its other conditions, so what it allows is not limited to named services. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy, NGFW security policy and 6.2 consolidated policy tables, together with a custom service, for any address, just as wide or open on every SCTP or UDP-Lite port, and a service group that holds any of these. With service negation on, the policy is reported unless its list holds ALL, which then matches nothing. An NGFW security policy that names no service and no application or Internet Service gets an informational finding, with or without a URL category, as does a consolidated policy that would be reported but sets no action, since its references give no default action. A security policy matched by application alone is not reported: by default FortiOS holds it to the application's default ports, and the settings that change this are not read. Local-in, proxy and multicast policies are not read. An empty service list can also require verification for a consolidated entry with an omitted or permitting action. The reference does not give a default service."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-16" }
   - id: "2.2.2"
     title: "Vendor default accounts and passwords are changed or disabled"
@@ -31,7 +31,7 @@ controls:
         note: "Default SNMP community names such as public and private are the first ones an attacker tries."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: MIK-SEC-006
-        note: "Default SNMP community names such as public and private are the first ones an attacker tries. The rule also reports SNMPv1/v2c communities and SNMPv3 without encryption, which this requirement does not address."
+        note: "Default SNMP community names are predictable. The rule still flags a default name as a warning when both read and write access are explicitly off. Its separate check for unencrypted access goes beyond this requirement."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
   - id: "2.2.4"
     title: "Unneeded services, protocols and features are turned off"
@@ -82,7 +82,7 @@ controls:
         note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports interfaces that allow HTTP on their IPv4, IPv6 or secondary addresses. While admin-https-redirect is on, the FortiOS default from 6.4, which sends HTTP requests on to HTTPS, the finding is informational; it is a warning when the redirect is off or its state is not shown. Telnet is not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
       - id: FGT-MGMT-012
-        note: "TLS versions older than 1.2 are weak protection for web management sessions. The rule reports TLS 1.1 or older in the HTTPS administration version list, as informational while strong-crypto is on unless the release is before 7.0, and an unset list on releases before 7.0, whose documented defaults include TLS 1.1; from 7.0 the default is TLS 1.2 and 1.3. An unset list is informational when the configuration does not show its release. SSH settings are not read."
+        note: "TLS versions older than 1.2 are weak protection for web management sessions. The rule reports TLS 1.1 or older in the HTTPS administration version list, as informational while strong-crypto is on unless the release is before 7.0, and an unset list on releases before 7.0, whose documented defaults include TLS 1.1; from 7.0 the default is TLS 1.2 and 1.3. An unset list is informational when the configuration does not show its release. SSH settings are not read. If edits leave the list empty, the rule asks for verification of the effective versions."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
       - id: EXOS-SEC-002
         note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the Telnet server unless it is turned off; plain HTTP and other services are not read."
@@ -91,7 +91,7 @@ controls:
         note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the Telnet server when it is turned on; other cleartext services are not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: VOSS-MGMT-004
-        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports a web server that accepts HTTP alongside HTTPS; Telnet is not read."
+        note: "Plain HTTP can expose web management credentials. The rule flags an enabled web server when secure-only is off. On VOSS 9.1 a reset restores HTTPS-only access. Telnet is outside this check."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: MIK-SEC-001
         note: "Telnet, FTP, plain HTTP and the unencrypted API send management sessions, passwords included, unencrypted. The rule reports each of these four services unless it is turned off; MAC Telnet is not read."
@@ -109,7 +109,7 @@ controls:
         note: "An idle timeout ends an unattended administrator session, so a new login is needed to use it again. The rule reports a global admintimeout above 15 minutes, and an access profile that overrides it with a value above 15 minutes or 0, which never times out; the FortiOS defaults, five minutes and no override, pass. Idle timeouts for VPN and firewall users are not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
       - id: VOSS-MGMT-003
-        note: "An idle timeout ends an unattended management session, so a new login is needed to use it again. The rule reports a CLI idle timeout longer than 600 seconds, and an unset one, whose default is 900 seconds."
+        note: "The rule uses a ten-minute limit for idle CLI sessions. Omission or a reset on VOSS 9.1 restores 900 seconds and triggers a warning. This threshold is stricter than the fifteen-minute limit in requirement 8.2.8."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
   - id: "8.3.2"
     title: "Passwords and other authenticators are unreadable in transit and storage"
@@ -136,7 +136,7 @@ controls:
     title: "Audit logging is on for every system"
     rules:
       - id: FGT-LOG-003
-        note: "An audit log exists only when the device records events and keeps them on a log device. The rule reports the event, system or user event log switch turned off, all three on by default, and, per VDOM, memory and disk logging off while no enabled remote destination that the VDOM uses has a server address where needed. A device whose filter severity is above information drops administrator logins and does not count. If nothing counts, an unshown memory or disk setting, or a memory filter severity left unset from 7.0 or on an unknown release, where Fortinet's documents disagree, gives an informational finding. Log devices are judged only in a file with config system global, and of a log filter only its severity is read."
+        note: "An audit log exists only when the device records events and keeps them on a log device. The rule reports the event, system or user event log switch turned off, all three on by default, and, per VDOM, memory and disk logging off while no enabled remote destination that the VDOM uses has a server address where needed. A device whose filter severity is above information drops administrator logins and does not count. If nothing counts, an unshown memory or disk setting, or a memory filter severity left unset from 7.0 or on an unknown release, where Fortinet's documents disagree, gives an informational finding. Log devices are judged only in a file with config system global. If no other destination is confirmed, an unknown severity or a legacy or free-style filter that may exclude events prompts a request for verification. The rule does not evaluate filter expressions."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-16" }
   - id: "10.2.1.2"
     title: "Administrator actions are recorded in the audit log"
@@ -157,7 +157,7 @@ controls:
         note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: FGT-SYS-002
-        note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
+        note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up. For custom NTP, a server address must remain set after the entry's final set or unset command."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
       - id: VOSS-SYS-002
         note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
@@ -166,5 +166,5 @@ controls:
     title: "Devices take time only from designated time servers"
     rules:
       - id: FGT-SYS-009
-        note: "NTP authentication makes the device accept time only from servers that hold the shared key. The rule reports each custom NTP server without authentication, without a key, with a key-id unset, 0 or invalid, or with an MD5 key, which RFC 8573 deprecates: key-type MD5, NTPv3, or no key-type where MD5 is the default (informational on 6.2 to 7.4.3, where sources differ, or an unknown release). FortiGuard servers, which have no key setting, get an informational finding. Key values, and whether the key id matches the server's, are not checked. When NTP synchronization is off or no custom server is listed, which FGT-SYS-002 reports, nothing is judged."
+        note: "NTP authentication makes the device accept time only from servers that hold the shared key. The rule reports each custom NTP server without authentication, without a key, with a key-id unset, 0 or invalid, or with an MD5 key, which RFC 8573 deprecates: key-type MD5, NTPv3, or no key-type where MD5 is the default (informational on 6.2 to 7.4.3, where sources differ, or an unknown release). FortiGuard servers, which have no key setting, get an informational finding. Key values, and whether the key id matches the server's, are not checked. When NTP synchronization is off or no custom server is listed, which FGT-SYS-002 reports, nothing is judged. An unrecognised key type or one the release may not offer requires verification."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-16" }

@@ -1,8 +1,8 @@
 title: "Check active OSPF VLANs for MD5 authentication"
 checks: |
-  Reads `configure ospf add vlan <name> area <area>` and skips lines with `passive`. It checks the last matching `authentication` line for the named VLAN, then `vlan all`, then the area. The check looks for the word `md5` anywhere after `authentication`. Without a match it reports an `error` at the VLAN addition. A simple password that contains that word can make the rule pass. Virtual links and key validity are outside this check.
+  Reads OSPF VLAN additions and authentication commands in configuration order. A VLAN starts with no authentication when it joins OSPF. An authentication command for a named VLAN, `vlan all`, or an area updates the VLANs it covers at that point. In particular, a later VLAN addition needs its own subsequent authentication command or another applicable bulk command.
 
-  The rule considers area settings regardless of command order. Extreme says that configuring authentication on an area affects VLANs already in it. Check VLANs added later separately.
+  Reports an `error` at each active VLAN addition whose final authentication mode is `none` or `simple-password`. Recognizes the saved `authentication encrypted md5` form. Skips passive VLANs. The check covers the configured mode of VLAN additions. Virtual links, VLAN removals, and key validity are outside its scope.
 why: |
   OSPF routers use authentication to check protocol messages from neighbours. A simple password is exposed in the packet. Cryptographic authentication lets the receiver check a digest instead. Extreme’s command reference documents MD5 as a cryptographic option for these OSPF interfaces.
 sources:
@@ -16,4 +16,3 @@ checked:
   against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-FFA27F63-A22F-440A-A688-AF17F02A8E04.shtml
   date: 2026-12-11
 topic: ospf-authentication
-knownIssue: "Area authentication can make a later VLAN pass this rule even though Extreme requires separate configuration for VLANs added after the area setting."

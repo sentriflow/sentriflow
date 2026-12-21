@@ -1,8 +1,10 @@
-title: "Login attempts should be limited to 5 or fewer with limit-login-attempts"
+title: "Local login attempts should be limited to 1 through 5"
 checks: |
-  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for the first top-level line starting with `aaa authentication limit-login-attempts`. Without one, including when the line is `no aaa authentication limit-login-attempts ...`, the rule reports a `warning` at the first line, marked absent. With one, it reports a `warning` on that line when the number of attempts is above 5, missing or not a number; 5 or fewer passes. `lockout-time` is not read, and neither is `aaa authentication console-login-attempts`, the separate limit for the console.
+  Reads a recognised AOS-CX configuration for top-level `aaa authentication` commands. With local authentication, the rule reports a `warning` at the first line, marked absent, when `aaa authentication limit-login-attempts` is missing or removed. A configured limit from 1 through 5 passes. A missing or invalid value gets a warning on the command.
 
-  The rule does not check which service authenticates users. It can pass a configuration containing both the local limit and remote authentication even though HPE documents them as incompatible.
+  HPE documents the local login attempt limit as incompatible with remote RADIUS or TACACS+ login on any interface. If a management login references a remote server group, including one with a local fallback, the rule gives no result unless the incompatible local limit is also configured. It reports that combination on the limit command. A group list that contains only `local` uses local authentication.
+
+  The rule reads the limit for SSH, REST and Telnet. The separate `aaa authentication console-login-attempts` command and `lockout-time` are outside its scope.
 why: |
   The switch can temporarily lock a user out after repeated local login failures over SSH, REST or Telnet. This limits consecutive guesses. HPE permits a threshold from 1 to 10, while this rule accepts up to five.
 sources:
@@ -14,4 +16,5 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.14/HTML/security_6200-6300-6400/Content/Chp_Loc_AAA/Loc_AAA_cmds/aaa-aut-lim-log-att-10.htm
   date: 2026-12-11
 topic: login-lockout
-knownIssue: "The limit applies only to local authentication. AOS-CX cannot use it while any interface authenticates through RADIUS or TACACS+, yet the rule still asks for it."
+remediation: |
+  For local authentication, use `aaa authentication limit-login-attempts 3 lockout-time 300`. With remote AAA, remove the local login attempt limit.

@@ -502,6 +502,85 @@ exit`;
       expect(results[0]?.message).toContain('10.0.0.1/30');
     });
 
+    test('accepts an MD-CLI unnumbered interface with a configured source', () => {
+      const config = `configure {
+    router "Base" {
+        interface "loopback" {
+            loopback true
+            ipv4 {
+                primary {
+                    address 192.0.2.1
+                    prefix-length 32
+                }
+            }
+        }
+        interface "uplink" {
+            admin-state enable
+            ipv4 {
+                unnumbered {
+                    ip-int-name "loopback"
+                }
+            }
+        }
+        interface "system-source" {
+            ipv4 {
+                unnumbered {
+                    system
+                }
+            }
+        }
+        interface "address-source" {
+            ipv4 {
+                unnumbered {
+                    ip-address 192.0.2.1
+                }
+            }
+        }
+        interface "unknown-leaf" {
+            ipv4 {
+                unnumbered {
+                    interface-name "loopback"
+                }
+            }
+        }
+        interface "without-source" {
+            admin-state enable
+            ipv4 {
+                unnumbered {
+                }
+            }
+        }
+    }
+}`;
+      const results = runRule(InterfaceAddressRequired, config);
+      expect(results.map((r) => r.passed)).toEqual([true, true, true, true, false, false]);
+      expect(results[1]?.message).toContain('unnumbered and uses "loopback"');
+      expect(results[2]?.message).toContain('unnumbered and uses "system"');
+      expect(results[3]?.message).toContain('unnumbered and uses "192.0.2.1"');
+    });
+
+    test('accepts a classic unnumbered command and still reports an unaddressed port', () => {
+      const config = `configure
+    router Base
+        interface "loop back"
+            address 192.0.2.1/32
+            loopback
+        exit
+        interface "uplink"
+            unnumbered "loop back"
+            no shutdown
+        exit
+        interface "without-source"
+            no unnumbered
+            no shutdown
+        exit
+    exit
+exit`;
+      const results = runRule(InterfaceAddressRequired, config);
+      expect(results.map((r) => r.passed)).toEqual([true, true, false]);
+      expect(results[1]?.message).toContain('unnumbered and uses "loop back"');
+    });
+
     test('finds an MD-CLI ipv6 address', () => {
       const config = `configure {
     service {

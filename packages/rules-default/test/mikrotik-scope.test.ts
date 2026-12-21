@@ -75,10 +75,10 @@ const allNodes = (roots: readonly ConfigNode[]): ConfigNode[] => roots.flatMap((
 
 describe('MikroTik and FortiGate whole-configuration rules', () => {
   test('every selector-less rule has a config scope', () => {
-    expect(mikrotik).toHaveLength(18);
+    expect(mikrotik).toHaveLength(19);
     const unscoped = familyRules.filter((rule) => !rule.selector && !(rule.selectors?.length) && rule.scope !== 'config');
     expect(unscoped.map((rule) => rule.id)).toEqual([]);
-    expect(configScope).toHaveLength(18);
+    expect(configScope).toHaveLength(19);
   });
 
   test('config-scope rules answer the same when called on every node', () => {

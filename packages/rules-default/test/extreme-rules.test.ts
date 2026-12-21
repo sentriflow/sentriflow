@@ -167,6 +167,22 @@ describe('Extreme EXOS VLAN Rules', () => {
       expect(failures.length).toBe(0);
     });
 
+    test('reads the whole VLAN name with or without quotes', () => {
+      const config = [
+        'create vlan "test-lab" tag 20',
+        'create vlan test-lab tag 21',
+        'create vlan "VLAN22" tag 22',
+        'create vlan Test tag 23',
+        'create vlan Staff tag 24',
+      ].join('\n');
+      const results = runExosRule(ExosVlanNaming, config);
+      expect(results.map((r) => r.passed)).toEqual([true, true, false, false, true]);
+      expect(results.slice(0, 2).map((r) => r.message)).toEqual([
+        'VLAN has descriptive name: "test-lab"',
+        'VLAN has descriptive name: "test-lab"',
+      ]);
+    });
+
     test('should report generic VLAN name', () => {
       const config = `create vlan "vlan100" tag 100`;
       const results = runExosRule(ExosVlanNaming, config);
@@ -197,6 +213,33 @@ describe('Extreme EXOS VLAN Rules', () => {
       const results = runExosRule(ExosVlanTagRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test('accepts VLAN creation by ID, list, and range', () => {
+      const config = [
+        'create vlan 20',
+        'create vlan 30,40',
+        'create vlan 50-55',
+        'create vlan 60,70-73,80',
+        'create vlan 90,91-Lab',
+      ].join('\n');
+      const results = runExosRule(ExosVlanTagRequired, config);
+      expect(results.map((r) => r.passed)).toEqual([true, true, true, true, false]);
+    });
+
+    test('uses exact tag arguments and exempts only the full Default name', () => {
+      const config = [
+        'create vlan "Default-Lab"',
+        'create vlan Staff description "tag 20"',
+        'create vlan Voice vr VR-Default tag 30',
+        'create vlan Research tag 40-lab',
+        'create vlan Lab',
+        'configure vlan Lab description "tag 50"',
+        'configure vlan Research tag 40-lab',
+      ].join('\n');
+      const results = runExosRule(ExosVlanTagRequired, config);
+      expect(results.filter((r) => !r.passed).map((r) => r.loc?.startLine)).toEqual([0, 1, 3, 4]);
+      expect(results.find((r) => r.loc?.startLine === 2)?.message).toBe('VLAN has tag 30 assigned.');
     });
 
     test('accepts a tag set by a later configure vlan command', () => {
