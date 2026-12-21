@@ -144,6 +144,17 @@ describe('browser bundle', () => {
     expect(readFileSync(outfile, 'utf-8')).toContain('document/confirmed-globals');
   });
 
+  test('omits static remediation text while retaining the finding and its rule page', () => {
+    const config = 'create vlan "test-lab" tag 20\n';
+    const vendor = 'extreme-exos';
+    const bundled = loadBundle<{ scanConfig: typeof scanConfig }>(outfile);
+    const outcome = structuredClone(bundled.scanConfig(config, vendor));
+    expect(outcome).toEqual(scanConfig(config, vendor));
+    expect(outcome.findings.find((finding) => finding.ruleId === 'EXOS-SYS-001')?.docsUrl)
+      .toBe('https://www.sentriflow.com.au/rules/EXOS-SYS-001/');
+    expect(readFileSync(outfile, 'utf-8').includes('Configure sysname using: configure snmp sysname')).toBe(false);
+  });
+
   test('the browser scanner keeps the surviving Junos group member on its physical line', () => {
     const { scanConfig: scan } = loadBundle<{ scanConfig: typeof scanConfig }>(outfile);
     const { parserWarnings } = scan(JUNOS_GROUP_INPUT, 'juniper-junos');
