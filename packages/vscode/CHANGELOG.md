@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.2]
+
+### Changed
+
+- The README, and so the Marketplace and Open VSX listings, opens its demo section with a short preview of fixing a Telnet finding that plays once and links to the full recording. Text links to the three full videos replace the table of thumbnails, so they stay available where a client does not animate images. The preview is served from www.sentriflow.com.au and the videos from docs.sentriflow.com.au, so the extension package does not grow.
+
 ## [0.19.1]
 
 ### Added
