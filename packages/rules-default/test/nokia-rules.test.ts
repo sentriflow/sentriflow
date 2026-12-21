@@ -518,6 +518,27 @@ exit`;
             admin-state enable
             ipv4 {
                 unnumbered {
+                    ip-int-name "loopback"
+                }
+            }
+        }
+        interface "system-source" {
+            ipv4 {
+                unnumbered {
+                    system
+                }
+            }
+        }
+        interface "address-source" {
+            ipv4 {
+                unnumbered {
+                    ip-address 192.0.2.1
+                }
+            }
+        }
+        interface "unknown-leaf" {
+            ipv4 {
+                unnumbered {
                     interface-name "loopback"
                 }
             }
@@ -532,8 +553,10 @@ exit`;
     }
 }`;
       const results = runRule(InterfaceAddressRequired, config);
-      expect(results.map((r) => r.passed)).toEqual([true, true, false]);
+      expect(results.map((r) => r.passed)).toEqual([true, true, true, true, false, false]);
       expect(results[1]?.message).toContain('unnumbered and uses "loopback"');
+      expect(results[2]?.message).toContain('unnumbered and uses "system"');
+      expect(results[3]?.message).toContain('unnumbered and uses "192.0.2.1"');
     });
 
     test('accepts a classic unnumbered command and still reports an unaddressed port', () => {

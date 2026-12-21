@@ -1007,7 +1007,7 @@ export const ExosDosProtection: IRule = {
  * EXOS-CTRL-003: Access ports should limit MAC learning
  *
  * Learning is unlimited by default. A limit is set per port and VLAN
- * (`configure ports <ports> [tagged] vlan <vlan> limit-learning <n>` or
+ * (`configure ports <ports> [tagged [<tag>]] vlan <vlan> limit-learning <n>` or
  * `lock-learning`) or with MAC locking (`enable mac-locking ports`).
  */
 export const ExosMacLearningLimit: IRule = {
@@ -1031,7 +1031,7 @@ export const ExosMacLearningLimit: IRule = {
     if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
     const limit = index.lines.find(
       (l) =>
-        /^configure\s+ports\s+\S+\s+(?:tagged\s+)?vlan\s+\S+\s+(?:limit-learning|lock-learning)(?=\s|$)/i.test(l.text) ||
+        /^configure\s+ports\s+\S+\s+(?:tagged\s+(?:\S+\s+)?)?vlan\s+\S+\s+(?:limit-learning|lock-learning)(?=\s|$)/i.test(l.text) ||
         /^enable\s+mac-locking\s+ports\s+\S+/i.test(l.text)
     );
     if (limit) return [passAt(id, limit.node, 'MAC learning is limited on ports.')];

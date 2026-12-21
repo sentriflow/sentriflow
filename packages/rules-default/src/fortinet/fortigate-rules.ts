@@ -1637,7 +1637,7 @@ export const NoAnyServicePolicy: IRule = {
 
       const services = readListSetting(policy, 'service') ?? [];
       const policyId = getEditEntryName(policy);
-      if (unknownAction && services.length === 0) {
+      if (unknownAction && services.length === 0 && !usesInternetService(policy)) {
         findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} has no effective action or service list. The FortiOS 6.2.9 and 6.4.0 CLI references give neither default, so the rule could not confirm whether the entry allows traffic or which services it matches. Check the effective action and services on the device.`, 'info'));
         continue;
       }

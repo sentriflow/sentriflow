@@ -788,6 +788,10 @@ describe('MikroTik rule scope and export evidence', () => {
       expect(enabled).toHaveLength(1);
       expect(enabled[0]).toMatchObject({ level: 'error', message: expect.stringContaining('SNMPv1/v2c') });
     }
+    const omitted = failuresOf(MikrotikSnmpV3Required, config.replace(' write-access=false', ''));
+    expect(omitted.map((r) => r.level)).toEqual(['warning']);
+    expect(omitted[0]?.message).not.toContain('SNMPv1/v2c');
+    expect(failuresOf(MikrotikSnmpV3Required, config.replace(' read-access=no', ''))[0]?.level).toBe('error');
     expect(failuresOf(MikrotikSnmpV3Required, config + '/snmp set enabled=no\n')).toEqual([]);
     expect(failuresOf(MikrotikSnmpV3Required, config.replace('security=none', 'name=lab security=none'))).toEqual([]);
     expect(failuresOf(MikrotikSnmpV3Required, config.replace('security=none read-access=no write-access=false', 'security=private'))[0]?.level).toBe('warning');

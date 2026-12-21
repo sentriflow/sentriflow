@@ -559,12 +559,16 @@ export const InterfaceDescriptionRequired: IRule = {
   },
 };
 
-/** Classic CLI sets unnumbered directly. MD-CLI names the source under ipv4 > unnumbered. */
+/**
+ * Classic CLI sets unnumbered directly. MD-CLI names the source under ipv4 > unnumbered:
+ * `ip-int-name`, `ip-address` or, outside a VPRN, `system` (Nokia SR OS 25.10 YANG).
+ */
 const unnumberedSource = (node: ConfigNode): string | undefined => {
   const classic = node.children.find((child) => /^unnumbered\s+\S/i.test(child.id));
   const ipv4 = node.children.find((child) => /^ipv4$/i.test(child.id));
   const unnumbered = ipv4?.children.find((child) => /^unnumbered$/i.test(child.id));
-  const setting = classic ?? unnumbered?.children.find((child) => /^interface-name\s+\S/i.test(child.id));
+  if (!classic && unnumbered?.children.some((child) => /^system$/i.test(child.id))) return 'system';
+  const setting = classic ?? unnumbered?.children.find((child) => /^(?:ip-int-name|ip-address)\s+\S/i.test(child.id));
   if (!setting) return undefined;
   const words = setting.words?.length ? setting.words : lexLine(setting.id).words;
   return words[1]?.text;

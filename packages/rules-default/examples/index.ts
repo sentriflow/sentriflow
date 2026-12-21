@@ -5736,7 +5736,7 @@ header login information "Authorized access only"
             admin-state enable
             ipv4 {
                 unnumbered {
-                    interface-name "loopback"
+                    ip-int-name "loopback"
                 }
             }
         }

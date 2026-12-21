@@ -398,6 +398,15 @@ export const MikrotikNtpRequired: IRule = {
 /**
  * MIK-SYS-003: A source of upstream DNS should be configured.
  */
+/** Parses with `new URL`: `URL.canParse` is missing from the Node runtime of VS Code 1.80-1.85. */
+const parsesAsUrl = (text: string): boolean => {
+  try {
+    return Boolean(new URL(text));
+  } catch {
+    return false;
+  }
+};
+
 export const MikrotikDnsRequired: IRule = {
   id: 'MIK-SYS-003',
   vendor: 'mikrotik-routeros',
@@ -411,7 +420,7 @@ export const MikrotikDnsRequired: IRule = {
   },
   ...judgedByDefaults('/ip dns', (node, cmds, context) => {
     const dohServer = lastSet(cmds, 'use-doh-server')?.trim();
-    if (dohServer && /^https:\/\//i.test(dohServer) && URL.canParse(dohServer)) {
+    if (dohServer && /^https:\/\//i.test(dohServer) && parsesAsUrl(dohServer)) {
       return result(
         'MIK-SYS-003', node, true,
         'A DNS-over-HTTPS endpoint is configured. Verify that the router can resolve and reach it.',
@@ -743,7 +752,8 @@ export const MikrotikSnmpV3Required: IRule = {
     for (const { cmd, name, security, readAccess, writeAccess, disabled } of communities.values()) {
       if (normalizeRosBoolean(disabled) === 'yes') continue;
       const label = name ?? 'unnamed';
-      const accessOff = normalizeRosBoolean(readAccess) === 'no' && normalizeRosBoolean(writeAccess) === 'no';
+      // read-access defaults to yes and write-access to no; a compact export omits defaults.
+      const accessOff = normalizeRosBoolean(readAccess) === 'no' && normalizeRosBoolean(writeAccess ?? 'no') === 'no';
       const issues: string[] = [];
       let level: Level = 'warning';
 

@@ -1450,11 +1450,13 @@ ${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}
         ['set status disable'],
         ['set action deny'],
         ['set service "HTTPS"'],
+        ['set internet-service enable'],
       ]));
       expect(results).toMatchObject([
         { passed: false, level: 'info', nodeId: 'edit 1' },
         { passed: false, level: 'info', nodeId: 'edit 2' },
       ]);
+      expect(results).toHaveLength(2);
       expect(results[0]?.message).toContain('the rule could not confirm whether the entry allows traffic or which services it matches');
     });
 

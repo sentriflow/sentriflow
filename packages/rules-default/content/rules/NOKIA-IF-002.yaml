@@ -1,6 +1,6 @@
 title: "Check addressing on routed interfaces"
 checks: |
-  Examines interfaces directly under a router, VPRN or IES and top-level interface snippets. It skips explicitly disabled interfaces and protocol references. It accepts a direct `address` command or one below `ipv4` or `ipv6`, including below `primary`. An explicit unnumbered source also counts. Classic CLI uses `unnumbered <source>`. MD-CLI uses `ipv4 > unnumbered > interface-name <source>`. An interface without a local address or unnumbered source receives a `warning`.
+  Examines interfaces directly under a router, VPRN or IES and top-level interface snippets. It skips explicitly disabled interfaces and protocol references. It accepts a direct `address` command or one below `ipv4` or `ipv6`, including below `primary`. An explicit unnumbered source also counts. Classic CLI uses `unnumbered <source>`. MD-CLI sets `ip-int-name <interface>`, `ip-address <address>` or `system` under `ipv4 > unnumbered`. An interface without a local address or unnumbered source receives a `warning`.
 why: |
   An address identifies the local endpoint for a numbered link. An unnumbered interface can borrow an address instead. Check the intended addressing mode before assigning a new address to resolve this finding.
 remediation: |

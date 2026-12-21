@@ -209,10 +209,11 @@ describe('EXOS-CTRL-001 / CTRL-003 / CTRL-004', () => {
     expect(f[0]?.loc?.startLine).toBe(lineOf(ACCESS, 'add ports'));
   });
 
-  test('accepts tagged VLAN IDs and ranges as well as named VLANs for learning limits', () => {
+  test('accepts tagged VLAN IDs, ranges, port tags and named VLANs for learning limits', () => {
     const commands = [
       'configure ports 1:1 tagged vlan 20 limit-learning 4 action blackhole',
       'configure ports 1:1-1:24 tagged vlan 20,30-40 lock-learning',
+      'configure ports 1:1 tagged 20 vlan Users lock-learning',
       'configure ports 1:1-1:24 vlan Users limit-learning 4 action blackhole',
     ];
     for (const command of commands) {
