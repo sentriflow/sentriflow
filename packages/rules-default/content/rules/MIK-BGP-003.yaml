@@ -1,13 +1,11 @@
-title: "Enabled BGP connection lacks a recognized inbound or outbound filter"
+title: "Enabled BGP peer lacks a visible inbound or outbound filter"
 topic: bgp-route-filtering
 checks: |
-  Checks enabled `/routing bgp connection` additions. On input it recognizes `input.filter`, `input.accept-nlri` or `in-filter`. On output it recognizes `output.filter-chain`, `output.filter-select`, `output.filter` or `out-filter`. Each side needs a nonempty value on that command. The rule does not read a referenced chain or inherit settings from templates.
-
-  The CLI 0.22.1 example uses an older connection layout. RouterOS 7.26 requires a named BGP instance on the connection. Define the local AS on that instance.
+  Checks enabled RouterOS 7 BGP connection additions and settings inherited from named templates. It recognizes `input.filter`, `input.filter-nlri` and `input.accept-nlri` on input, and `output.filter-chain`, `output.filter` and `output.filter-select` on output. It also reads abbreviated properties and recognizes `in-filter` and `out-filter` on RouterOS 6 peer additions. Explicit connection values take precedence, including empty values. A template reference the scan cannot resolve can produce an informational finding. A passing result checks only the presence of filter references.
 why: |
   Route filters determine which prefixes can enter or leave a BGP relationship. Review each peer’s policy in both directions, including the chains and address lists it names.
-knownIssue: |
-  RouterOS supports input.filter-nlri for early prefix filtering. If that is the only incoming filter, the rule reports it missing. It also overlooks settings inherited from a BGP template.
+remediation: |
+  Verify the effective filters on the router and inspect the referenced chains or address lists. Configure filters that permit the expected routes and reject unwanted advertisements.
 sources:
   - title: "MikroTik RouterOS, /routing/bgp/connection"
     url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/

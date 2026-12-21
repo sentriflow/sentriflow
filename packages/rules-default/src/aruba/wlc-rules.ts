@@ -7,8 +7,6 @@ import {
   getChildCommand,
   getMaxClients,
   getEssid,
-  getVapAaaProfile,
-  getVapSsidProfile,
   getApGroupVirtualAps,
   extractProfileName,
   findStanzas,
@@ -132,8 +130,50 @@ export const WlcSsidEssid: IRule = {
 // Virtual-AP Rules
 // =============================================================================
 
+type WlcAssignment =
+  | { kind: 'default' }
+  | { kind: 'invalid'; node: ConfigNode }
+  | { kind: 'value'; node: ConfigNode; value: string };
+
+const matchesWlcAssignment = (node: ConfigNode, command: string): boolean => {
+  const text = node.id.toLowerCase();
+  return text === command || text.startsWith(`${command} `) ||
+    text === `no ${command}` || text.startsWith(`no ${command} `);
+};
+
+/** Read the last exact setting. An explicit reset has the same effect as an omitted setting. */
+const wlcAssignment = (statements: readonly ConfigNode[], command: string): WlcAssignment => {
+  const node = statements.findLast((statement) => matchesWlcAssignment(statement, command));
+  if (!node || node.id.toLowerCase() === `no ${command}`) return { kind: 'default' };
+
+  const [keyword, value] = node.words;
+  if (keyword?.text.toLowerCase() !== command || node.words.length !== 2 || !value?.text.trim()) {
+    return { kind: 'invalid', node };
+  }
+  if (value.quoted && !/^(?:"[^"]+"|'[^']+')$/.test(node.id.slice(command.length + 1))) {
+    return { kind: 'invalid', node };
+  }
+  return { kind: 'value', node, value: value.text };
+};
+
+const virtualApName = (node: ConfigNode): string | undefined =>
+  /^wlan virtual-ap /i.test(node.id) && node.words.length === 3 ? node.params[2] : undefined;
+
+const vapProfileBinding = (ruleId: string, command: 'aaa-profile' | 'ssid-profile', kind: 'AAA' | 'SSID') =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const profileName = virtualApName(node);
+    if (!profileName) return [];
+    const assignment = wlcAssignment(node.children, command);
+    const profile = `Virtual AP "${profileName}"`;
+    if (assignment.kind === 'invalid') {
+      return failAt(ruleId, assignment.node, `${profile} must name one ${kind} profile in its ${command} setting.`, 'error');
+    }
+    const binding = assignment.kind === 'default' ? '"default" (implicit)' : `"${assignment.value}"`;
+    return passAt(ruleId, node, `${profile} uses ${kind} profile ${binding}.`, context);
+  };
+
 /**
- * ARUWLC-VAP-001: Virtual-AP must have AAA profile assigned.
+ * ARUWLC-VAP-001: Virtual APs must have a valid AAA profile assignment.
  */
 export const WlcVapAaaProfile: IRule = {
   id: 'ARUWLC-VAP-001',
@@ -144,36 +184,13 @@ export const WlcVapAaaProfile: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "aaa-profile <name>" in the virtual-AP profile.',
+    remediation: 'Set "aaa-profile <name>" to the intended AAA profile, or remove the setting to use the default AAA profile.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const aaaProfile = getVapAaaProfile(node);
-
-    if (!aaaProfile) {
-      return {
-        passed: false,
-        message: `Virtual-AP "${profileName}" has no AAA profile assigned.`,
-        ruleId: 'ARUWLC-VAP-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `Virtual-AP uses AAA profile "${aaaProfile}".`,
-      ruleId: 'ARUWLC-VAP-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: vapProfileBinding('ARUWLC-VAP-001', 'aaa-profile', 'AAA'),
 };
 
 /**
- * ARUWLC-VAP-002: Virtual-AP must have SSID profile assigned.
+ * ARUWLC-VAP-002: Virtual APs must have a valid SSID profile assignment.
  */
 export const WlcVapSsidProfile: IRule = {
   id: 'ARUWLC-VAP-002',
@@ -184,36 +201,24 @@ export const WlcVapSsidProfile: IRule = {
     level: 'error',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "ssid-profile <name>" in the virtual-AP profile.',
+    remediation: 'Set "ssid-profile <name>" to the SSID profile for the intended WLAN.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const ssidProfile = getVapSsidProfile(node);
+  check: vapProfileBinding('ARUWLC-VAP-002', 'ssid-profile', 'SSID'),
+};
 
-    if (!ssidProfile) {
-      return {
-        passed: false,
-        message: `Virtual-AP "${profileName}" has no SSID profile assigned.`,
-        ruleId: 'ARUWLC-VAP-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+const wlcStatementPositions = defineFact('aruba/wlc-statement-positions', (doc) =>
+  new Map(doc.statements().map((statement, index) => [statement, index])));
 
-    return {
-      passed: true,
-      message: `Virtual-AP uses SSID profile "${ssidProfile}".`,
-      ruleId: 'ARUWLC-VAP-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+const validVapVlanList = (value: string): boolean => {
+  const entries = value.split(',').map((entry) => entry.trim());
+  if (entries.some((entry) => entry.length === 0)) return false;
+  const numeric = entries.filter((entry) => /^\d+$/.test(entry));
+  return numeric.length === 0 ||
+    (numeric.length === entries.length && numeric.every((id) => Number(id) >= 1 && Number(id) <= 4094));
 };
 
 /**
- * ARUWLC-VAP-003: Virtual-AP should have VLAN assigned.
+ * ARUWLC-VAP-003: Virtual APs should have a valid VLAN assignment.
  */
 export const WlcVapVlan: IRule = {
   id: 'ARUWLC-VAP-003',
@@ -224,30 +229,29 @@ export const WlcVapVlan: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "vlan <id>" in the virtual-AP profile for proper network segmentation.',
+    remediation: 'Set "vlan" to an existing VLAN ID or name, or a comma-separated list of all IDs or all names. Confirm VLAN 1 is intended when using the default.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-
-    if (!hasChildCommand(node, 'vlan')) {
-      return {
-        passed: false,
-        message: `Virtual-AP "${profileName}" has no VLAN assigned.`,
-        ruleId: 'ARUWLC-VAP-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const profileName = virtualApName(node);
+    if (!profileName) return [];
+    const profile = `Virtual AP "${profileName}"`;
+    const assignment = wlcAssignment(node.children, 'vlan');
+    if (assignment.kind === 'default') {
+      // An adjacent unindented vlan can be a global declaration or a
+      // flattened profile assignment. A delimiter or outdent ends the profile.
+      const last = node.children.at(-1) ?? node;
+      const doc = documentOf(context);
+      const position = doc?.memo(wlcStatementPositions).get(last);
+      const next = position === undefined ? undefined : doc?.statements()[position + 1];
+      if (next && !last.indent && !next.indent && next.loc.startLine === last.loc.endLine + 1 && matchesWlcAssignment(next, 'vlan')) {
+        return failAt('ARUWLC-VAP-003', next, `${profile} is followed by an unindented VLAN command. Verify whether it belongs to the profile or the global configuration.`, 'info');
+      }
+      return passAt('ARUWLC-VAP-003', node, `${profile} uses default VLAN 1.`, context);
     }
-
-    return {
-      passed: true,
-      message: 'Virtual-AP has VLAN assigned.',
-      ruleId: 'ARUWLC-VAP-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    if (assignment.kind === 'invalid' || !validVapVlanList(assignment.value)) {
+      return failAt('ARUWLC-VAP-003', assignment.node, `${profile} must specify VLAN IDs from 1 to 4094 or VLAN names. Separate multiple entries with commas and use one type.`, 'warning');
+    }
+    return passAt('ARUWLC-VAP-003', node, `${profile} specifies VLAN assignment "${assignment.value}".`, context);
   },
 };
 
@@ -614,8 +618,36 @@ export const WlcArmProfile: IRule = {
   },
 };
 
+/** Recover radio settings from contiguous flat exports, including unmodeled radio headers. */
+const radioProfileStatements = (node: ConfigNode, context: Context): readonly ConfigNode[] => {
+  const doc = documentOf(context);
+  if (!doc) return node.children;
+  const start = doc.memo(wlcStatementPositions).get(node);
+  if (start === undefined) return node.children;
+
+  const statements: ConfigNode[] = [];
+  const ordered = doc.statements();
+  let nextLine = node.loc.endLine + 1;
+  for (let index = start + 1; index < ordered.length; index++) {
+    const child = ordered[index]!;
+    const gap = child.loc.startLine !== nextLine;
+    if (child.indent) {
+      if (doc.parentOf(child) !== node) break;
+      const separated = gap && doc.lines().slice(nextLine - doc.startLine, child.loc.startLine - doc.startLine)
+        .some((line) => line.trim() !== '');
+      if (separated) break;
+    } else {
+      const option = textOf(child).replace(/^no /, '').split(' ')[0];
+      if (gap || (!matchesWlcAssignment(child, 'arm-profile') && !flatRadioOptions.has(option ?? ''))) break;
+    }
+    statements.push(child);
+    nextLine = child.loc.endLine + 1;
+  }
+  return statements;
+};
+
 /**
- * ARUWLC-RF-002: Radio profiles should have ARM profile assigned.
+ * ARUWLC-RF-002: Check ARM assignments on AOS 8 radio profiles that support them.
  */
 export const WlcRadioArmProfile: IRule = {
   id: 'ARUWLC-RF-002',
@@ -626,42 +658,23 @@ export const WlcRadioArmProfile: IRule = {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Add "arm-profile <name>" to radio profiles for adaptive radio management.',
+    remediation: 'Verify the effective ARM profile on the controller. Use "arm-profile <name>" in the radio profile when an explicit assignment is needed.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const kind = rfHeader.exec(textOf(node))?.[1];
+    if (node.indent || !kind || kind === 'arm-profile') return [];
 
-    // Check for radio profiles (dot11a or dot11g)
-    if (!nodeId.includes('radio-profile')) {
-      return {
-        passed: true,
-        message: 'Not a radio profile.',
-        ruleId: 'ARUWLC-RF-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    const assignment = wlcAssignment(radioProfileStatements(node, context), 'arm-profile');
+    if (assignment.kind === 'invalid') {
+      return failAt('ARUWLC-RF-002', assignment.node, 'The arm-profile setting must name one ARM profile.', 'info');
     }
-
-    if (!hasChildCommand(node, 'arm-profile')) {
-      return {
-        passed: false,
-        message: 'Radio profile has no ARM profile assigned.',
-        ruleId: 'ARUWLC-RF-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    if (assignment.kind === 'value') {
+      return passAt('ARUWLC-RF-002', node, `Radio profile specifies ARM profile "${assignment.value}".`, context);
     }
-
-    return {
-      passed: true,
-      message: 'Radio profile has ARM profile assigned.',
-      ruleId: 'ARUWLC-RF-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    if (kind === 'dot11-6ghz-radio-profile') {
+      return failAt('ARUWLC-RF-002', node, '6 GHz radio profile has no explicit ARM assignment. Verify the effective ARM profile on the controller.', 'info');
+    }
+    return passAt('ARUWLC-RF-002', node, 'Radio profile uses the documented default ARM assignment.', context);
   },
 };
 

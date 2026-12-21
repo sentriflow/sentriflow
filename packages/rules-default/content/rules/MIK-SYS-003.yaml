@@ -1,10 +1,10 @@
 title: "No configured source of upstream DNS servers"
 checks: |
-  Looks for a nonempty `servers` setting in `/ip dns`, an enabled DHCP client `add` without `use-peer-dns=no`, or an enabled PPPoE client `add` with `use-peer-dns=yes`. An export with at least one recognized RouterOS menu and none of these DNS sources produces an informational finding. The check uses the settings without testing a lookup or inspecting leases.
+  Looks for static upstream `servers` or an HTTPS endpoint in `use-doh-server` under `/ip dns`, an enabled DHCP client addition without `use-peer-dns=no`, or an enabled PPPoE client addition with `use-peer-dns=yes`. An export with a recognized RouterOS menu and none of these sources produces an informational finding. A configured DNS-over-HTTPS endpoint counts with a static bootstrap record. Reachability and actual DNS resolution require a local check.
 why: |
   A router can obtain resolvers from its provider or contact servers chosen by the operator. A DNS-over-HTTPS configuration can also use a static bootstrap record for its upstream host. Check which method the device uses before adding a resolver.
-knownIssue: |
-  The rule reports missing DNS servers for a DNS-over-HTTPS resolver that uses a static record for its upstream host and has no ordinary upstream server or qualifying network client.
+remediation: |
+  Configure at least one upstream DNS source. For DNS-over-HTTPS, verify the endpoint hostname resolves through an existing resolver or a static bootstrap record and test DNS resolution from the router.
 sources:
   - title: "MikroTik RouterOS, DNS"
     url: https://manual.mikrotik.com/docs/network-management/dns/

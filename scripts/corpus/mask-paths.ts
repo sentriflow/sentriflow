@@ -133,13 +133,13 @@ export function loadPathEngine(root: string = REPO_ROOT): Promise<PathEngine> {
   return engine;
 }
 
-/** Runs an ESM bundle in an empty context (no Node or DOM globals) and returns its exports, as tests/browser-bundle.test.ts does. */
+/** Runs an ESM bundle in a worker-like context with URL but no Node or DOM globals and returns its exports, as tests/browser-bundle.test.ts does. */
 const loadBundle = <T>(file: string): T => {
   const code = readFileSync(file, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
     const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
     return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
   });
-  const context = vm.createContext({});
+  const context = vm.createContext({ URL });
   vm.runInContext(code, context);
   return (context as { __bundle: T }).__bundle;
 };

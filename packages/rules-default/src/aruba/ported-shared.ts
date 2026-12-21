@@ -25,6 +25,20 @@ export const textOf = (node: ConfigNode): string => node.id.trim().replace(/\s+/
 /** Words of a statement, lower-cased, quotes removed. */
 export const wordsOf = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
 
+/** AOS-CX uses server groups for management and port access, with separate scopes. */
+export const usesAosCxRemoteManagementGroup = (
+  connectionType: string | undefined,
+  [method, ...groups]: string[],
+): boolean =>
+  Boolean(connectionType?.trim()) && connectionType !== 'port-access' && method === 'group' &&
+  groups.some((group) => group.trim() !== '' && group !== 'local');
+
+export const isAosCxRemoteLogin = (node: ConfigNode): boolean => {
+  const [aaa, authentication, login, connectionType, ...method] = wordsOf(node);
+  return aaa === 'aaa' && authentication === 'authentication' && login === 'login' &&
+    usesAosCxRemoteManagementGroup(connectionType, method);
+};
+
 export const passAt = (ruleId: string, node: ConfigNode, message: string, context: Context | undefined): RuleResult => ({
   passed: true,
   message,

@@ -122,7 +122,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NXOS-AAA-004` | cisco-nxos | error | Authentication | Login authentication must not fall back to no authentication (NX-OS) |
 | `NXOS-AAA-005` | cisco-nxos | warning | Logging | AAA accounting must be sent to a server group (NX-OS) |
 | `NXOS-AAA-006` | cisco-nxos | info | Authentication | Commands must be authorised by TACACS+ when TACACS+ handles login (NX-OS) |
-| `NXOS-AAA-007` | cisco-nxos | error | Authentication | TACACS+ and RADIUS servers must have a shared key (NX-OS) |
+| `NXOS-AAA-007` | cisco-nxos | error | Authentication | NX-OS AAA servers must have a shared key or use certificate-based TACACS+ over TLS |
 | `NXOS-AAA-008` | cisco-nxos | info | Logging | Failed login attempts must be logged (NX-OS) |
 | `NXOS-LOG-001` | cisco-nxos | warning | Logging | System messages must be sent to a remote syslog server (NX-OS) |
 | `NXOS-LOG-002` | cisco-nxos | info | Logging | Log timestamps must have millisecond precision (NX-OS) |
@@ -535,7 +535,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-SEC-001` | huawei-vrp | error | Authentication | Secrets must not be stored with "simple"/"plain"; SNMP communities need "cipher", local users "irreversible-cipher" |
 | `MIK-SYS-001` | mikrotik-routeros | warning | Documentation | - |
 | `MIK-SYS-002` | mikrotik-routeros | warning | Time-Synchronization | The NTP client should be enabled so logs and certificates use the correct time. |
-| `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have DNS servers, configured or learned from a DHCP or PPPoE client. |
+| `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have a configured upstream DNS source. |
 | `MIK-SEC-001` | mikrotik-routeros | warning | Service-Hardening | - |
 | `MIK-SEC-002` | mikrotik-routeros | info | Documentation | SSH on a non-standard port reduces automated login attempts. |
 | `MIK-SEC-003` | mikrotik-routeros | warning | Session-Management | The Winbox service should accept connections only from management networks. |
@@ -557,7 +557,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `MIK-FW-004` | mikrotik-routeros | warning | Network-Segmentation | Each filtering chain should accept established and related connections before its default drop rule. |
 | `MIK-FW-005` | mikrotik-routeros | warning | Network-Segmentation | Packets in the invalid connection state should be dropped. |
 | `MIK-FW-006` | mikrotik-routeros | warning | Network-Segmentation | A RAW table in use should drop bogon or spoofed source addresses in prerouting, before connection tracking. |
-| `MIK-FW-007` | mikrotik-routeros | error | Network-Segmentation | A forward chain should end in a drop rule (default deny). |
+| `MIK-FW-007` | mikrotik-routeros | error | Network-Segmentation | A configured IPv4 forward chain should have a blocking entry beyond an invalid-state drop. |
 | `MIK-FW-008` | mikrotik-routeros | info | Logging | Drop rules should log so blocked traffic can be investigated. |
 | `MIK-NAT-001` | mikrotik-routeros | warning | Network-Segmentation | A masquerade rule should name its WAN interface or interface list. |
 | `MIK-NAT-002` | mikrotik-routeros | warning | Network-Segmentation | A dst-nat rule should match a destination address, port or inbound interface, not all traffic. |

@@ -654,6 +654,49 @@ describe('Huawei ported rules', () => {
   });
 
   describe('HUAWEI-OSPF-003: OSPF Area Authentication', () => {
+    test('OSPFv3 area and process authentication require a complete, enabled setting', () => {
+      const head = 'ospfv3 1\n router-id 192.0.2.1\n';
+      const area = ' area 10.0.0.0\n';
+      for (const config of [
+        head + area + '  ipsec sa sa2\n',
+        head + ' ipsec sa sa1\n' + area,
+        head + ' authentication-mode hmac-sha256 key-id 10 cipher example-key\n' + area,
+      ]) {
+        expect(failuresOf(OspfAreaAuthenticationRequired, config)).toEqual([]);
+      }
+      for (const config of [
+        head + area,
+        head + area + '  ipsec sa sa2\n  undo ipsec sa\n',
+        head + area + '  ipsec sa\n',
+      ]) {
+        const f = failuresOf(OspfAreaAuthenticationRequired, config);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.message).toContain('OSPFv3 area 10.0.0.0');
+      }
+    });
+
+    test('OSPFv3 considers only interfaces in the matching OSPFv3 process and area', () => {
+      const area = 'ospfv3 1\n area 10.0.0.0\n';
+      const intf = 'interface Vlanif10\n ospfv3 1 area 10.0.0.0\n';
+      const other = 'interface Vlanif20\n ospf enable 1 area 10.0.0.0\n ospfv3 2 area 10.0.0.0\n#\n';
+      const config = intf + ' ospfv3 ipsec sa sa3\n#\n' + other + area;
+      expect(failuresOf(OspfAreaAuthenticationRequired, config)).toEqual([]);
+      expect(failuresOf(OspfAreaAuthenticationRequired, config.replace('ipsec sa sa3', 'authentication-mode hmac-sha256 key-id 10 cipher test-key')))
+        .toEqual([]);
+      expect(failuresOf(OspfAreaAuthenticationRequired, config.replace('ospfv3 1 area', 'ospfv3 2 area'))).toHaveLength(1);
+      expect(failuresOf(OspfAreaAuthenticationRequired, config.replace('ospf enable 1 area', 'ospfv3 1 area').replace(' ospfv3 2 area 10.0.0.0\n', ''))).toHaveLength(1);
+      expect(failuresOf(OspfAreaAuthenticationRequired, config.replace(' ospfv3 1 area', ' ospf enable 1 area'))).toHaveLength(1);
+    });
+
+    test('an interface override takes precedence over the final area setting', () => {
+      const area = 'ospf 1\n area 0\n  authentication-mode simple cipher test-key\n  authentication-mode hmac-sha256\n';
+      const intf = 'interface Vlanif10\n ospf enable 1 area 0.0.0.0\n';
+      expect(failuresOf(OspfAreaAuthenticationRequired, intf + '#\n' + area)).toEqual([]);
+      expect(failuresOf(OspfAreaAuthenticationRequired, intf + ' ospf authentication-mode null\n#\n' + area)).toHaveLength(1);
+      expect(failuresOf(OspfAreaAuthenticationRequired, intf + ' ospf authentication-mode null\n undo ospf authentication-mode\n#\n' + area)).toEqual([]);
+      expect(failuresOf(OspfAreaAuthenticationRequired, intf + '#\n' + area + '  undo authentication-mode\n')).toHaveLength(1);
+    });
+
     test('plain-text (simple) area authentication fails', () => {
       const config = `ospf 1
  area 0.0.0.0

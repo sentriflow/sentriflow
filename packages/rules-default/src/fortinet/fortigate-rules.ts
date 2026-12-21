@@ -161,15 +161,27 @@ export const HostnameRequired: IRule = {
   },
 };
 
-/**
- * The NTP server entries of a `config system ntp` block (FGT-SYS-002,
- * FGT-SYS-009): the `edit` entries of every direct `config ntpserver`
- * subsection, after those placed directly in the block.
- */
-const ntpServerEntries = (node: ConfigNode): ConfigNode[] => [
-  ...getEditEntries(node),
-  ...node.children.filter((child) => normaliseId(child) === 'config ntpserver').flatMap((section) => getEditEntries(section)),
-];
+// A command sequence may reopen a numbered entry. Replay scalar settings
+// in order within one table and scope. edit 0 allocates a new entry each time.
+// Keep the original edit as the anchor and never mutate the parsed tree.
+const numberedEntries = (entries: ConfigNode[]): ConfigNode[] => {
+  const groups = new Map<string | ConfigNode, ConfigNode>();
+  for (const entry of entries) {
+    const name = getEditEntryName(entry);
+    const key = /^[1-9]\d*$/.test(name) ? name : entry;
+    const existing = groups.get(key);
+    if (existing) {
+      for (const field of entry.children) existing.children.push(field);
+    } else {
+      groups.set(key, { ...entry, children: [...entry.children] });
+    }
+  }
+  return [...groups.values()];
+};
+
+const ntpServerEntries = (node: ConfigNode): ConfigNode[] =>
+  numberedEntries(node.children.flatMap((child) =>
+    normaliseId(child) === 'config ntpserver' ? getEditEntries(child) : /^edit\s/i.test(child.id) ? [child] : []));
 
 /**
  * FGT-SYS-002: NTP must be configured for time synchronization
@@ -217,14 +229,7 @@ export const NtpRequired: IRule = {
     }
 
     // Custom servers live under "config ntpserver", in one or more subsections
-    const ntpservers = ntpServerEntries(node);
-    const hasServer = ntpservers.some((entry) => {
-      const command = entry.children?.find((child) => /^set\s+server\s+.+$/i.test(child?.id ?? ''));
-      if (!command) return false;
-      // Words retain empty quotes, so they cannot hide extra operands in this scalar setting.
-      const words = command.words?.length ? command.words : lexLine(command.id).words;
-      return words.length === 3 && !!words[2]?.text.trim();
-    });
+    const hasServer = ntpServerEntries(node).some((entry) => !!readScalarSetting(entry, 'server'));
     if (!hasServer) {
       return {
         passed: false,
@@ -1560,6 +1565,9 @@ const broadService = (name: string, lookup: ServiceLookup, path: Set<string>): s
 };
 
 /** Security-policy settings that name applications, whose default ports the policy can enforce. */
+const usesInternetService = (policy: ConfigNode): boolean =>
+  ['internet-service', 'internet-service6'].some((key) => isFeatureEnabled(readScalarSetting(policy, key)));
+
 const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group'] as const;
 
 /**
@@ -1569,9 +1577,9 @@ const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group'] as c
  * `config firewall security-policy`, and `config firewall consolidated policy`
  * (consolidated mode in 6.2 and 6.4.0, with the same status, action, service
  * and service-negate settings as the policy table; its references give no
- * defaults, so the policy table's apply, except for action: an entry there
- * with no action that would otherwise be reported gets an `info` that its
- * action could not be confirmed). The last direct `set` or `unset` of
+ * defaults, so the policy table's apply for status and service-negate. An
+ * entry with no action that would otherwise be reported gets an `info`, as
+ * does one with neither action nor service, whose defaults are both unknown). The last direct `set` or `unset` of
  * status, action and service-negate wins (defaults enable, deny and disable);
  * the service list is read in order, with quoted names kept whole. With
  * service-negate enabled the policy matches every service not listed, so it
@@ -1629,6 +1637,10 @@ export const NoAnyServicePolicy: IRule = {
 
       const services = readListSetting(policy, 'service') ?? [];
       const policyId = getEditEntryName(policy);
+      if (unknownAction && services.length === 0) {
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} has no effective action or service list. The FortiOS 6.2.9 and 6.4.0 CLI references give neither default, so the rule could not confirm whether the entry allows traffic or which services it matches. Check the effective action and services on the device.`, 'info'));
+        continue;
+      }
       const unconfirmed = (what: string, advice: string): RuleResult =>
         offenderResult(
           'FGT-POL-005',
@@ -1645,10 +1657,14 @@ export const NoAnyServicePolicy: IRule = {
         }
         continue;
       }
+      if (kind === 'Consolidated policy' && services.length === 0 && !usesInternetService(policy)) {
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) has no service list. The consolidated policy references give no default service. Verify the effective services on the device.`, 'info'));
+        continue;
+      }
       if (security && services.length === 0) {
         const named = APPLICATION_MATCH_KEYS.some((key) => (readListSetting(policy, key) ?? []).length > 0);
         const urls = (readListSetting(policy, 'url-category') ?? []).length > 0;
-        const internet = ['internet-service', 'internet-service6'].some((key) => isFeatureEnabled(readScalarSetting(policy, key)));
+        const internet = usesInternetService(policy);
         if (!named && !internet) {
           findings.push(offenderResult('FGT-POL-005', policy, urls
             ? `${kind} ${policyId} (action ${action}) names a URL category but no service and no application, application category or application group. No Fortinet document read says which services a policy that matches only by URL category allows; with no application there are no default ports to enforce, so it may allow every service. Name the services or applications it should allow.`
@@ -2004,26 +2020,32 @@ const cloudOverrideResult = (node: ConfigNode, block: string, context: Context |
   );
 };
 
-/** `ssl-min-proto-version` values below TLS 1.2 (the 6.0.5 to 8.0.0 references offer SSLv3, TLSv1 and TLSv1-1). */
-const WEAK_LOG_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1', 'tlsv1-0', 'tlsv1-1']);
+/** The documented minimum protocol spellings, ignoring case. */
+const WEAK_LOG_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1', 'tlsv1-1']);
+const STRONG_LOG_TLS_VERSIONS: ReadonlySet<string> = new Set(['tlsv1-2', 'tlsv1-3']);
 
 /**
- * Why a log destination accepts a protocol below TLS 1.2, for a message, or
- * undefined. Its own `ssl-min-proto-version` decides; `default`, also the
- * default value, follows `ssl-min-proto-version` in `config system global`
- * (CLI reference 6.0.5 to 8.0.0), whose default is TLSv1-2 (6.0.0 to 8.0.0),
- * so only a global value below TLS 1.2 is reported through it.
+ * The destination's minimum protocol, or the global value when the destination
+ * inherits it. Missing global values take the documented TLSv1-2 default.
+ * An unrecognized explicit value leaves the effective floor unconfirmed.
  */
-const weakLogTls = (node: ConfigNode, context: Context | undefined): string | undefined => {
+const logTlsConcern = (node: ConfigNode, context: Context | undefined): { text: string; level: 'warning' | 'info' } | undefined => {
   const own = readScalarSetting(node, 'ssl-min-proto-version');
-  if (own !== undefined && !equalsIgnoreCase(own, 'default')) {
-    return WEAK_LOG_TLS_VERSIONS.has(own.toLowerCase()) ? `accepts protocol versions below TLS 1.2 (ssl-min-proto-version ${own})` : undefined;
+  const inherits = own === undefined || equalsIgnoreCase(own, 'default');
+  const global = inherits ? blockIndexOf(context)?.anchor : undefined;
+  const protocol = inherits ? global && readScalarSetting(global, 'ssl-min-proto-version') : own;
+  if (protocol === undefined || STRONG_LOG_TLS_VERSIONS.has(protocol.toLowerCase())) return undefined;
+  if (WEAK_LOG_TLS_VERSIONS.has(protocol.toLowerCase())) {
+    const value = own === undefined ? 'is not set, and its default' : own;
+    const basis = inherits
+      ? `ssl-min-proto-version ${value} follows ssl-min-proto-version ${protocol} in config system global`
+      : `ssl-min-proto-version ${protocol}`;
+    return { text: `accepts protocol versions below TLS 1.2 (${basis})`, level: 'warning' };
   }
-  const global = blockIndexOf(context)?.anchor;
-  const inherited = global ? readScalarSetting(global, 'ssl-min-proto-version') : undefined;
-  if (inherited === undefined || !WEAK_LOG_TLS_VERSIONS.has(inherited.toLowerCase())) return undefined;
-  const value = own === undefined ? 'is not set, and its default' : `${own}`;
-  return `accepts protocol versions below TLS 1.2 (ssl-min-proto-version ${value} follows ssl-min-proto-version ${inherited} in config system global)`;
+  const source = inherits
+    ? 'inherits an unrecognized ssl-min-proto-version from "config system global"'
+    : 'sets its ssl-min-proto-version to an unrecognized value';
+  return { text: `${source}, so its minimum TLS version could not be confirmed`, level: 'info' };
 };
 
 /**
@@ -2044,7 +2066,7 @@ const weakLogTls = (node: ConfigNode, context: Context | undefined): string | un
  * FortiAnalyzer, or another off value) fails on every destination.
  * `certificate-verification` (FortiAnalyzer and FortiAnalyzer Cloud, default
  * enable in the 6.4.16 to 8.0.0 references) turned off, and a minimum
- * protocol below TLS 1.2 (weakLogTls), fail where the destination encrypts.
+ * protocol below TLS 1.2 (logTlsConcern), fail where the destination encrypts.
  * WebTrends has no encryption setting, so an enabled WebTrends destination
  * fails. The VDOM override blocks of FortiAnalyzer Cloud and FortiCloud have
  * no encryption setting either: an enabled one in use gets an `info`
@@ -2112,11 +2134,14 @@ export const LogTransportEncrypted: IRule = {
       channel.push(`does not verify the collector's certificate (certificate-verification ${verification}), so it does not confirm whom it sends logs to`);
       fixes.push('certificate-verification enable');
     }
-    const tls = weakLogTls(node, context);
-    if (tls) {
-      channel.push(tls);
+    const tls = logTlsConcern(node, context);
+    if (tls?.level === 'warning') {
+      channel.push(tls.text);
       fixes.push('ssl-min-proto-version TLSv1-2 or later');
     }
+    const tlsUnconfirmed = () => tls?.level === 'info'
+      ? fgtResult(id, node, false, `Log destination "${block}" ${tls.text}. Check the device export and use a documented value such as TLSv1-2.`, 'info')
+      : undefined;
     const channelFinding = (): RuleResult =>
       fgtResult(id, node, false, `Log destination "${block}" ${channel.join('; it also ')}. Use ${fixes.join(', ')}.`, 'warning');
 
@@ -2136,12 +2161,14 @@ export const LogTransportEncrypted: IRule = {
         );
       }
       if (channel.length > 0) return channelFinding();
-      return fgtResult(id, node, true, `Log destination "${block}" sends logs over TLS (mode reliable, enc-algorithm ${algorithm}).`, 'info');
+      return tlsUnconfirmed() ?? fgtResult(id, node, true, `Log destination "${block}" sends logs over TLS (mode reliable, enc-algorithm ${algorithm}).`, 'info');
     }
 
     if (cloud || fortiCloud) {
       if (off) return fgtResult(id, node, false, `Log destination "${block}" ${unencrypted}. Use enc-algorithm high or high-medium.`, 'warning');
       if (channel.length > 0) return channelFinding();
+      const tlsFinding = tlsUnconfirmed();
+      if (tlsFinding) return tlsFinding;
       const unconfirmed = cloud
         ? 'FortiAnalyzer Cloud has no reliable setting in the FortiOS CLI reference, and Fortinet\'s documents disagree on whether FortiAnalyzer log traffic is encrypted without it'
         : 'FortiCloud has no reliable setting in the FortiOS CLI reference, and the Fortinet sentence that says FortiCloud traffic is encrypted by default says the same of FortiAnalyzer, which the FortiAnalyzer administration guide contradicts';
@@ -2171,7 +2198,7 @@ export const LogTransportEncrypted: IRule = {
       const fix = steps.length > 0 ? `${steps.join(' and ')}${more.length > 0 ? `, with ${more.join(' and ')}` : ''}` : `use ${more.join(' and ')}`;
       return fgtResult(id, node, false, `Log destination "${block}" ${missing.join('; it also ')}. ${fix.charAt(0).toUpperCase()}${fix.slice(1)}.`, 'warning');
     }
-    return fgtResult(id, node, true, `Log destination "${block}" uses reliable logging with enc-algorithm ${algorithm}${note}.`, 'info');
+    return tlsUnconfirmed() ?? fgtResult(id, node, true, `Log destination "${block}" uses reliable logging with enc-algorithm ${algorithm}${note}.`, 'info');
   },
 };
 
@@ -2355,6 +2382,12 @@ const LOG_SEVERITY_RANK: ReadonlyMap<string, number> = new Map(
 );
 const INFORMATION_RANK = 6;
 
+const logFilterBlocks = (index: LogDeviceIndex, scope: string | undefined, block: string): LogBlock[] => {
+  const all = index.filters.get(block) ?? [];
+  const own = all.filter((entry) => entry.vdom === scope);
+  return own.length > 0 ? own : all.filter((entry) => entry.vdom === undefined);
+};
+
 interface DroppingFilter {
   block: string;
   severity: string;
@@ -2373,9 +2406,7 @@ interface DroppingFilter {
  */
 const droppingFilter = (index: LogDeviceIndex, scope: string | undefined, slot: string, override: boolean): DroppingFilter | undefined => {
   const block = `config log ${slot} ${override ? 'override-filter' : 'filter'}`;
-  const all = index.filters.get(block) ?? [];
-  const own = all.filter((b) => b.vdom === scope);
-  const blocks = own.length > 0 ? own : all.filter((b) => b.vdom === undefined);
+  const blocks = logFilterBlocks(index, scope, block);
   const severity = readAcrossBlocks(blocks, 'severity')?.toLowerCase();
   const rank = severity === undefined ? undefined : LOG_SEVERITY_RANK.get(severity);
   const last = blocks[blocks.length - 1];
@@ -2385,6 +2416,38 @@ const droppingFilter = (index: LogDeviceIndex, scope: string | undefined, slot: 
 
 const filterReason = (filter: DroppingFilter): string =>
   `its filter keeps only messages of severity ${filter.severity} and above (${filter.block} severity ${filter.severity}), so it drops information-level events`;
+
+interface UnconfirmedLogFilter extends LogBlock {
+  text: string;
+}
+
+/** A filter expression that may affect event records, or a severity outside the documented values. */
+const unconfirmedLogFilter = (index: LogDeviceIndex, scope: string | undefined, slot: string, override: boolean): UnconfirmedLogFilter | undefined => {
+  const block = `config log ${slot} ${override ? 'override-filter' : 'filter'}`;
+  const blocks = logFilterBlocks(index, scope, block);
+  const last = blocks.at(-1);
+  if (!last) return undefined;
+  const severity = readAcrossBlocks(blocks, 'severity');
+  if (severity !== undefined && !LOG_SEVERITY_RANK.has(severity.toLowerCase())) {
+    return { ...last, text: `${block} sets an unrecognized severity` };
+  }
+  if (readAcrossBlocks(blocks, 'filter')) {
+    return { ...last, text: `${block} has a legacy filter expression that may affect event logging` };
+  }
+  const edits = blocks.flatMap(({ node }) => node.children
+    .filter((child) => normaliseId(child) === 'config free-style')
+    .flatMap(getEditEntries));
+  const eventFilter = numberedEntries(edits).find((entry) => {
+    const category = readScalarSetting(entry, 'category');
+    return (!category || equalsIgnoreCase(category, 'event')) && !!readScalarSetting(entry, 'filter');
+  });
+  if (eventFilter) {
+    const mode = readScalarSetting(eventFilter, 'filter-type')?.toLowerCase();
+    const operation = mode === 'include' || mode === 'exclude' ? ` (${mode})` : '';
+    return { node: eventFilter, vdom: last.vdom, text: `${block} has a free-style filter${operation} that may affect event logging` };
+  }
+  return undefined;
+};
 
 /** The FortiOS release of the configuration and, when it is unknown, why; for the memory filter default. */
 interface ReleaseView {
@@ -2402,9 +2465,8 @@ interface ReleaseView {
  * 7.0 the tip does not apply and the default is information.
  */
 const memoryFilterDispute = (index: LogDeviceIndex, scope: string | undefined, view: ReleaseView): string | undefined => {
-  const all = index.filters.get('config log memory filter') ?? [];
-  const own = all.filter((b) => b.vdom === scope);
-  if (readAcrossBlocks(own.length > 0 ? own : all.filter((b) => b.vdom === undefined), 'severity') !== undefined) return undefined;
+  const blocks = logFilterBlocks(index, scope, 'config log memory filter');
+  if (readAcrossBlocks(blocks, 'severity') !== undefined) return undefined;
   if (view.release && view.release.major < 7) return undefined;
   const release = view.release ? `this configuration is ${releaseName(view.release)}` : view.unknownReason;
   return `config log memory filter sets no severity, and Fortinet's documents disagree on its default from FortiOS 7.0 (the 7.6.0 CLI reference gives information; a Fortinet technical tip says memory logging keeps only warning and above unless severity is set to information); ${release}`;
@@ -2429,39 +2491,45 @@ const noRemoteLogging = (notKept: ReadonlyArray<readonly [string, string]>): str
 };
 
 /** Why an enabled device keeps no records in a scope: not in use, no server, or a filter above information. */
-const whyNotKept = (index: LogDeviceIndex, scope: string | undefined, device: LogDevice, view: ReleaseView): string | undefined => {
+const whyNotKept = (index: LogDeviceIndex, scope: string | undefined, device: LogDevice): string | undefined => {
   const unused = destinationNotInUse(index, scope, device);
   if (unused) return unused;
   if (device.serverless) {
     return device.server === undefined ? 'no server (server has no default)' : `server ${device.server}, the unspecified address, which names no host`;
   }
   const filter = droppingFilter(index, scope, device.slot, device.override);
-  if (filter) return filterReason(filter);
-  return device.kind === 'memory' ? memoryFilterDispute(index, scope, view) : undefined;
+  return filter ? filterReason(filter) : undefined;
 };
 
 /** How a local log device (memory or disk) stands in a scope when it keeps no records. */
 type LocalState =
-  | { state: 'off' | 'filtered'; label: string; text: string; node: ConfigNode; vdom: string | undefined }
-  | { state: 'absent' | 'unset' | 'disputed'; label: string; text: string; node: ConfigNode | undefined; vdom: string | undefined };
+  | { state: 'off' | 'filtered' | 'uncertain-filter'; text: string; node: ConfigNode; vdom: string | undefined }
+  | { state: 'absent' | 'unset' | 'disputed'; text: string; node: ConfigNode | undefined; vdom: string | undefined };
 
 const localState = (index: LogDeviceIndex, scope: string | undefined, seen: readonly LogDevice[], kind: LogDeviceKind, block: string, view: ReleaseView): LocalState => {
   const blocks = seen.filter((d) => d.kind === kind);
   const at = blocks.find((d) => d.vdom === scope) ?? blocks[0];
   if (at && blocks.every((d) => isFeatureDisabled(d.status))) {
-    return { state: 'off', label: block, text: `${kind} logging is off (status disable)`, node: at.node, vdom: at.vdom };
+    return { state: 'off', text: `${kind} logging is off (status disable)`, node: at.node, vdom: at.vdom };
   }
   const filter = droppingFilter(index, scope, kind, false);
   if (filter) {
     const text = `${kind} logging drops information-level events (${filter.block} severity ${filter.severity} keeps only that severity and above)`;
-    return { state: 'filtered', label: block, text, node: at?.node ?? filter.node, vdom: at?.vdom ?? filter.vdom };
+    return { state: 'filtered', text, node: at?.node ?? filter.node, vdom: at?.vdom ?? filter.vdom };
   }
-  if (!at) return { state: 'absent', label: block, text: `${block} is not in the configuration`, node: undefined, vdom: undefined };
+  if (!at) return { state: 'absent', text: `${block} is not in the configuration`, node: undefined, vdom: undefined };
   const enabled = blocks.find((d) => isFeatureEnabled(d.status));
   const dispute = kind === 'memory' ? memoryFilterDispute(index, scope, view) : undefined;
-  if (enabled && dispute) return { state: 'disputed', label: block, text: `${block} has status enable, but ${dispute}`, node: enabled.node, vdom: enabled.vdom };
+  if (enabled) {
+    const uncertain = unconfirmedLogFilter(index, scope, kind, false);
+    if (uncertain) {
+      const details = dispute ? `${uncertain.text}. Also, ${dispute}` : uncertain.text;
+      return { ...uncertain, state: 'uncertain-filter', text: `${block} has status enable, but ${details}` };
+    }
+    if (dispute) return { state: 'disputed', text: `${block} has status enable, but ${dispute}`, node: enabled.node, vdom: enabled.vdom };
+  }
   const unset = blocks.find((d) => !isFeatureDisabled(d.status)) ?? at;
-  return { state: 'unset', label: block, text: `${block} does not set status`, node: unset.node, vdom: unset.vdom };
+  return { state: 'unset', text: `${block} does not set status`, node: unset.node, vdom: unset.vdom };
 };
 
 /**
@@ -2471,10 +2539,12 @@ const localState = (index: LogDeviceIndex, scope: string | undefined, seen: read
  * only its own. A device with `status enable` keeps records unless it is a
  * remote destination not in use (destinationNotInUse), one that needs a
  * server and has none (serverless), or one whose filter drops
- * information-level events (droppingFilter). Otherwise memory and disk
- * logging must each be explicitly off or filtered for a `warning`, and an
- * `info` says the rule could not confirm a device when either is left at its
- * model-dependent default. Returns the findings and the blocks found on.
+ * information-level events (droppingFilter). A filter expression that can
+ * affect events, or an unrecognized filter severity, leaves retention
+ * unconfirmed for that device. If no device can be confirmed, the rule
+ * reports uncertainty as `info`, including model-dependent local defaults.
+ * A `warning` requires memory and disk each to be off or filtered and no
+ * usable remote destination. Returns the findings and the blocks found on.
  */
 const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex, view: ReleaseView): { findings: RuleResult[]; on: string[] } => {
   const id = 'FGT-LOG-003';
@@ -2483,27 +2553,42 @@ const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex, view: Releas
   const scopes: (string | undefined)[] = index.vdoms.length > 0 ? index.vdoms : [undefined];
   for (const scope of scopes) {
     const seen = index.devices.filter((d) => (d.override ? d.vdom === scope : d.vdom === undefined || d.vdom === scope));
-    const enabled = seen.filter((d) => isFeatureEnabled(d.status)).map((d) => [d, whyNotKept(index, scope, d, view)] as const);
-    const kept = enabled.filter(([, reason]) => reason === undefined);
+    const enabled = seen.filter((d) => isFeatureEnabled(d.status)).map((device) => {
+      const reason = whyNotKept(index, scope, device);
+      const filter = reason ? undefined : unconfirmedLogFilter(index, scope, device.slot, device.override);
+      return { device, reason, filter };
+    });
+    const kept = enabled.filter(({ device, reason, filter }) =>
+      !reason && !filter && (device.kind !== 'memory' || !memoryFilterDispute(index, scope, view)));
     if (kept.length > 0) {
-      for (const [device] of kept) on.add(normaliseId(device.node));
+      for (const { device } of kept) on.add(normaliseId(device.node));
       continue;
     }
-    const remoteNotKept = enabled.flatMap(([d, reason]) => (d.kind === 'remote' && reason ? [[normaliseId(d.node), reason] as const] : []));
+    const remoteNotKept = enabled.flatMap(({ device, reason }) =>
+      device.kind === 'remote' && reason ? [[normaliseId(device.node), reason] as const] : []);
+    const remoteUnconfirmed = enabled.flatMap(({ device, filter }) =>
+      device.kind === 'remote' && filter
+        ? [{ ...filter, text: `${normaliseId(device.node)} has status enable, but ${filter.text}` }]
+        : []);
     const remoteNote = noRemoteLogging(remoteNotKept);
     const filtered = remoteNotKept.some(([, reason]) => reason.startsWith('its filter'));
     const locals = LOCAL_LOG_DEVICES.map(([kind, block]) => localState(index, scope, seen, kind, block, view));
     const where = scope === undefined ? '' : ` in VDOM "${scope}"`;
-    const unconfirmed = locals.filter((l) => l.state === 'absent' || l.state === 'unset' || l.state === 'disputed');
+    const localUnconfirmed = locals.filter((l) => l.state !== 'off' && l.state !== 'filtered');
+    const unconfirmed = [...localUnconfirmed, ...remoteUnconfirmed];
     if (unconfirmed.length > 0) {
       const notes = locals.filter((l) => l.state === 'filtered').map((l) => `; ${l.text}`).join('');
-      const models = unconfirmed.some((l) => l.state !== 'disputed')
+      const models = localUnconfirmed.some((l) => l.state === 'absent' || l.state === 'unset')
         ? ', and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models'
         : '';
-      const fix = unconfirmed.some((l) => l.state === 'disputed')
-        ? ' Under "config log memory filter", set "severity information", or set "status enable" on another log device that should keep the records.'
-        : ' Set "status enable" on the log device that should keep the records.';
-      const message = `Could not confirm that a log device keeps records${where}: ${unconfirmed.map((l) => l.text).join(' and ')}${models}${notes}, and ${remoteNote}.${fix}`;
+      const uncertainFilter = remoteUnconfirmed.length > 0 || localUnconfirmed.some((l) => l.state === 'uncertain-filter');
+      const fix = uncertainFilter
+        ? ' Check the effective filter on the device and verify that a log destination retains the required event records.'
+        : localUnconfirmed.some((l) => l.state === 'disputed')
+          ? ' Under "config log memory filter", set "severity information", or set "status enable" on another log device that should keep the records.'
+          : ' Set "status enable" on the log device that should keep the records.';
+      const remote = remoteUnconfirmed.length > 0 ? '' : `, and ${remoteNote}`;
+      const message = `Could not confirm that a log device keeps records${where}: ${unconfirmed.map((l) => l.text).join(' and ')}${models}${notes}${remote}.${fix}`;
       const at = unconfirmed.find((l) => l.node)?.node;
       findings.push(at ? offenderResult(id, at, message, 'info') : { ...offenderResult(id, anchor, message, 'info'), absent: true });
       continue;
@@ -2544,7 +2629,7 @@ export const EventLoggingEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Event, system and user authentication event logging should stay enabled, and at least one log device should keep the records.',
-    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting". Keep the device\'s filter "severity" at information or debug (for memory logging on FortiOS 7.0 and later, set it explicitly), and in a VDOM with "faz-override" or "syslog-override" enabled, configure its "override-setting" blocks.',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting". Keep the device\'s filter "severity" at information or debug (for memory logging on FortiOS 7.0 and later, set it explicitly), and in a VDOM with "faz-override" or "syslog-override" enabled, configure its "override-setting" blocks. If a destination has a free-style event filter or legacy filter expression, verify that it retains the required event records.',
     security: {
       cwe: ['CWE-778'],
     },
@@ -3547,6 +3632,15 @@ export const AdminHttpsTlsVersions: IRule = {
       );
     }
 
+    if (versions.length === 0) {
+      return fgtResult(
+        'FGT-MGMT-012',
+        node,
+        false,
+        'The commands leave an empty admin-https-ssl-versions list when applied in order. The effective HTTPS versions could not be confirmed. Check whether FortiOS accepted these commands and verify the resulting list on the device.',
+        'info'
+      );
+    }
     const weak = versions.filter((version) => WEAK_ADMIN_TLS_VERSIONS.has(version));
     if (weak.length === 0) {
       return fgtResult('FGT-MGMT-012', node, true, 'admin-https-ssl-versions allows no version older than TLS 1.2.', 'info');
@@ -4162,6 +4256,8 @@ const ntpKeyTypeDefault = (release: FortiosRelease | undefined): 'MD5' | 'disput
   return 'disputed';
 };
 
+const NON_MD5_NTP_KEY_TYPES: ReadonlySet<string> = new Set(['SHA1', 'SHA256', 'AES128']);
+
 /**
  * Whether an authenticated NTP server entry uses MD5, which RFC 8573
  * deprecates for NTP: the clause for the message, the finding's level and
@@ -4179,7 +4275,8 @@ const ntpMd5 = (entry: ConfigNode, context: Context | undefined): { text: string
   if (isFeatureEnabled(ntpv3)) {
     const fix = ntpKeyTypeFix(release, true);
     if (keyType !== undefined && !equalsIgnoreCase(keyType, 'md5')) {
-      return { text: `uses NTPv3 (ntpv3 ${ntpv3}), which supports only MD5 authentication, so its key-type ${keyType} does not work`, level: 'warning', fix };
+      const setting = NON_MD5_NTP_KEY_TYPES.has(keyType.toUpperCase()) ? `key-type ${keyType}` : 'unrecognized key-type';
+      return { text: `uses NTPv3 (ntpv3 ${ntpv3}), which supports only MD5 authentication, so its ${setting} does not work`, level: 'warning', fix };
     }
     return { text: `authenticates with MD5 (ntpv3 ${ntpv3}, and NTPv3 supports only MD5)`, level: 'warning', fix };
   }
@@ -4199,6 +4296,23 @@ const ntpMd5 = (entry: ConfigNode, context: Context | undefined): { text: string
     level: 'info',
     fix,
   };
+};
+
+/** Explicit key types outside the published options leave authentication unconfirmed. */
+const unconfirmedNtpKeyType = (entry: ConfigNode, context: Context | undefined): string | undefined => {
+  const keyType = readScalarSetting(entry, 'key-type')?.toUpperCase();
+  if (keyType === undefined || keyType === 'MD5') return undefined;
+  if (!NON_MD5_NTP_KEY_TYPES.has(keyType)) return 'sets an unrecognized key-type';
+  const release = releaseOf(context);
+  if (release === undefined) {
+    return keyType === 'AES128' ? `sets key-type AES128, which the FortiOS 8.0 CLI reference documents, and ${unknownReleaseReason(context)}` : undefined;
+  }
+  const beforeSha1 = release.major < 6 || (release.major === 6 && release.minor < 2);
+  const beforeSha256 = beforeSha1 || ntpKeyTypeDefault(release) === 'disputed';
+  if (beforeSha1 || (keyType === 'SHA256' && beforeSha256) || (keyType === 'AES128' && release.major < 8)) {
+    return `sets key-type ${keyType}, which is outside the documented options for ${releaseName(release)}`;
+  }
+  return undefined;
 };
 
 /**
@@ -4229,7 +4343,7 @@ const ntpKeyTypeFix = (release: FortiosRelease | undefined, ntpv3On: boolean): s
  * each `config ntpserver` entry (CLI Reference 6.2-8.0), and every direct
  * `config ntpserver` subsection is read, with entries placed directly in the
  * block. `key-id` must name a usable key (unusableNtpKeyId), and the key type
- * must not be MD5 (ntpMd5). They serve custom servers only, and the
+ * must be supported and stronger than MD5. They serve custom servers only, and the
  * block-level key settings serve the FortiGate's own NTP server
  * (server-mode). No Fortinet document read offers or describes
  * authentication of the FortiGuard servers, so `type fortiguard` (the
@@ -4302,6 +4416,11 @@ export const NtpServerAuthentication: IRule = {
         );
       } else if (md5) {
         findings.push(offenderResult(id, entry, `${label} ${md5.text}, and RFC 8573 deprecates MD5 for NTP authentication. ${md5.fix}`, md5.level));
+      } else {
+        const unconfirmed = unconfirmedNtpKeyType(entry, context);
+        if (unconfirmed) {
+          findings.push(offenderResult(id, entry, `${label} ${unconfirmed}. The rule could not confirm which authentication type the device uses. Check the export and use a type documented for the FortiOS release that also matches the server.`, 'info'));
+        }
       }
     }
 

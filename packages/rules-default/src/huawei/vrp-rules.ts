@@ -1538,38 +1538,80 @@ const normaliseAreaId = (area: string): string => {
   return area;
 };
 
+interface OspfAuthentication {
+  mode?: string;
+  ipsec?: true;
+}
+
+/** Authentication settings in a process, area or interface view. */
+const ospfAuthentication = (node: ConfigNode, prefix: '' | 'ospf ' | 'ospfv3 ', ipsec: boolean): OspfAuthentication => {
+  const auth: OspfAuthentication = {};
+  for (const child of node.children) {
+    const line = lineOf(child);
+    if (new RegExp(`^undo ${prefix}authentication-mode(?: |$)`, 'i').test(line)) {
+      delete auth.mode;
+    } else {
+      auth.mode = authModeOf(line, `${prefix}authentication-mode`) ?? auth.mode;
+    }
+    if (!ipsec) continue;
+    if (new RegExp(`^undo ${prefix}ipsec sa(?: |$)`, 'i').test(line)) delete auth.ipsec;
+    else if (new RegExp(`^${prefix}ipsec sa \\S+`, 'i').test(line)) auth.ipsec = true;
+  }
+  return auth;
+};
+
+interface OspfProcess {
+  version: 'ospf' | 'ospfv3';
+  id: string;
+  auth: OspfAuthentication;
+}
+
+interface OspfInterface {
+  addresses: number[];
+  v2Area?: { process: string; area: string };
+  v3Areas: Map<string, string>;
+  v2Auth: OspfAuthentication;
+  v3Auth: OspfAuthentication;
+}
+
 interface OspfIndex {
-  /** Process id of each `area` node under `ospf <id>`. */
-  processOfArea: Map<ConfigNode, string>;
-  /** Interfaces: addresses, `ospf enable <proc> area <area>`, interface authentication. */
-  interfaces: { addresses: number[]; enable?: { process: string; area: string }; authMode?: string }[];
+  processOfArea: Map<ConfigNode, OspfProcess>;
+  interfaces: OspfInterface[];
 }
 
 const buildOspfIndex = (nodes: readonly ConfigNode[]): OspfIndex => {
-  const processOfArea = new Map<ConfigNode, string>();
-  const interfaces: OspfIndex['interfaces'] = [];
+  const processOfArea = new Map<ConfigNode, OspfProcess>();
+  const interfaces: OspfInterface[] = [];
   for (const node of nodes) {
-    const ospf = /^ospf\s+(\d+)/i.exec(node.id);
-    if (ospf?.[1]) {
+    const process = /^(ospfv3|ospf)\s+(\d+)(?:\s|$)/i.exec(node.id);
+    if (process?.[2]) {
+      const version = process[1]?.toLowerCase() === 'ospfv3' ? 'ospfv3' : 'ospf';
+      const entry = { version, id: process[2], auth: version === 'ospfv3' ? ospfAuthentication(node, '', true) : {} } as const;
       for (const child of node.children) {
-        if (/^area\s+\S+/i.test(child.id)) processOfArea.set(child, ospf[1]);
+        if (/^area\s+\S+/i.test(child.id)) processOfArea.set(child, entry);
       }
     }
-    if (startsWithIgnoreCase(node.id, 'interface ')) {
-      const addresses: number[] = [];
-      let enable: { process: string; area: string } | undefined;
-      let authMode: string | undefined;
-      for (const child of node.children) {
-        const text = lineOf(child);
-        const address = /^ip\s+address\s+(\d+\.\d+\.\d+\.\d+)\s/i.exec(text)?.[1];
-        const addressInt = address ? ipToInt(address) : undefined;
-        if (addressInt !== undefined) addresses.push(addressInt);
-        const en = /^ospf\s+enable\s+(\d+)\s+area\s+(\S+)/i.exec(text);
-        if (en?.[1] && en[2]) enable = { process: en[1], area: normaliseAreaId(en[2]) };
-        authMode = authModeOf(text, 'ospf\\s+authentication-mode') ?? authMode;
-      }
-      interfaces.push({ addresses, enable, authMode });
+    if (!startsWithIgnoreCase(node.id, 'interface ')) continue;
+    const intf: OspfInterface = {
+      addresses: [],
+      v3Areas: new Map(),
+      v2Auth: ospfAuthentication(node, 'ospf ', false),
+      v3Auth: ospfAuthentication(node, 'ospfv3 ', true),
+    };
+    for (const child of node.children) {
+      const text = lineOf(child);
+      const address = /^ip\s+address\s+(\d+\.\d+\.\d+\.\d+)\s/i.exec(text)?.[1];
+      const addressInt = address ? ipToInt(address) : undefined;
+      if (addressInt !== undefined) intf.addresses.push(addressInt);
+      const v2 = /^ospf enable (\d+) area (\S+)/i.exec(text);
+      if (v2?.[1] && v2[2]) intf.v2Area = { process: v2[1], area: normaliseAreaId(v2[2]) };
+      if (/^undo ospf enable(?: |$)/i.test(text)) delete intf.v2Area;
+      const v3 = /^(undo )?ospfv3 (\d+)(?: area (\S+))?/i.exec(text);
+      if (!v3?.[2]) continue;
+      if (v3[1]) intf.v3Areas.delete(v3[2]);
+      else if (v3[3]) intf.v3Areas.set(v3[2], normaliseAreaId(v3[3]));
     }
+    interfaces.push(intf);
   }
   return { processOfArea, interfaces };
 };
@@ -1581,11 +1623,8 @@ const ospfIndexOf = (context: Context | undefined, fallback: ConfigNode): OspfIn
   return doc ? doc.memo(ospfIndexFact) : buildOspfIndex(subtreeOf(fallback));
 };
 
-/** Interfaces that run OSPF in `area` (by `ospf enable` or by an area `network` statement). */
-const interfacesInArea = (area: ConfigNode, context: Context | undefined): OspfIndex['interfaces'] => {
-  const index = ospfIndexOf(context, area);
-  const process = index.processOfArea.get(area);
-  const areaId = normaliseAreaId(area.id.replace(/^area\s+/i, '').trim());
+/** OSPFv2 interfaces in this area, by explicit membership or an IPv4 network. */
+const ospfV2InterfacesInArea = (area: ConfigNode, areaId: string, index: OspfIndex, process?: string): OspfInterface[] => {
   const networks = area.children
     .map((c) => /^network\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)/i.exec(lineOf(c)))
     .map((m) => (m?.[1] && m[2] ? { net: ipToInt(m[1]), wildcard: ipToInt(m[2]) } : undefined))
@@ -1595,20 +1634,16 @@ const interfacesInArea = (area: ConfigNode, context: Context | undefined): OspfI
       const mask = ~wildcard >>> 0;
       return ((address & mask) >>> 0) === ((net & mask) >>> 0);
     });
-  return index.interfaces.filter(
-    (i) =>
-      (i.enable !== undefined && i.enable.area === areaId && (process === undefined || i.enable.process === process)) ||
-      i.addresses.some(covers)
+  return index.interfaces.filter((i) =>
+    i.v2Area ? i.v2Area.process === process && i.v2Area.area === areaId : i.addresses.some(covers)
   );
 };
 
 /**
- * HUAWEI-OSPF-003: OSPF area should have authentication configured
+ * HUAWEI-OSPF-003: OSPF area should have authentication configured.
  *
- * Area authentication (`authentication-mode` in the area view), or
- * authentication on every interface that runs OSPF in the area
- * (`ospf authentication-mode` in the interface view). Plain-text (`simple`)
- * authentication does not count.
+ * Interface authentication takes precedence over area authentication.
+ * OSPFv3 also supports process authentication and IPsec SAs.
  */
 export const OspfAreaAuthenticationRequired: IRule = {
   id: 'HUAWEI-OSPF-003',
@@ -1620,7 +1655,7 @@ export const OspfAreaAuthenticationRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure OSPF area authentication using "authentication-mode md5" or "authentication-mode hmac-sha256", or "ospf authentication-mode" on every interface in the area.',
+      'Configure HMAC-SHA256 authentication for the OSPF area or its interfaces. For OSPFv3, process authentication and IPsec SAs can also protect the area. Check for interface settings that override area authentication.',
     security: {
       cwe: ['CWE-287'],
     },
@@ -1630,20 +1665,32 @@ export const OspfAreaAuthenticationRequired: IRule = {
       { type: 'general', label: 'routing' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const areaId = node.id.replace(/^area\s+/i, '').trim();
-    const areaMode = node.children.map((c) => authModeOf(lineOf(c), 'authentication-mode')).find((m) => m !== undefined);
-    if (isStrongAuthMode(areaMode)) {
-      return pass('HUAWEI-OSPF-003', node, `OSPF area ${areaId} has authentication configured.`, context);
-    }
-    const members = interfacesInArea(node, context);
-    if (members.length > 0 && members.every((i) => isStrongAuthMode(i.authMode))) {
-      return pass('HUAWEI-OSPF-003', node, `Every interface in OSPF area ${areaId} has authentication configured.`, context);
-    }
-    const message =
-      areaMode === 'simple'
-        ? `OSPF area ${areaId} uses plain-text (simple) authentication. Use MD5 or HMAC-SHA256.`
-        : `OSPF area ${areaId} does not have authentication configured. Enable MD5 or HMAC-SHA256 authentication.`;
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const areaId = /^area (\S+)$/i.exec(node.id)?.[1];
+    if (!areaId) return [];
+    const index = ospfIndexOf(context, node);
+    const process = index.processOfArea.get(node);
+    const v3 = process?.version === 'ospfv3';
+    const protocol = v3 ? 'OSPFv3' : 'OSPF';
+    const areaAuth = ospfAuthentication(node, '', v3);
+    const areaMode = areaAuth.mode ?? process?.auth.mode;
+    const areaIpsec = areaAuth.ipsec ?? process?.auth.ipsec;
+    const normalisedArea = normaliseAreaId(areaId);
+    const members = v3
+      ? index.interfaces.filter((i) => i.v3Areas.get(process.id) === normalisedArea)
+      : ospfV2InterfacesInArea(node, normalisedArea, index, process?.id);
+    const memberModes = members.map((i) => (v3 ? i.v3Auth.mode : i.v2Auth.mode) ?? areaMode);
+    const covered = members.length > 0
+      ? members.every((i, at) => areaIpsec || (v3 && i.v3Auth.ipsec) || isStrongAuthMode(memberModes[at]))
+      : areaIpsec || isStrongAuthMode(areaMode);
+    const name = `${protocol} area ${areaId}`;
+    if (covered) return pass('HUAWEI-OSPF-003', node, `${name} has authentication configured.`, context);
+
+    const advice = v3 ? 'Enable HMAC-SHA256 authentication or configure an IPsec SA.' : 'Enable HMAC-SHA256 authentication.';
+    const plain = members.length > 0 ? memberModes.includes('simple') : areaMode === 'simple';
+    const message = plain
+      ? `${name} uses plain-text (simple) authentication on at least one link or as the area setting. ${advice}`
+      : `${name} lacks authentication for the area or at least one participating interface. ${advice}`;
     return fail('HUAWEI-OSPF-003', node, 'warning', message, context);
   },
 };

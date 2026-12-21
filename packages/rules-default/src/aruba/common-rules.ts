@@ -2,6 +2,7 @@
 // Common rules applicable to all Aruba platforms (AOS-CX, AOS-Switch, WLC)
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
+import { documentOf } from '@sentriflow/core';
 import { hasChildCommand, getChildCommand, findStanzas } from '@sentriflow/core/helpers/aruba';
 import {
   configWide,
@@ -10,10 +11,12 @@ import {
   failAt,
   generalTags,
   indexOf,
+  isAosCxRemoteLogin,
   NTP_SERVER,
   passAt,
   SNTP_SERVER,
   textOf,
+  usesAosCxRemoteManagementGroup,
   wordsOf,
 } from './ported-shared';
 import { maskSecretLine } from '../common/secret-storage';
@@ -282,28 +285,38 @@ export const LoggingConfigured: IRule = {
 // AAA Rules
 // =============================================================================
 
-/**
- * Login authentication that uses a remote server: AOS-CX
- * `aaa authentication login <list> group ...`, AOS-Switch
- * `aaa authentication <access> login|enable tacacs|radius ...`.
- */
-const isRemoteAuthentication = (node: ConfigNode): boolean => {
-  const words = wordsOf(node);
-  if (words[0] !== 'aaa' || words[1] !== 'authentication') return false;
-  return words[2] === 'login' ? words.includes('group') : words.slice(3).some((w) => w === 'tacacs' || w === 'radius');
+const isAosSwitchRemoteLogin = (node: ConfigNode): boolean => {
+  const [aaa, authentication, access, action, method] = wordsOf(node);
+  return aaa === 'aaa' && authentication === 'authentication' &&
+    ['console', 'rest', 'telnet', 'ssh', 'web'].includes(access ?? '') &&
+    (action === 'login' || action === 'enable') &&
+    (method === 'radius' || (method === 'tacacs' && access !== 'web'));
 };
 
-/** ArubaOS management authentication with a server group: `aaa authentication mgmt` > `server-group <g>`. */
-const isWlcManagementServerGroup = (node: ConfigNode): boolean =>
-  textOf(node) === 'aaa authentication mgmt' && node.children.some((c) => textOf(c).startsWith('server-group '));
+/** ArubaOS uses the selected management server group only when the profile is enabled. */
+const isWlcManagementServerGroup = (node: ConfigNode): boolean => {
+  if (textOf(node) !== 'aaa authentication mgmt') return false;
+  const state = node.children.map(textOf).findLast((line) => line === 'enable' || line === 'no enable');
+  if (state !== 'enable') return false;
+  const serverGroup = node.children.map(textOf).findLast((line) => /^(?:no )?server-group(?: |$)/.test(line));
+  const match = /^server-group (?:"([^"]+)"|'([^']+)'|([^\s"']+))$/.exec(serverGroup ?? '');
+  const group = (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
+  return Boolean(group && group !== 'internal');
+};
+
+const remoteLoginByPlatform = {
+  aoscx: isAosCxRemoteLogin,
+  aosswitch: isAosSwitchRemoteLogin,
+  wlc: isWlcManagementServerGroup,
+};
 
 /**
  * ARU-AAA-001: AAA authentication should be configured.
  * Applies to: AOS-CX, AOS-Switch, ArubaOS (WLC).
  *
  * Passes at the first login authentication that uses a RADIUS or TACACS+
- * server (AOS-CX, AOS-Switch) or at an `aaa authentication mgmt` block with a
- * `server-group` (ArubaOS). A recognised configuration with neither fails
+ * server (AOS-CX, AOS-Switch) or at an enabled `aaa authentication mgmt` block
+ * with an external server group (ArubaOS). A recognised configuration with neither fails
  * once, marked absent.
  */
 export const AaaConfigured: IRule = {
@@ -314,7 +327,7 @@ export const AaaConfigured: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure AAA authentication using RADIUS or TACACS+ for centralized user management.',
+    remediation: 'Configure management login authentication using a RADIUS or TACACS+ server group. On ArubaOS, enable the management authentication profile.',
     security: {
       cwe: ['CWE-287'],
     },
@@ -325,7 +338,7 @@ export const AaaConfigured: IRule = {
   },
   scope: 'config',
   check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (platform, statements, anchor, context: Context) => {
-    const remote = statements.find(platform === 'wlc' ? isWlcManagementServerGroup : isRemoteAuthentication);
+    const remote = statements.find(remoteLoginByPlatform[platform]);
     if (remote) return passAt('ARU-AAA-001', remote, 'Management logins use a remote authentication server.', context);
     return failAbsent(
       'ARU-AAA-001',
@@ -378,7 +391,7 @@ export const RadiusKeyConfigured: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure a shared secret key for RADIUS server communication.',
+    remediation: 'Set a per-server or global RADIUS shared key for hosts that require a configured key.',
     security: {
       cwe: ['CWE-798'],
     },
@@ -388,6 +401,14 @@ export const RadiusKeyConfigured: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
+    if (/^radius-server host \S+ tls(?: |$)/.test(textOf(node))) {
+      const platform = documentOf(context)?.vendor?.id ?? indexOf(context)?.platform;
+      // The exact RadSec syntax also identifies the transport in a bare AOS-CX fragment.
+      if (platform === undefined || platform === 'aruba-aoscx' || platform === 'aoscx') {
+        return passAt('ARU-RAD-001', node, 'RadSec uses its protocol-defined shared key.', context);
+      }
+    }
+
     const missing = serverKeyMissing(node, context, 'radius');
     if (missing === undefined) {
       return passAt('ARU-RAD-001', node, 'Not a RADIUS server host statement.', context);
@@ -469,11 +490,18 @@ export const TacacsKeyConfigured: IRule = {
 // Ported rules
 // =============================================================================
 
-/** Accounting sent to a server: AOS-CX `... group <name>`, AOS-Switch `... tacacs|radius|syslog`. */
-const isRemoteAccounting = (node: ConfigNode): boolean => {
-  const words = wordsOf(node);
-  if (words[0] !== 'aaa' || words[1] !== 'accounting') return false;
-  return words.slice(2).some((w) => w === 'group' || w === 'tacacs' || w === 'radius' || w === 'syslog');
+const isAosCxRemoteAccounting = (node: ConfigNode): boolean => {
+  const [aaa, accounting, scope, connectionType, record, ...method] = wordsOf(node);
+  return aaa === 'aaa' && accounting === 'accounting' && scope === 'all-mgmt' &&
+    record === 'start-stop' && usesAosCxRemoteManagementGroup(connectionType, method);
+};
+
+const isAosSwitchRemoteAccounting = (node: ConfigNode): boolean => {
+  const [aaa, accounting, scope, record, method] = wordsOf(node);
+  return aaa === 'aaa' && accounting === 'accounting' &&
+    (scope === 'exec' || scope === 'commands' || scope === 'system') &&
+    (record === 'start-stop' || record === 'stop-only' || record === 'interim-update') &&
+    (method === 'radius' || method === 'tacacs' || method === 'syslog');
 };
 
 /**
@@ -486,32 +514,31 @@ const isRemoteAccounting = (node: ConfigNode): boolean => {
  */
 export const AaaAccountingEnabled: IRule = {
   id: 'ARU-AAA-003',
-  selector: 'aaa authentication',
+  scope: 'config',
   vendor: ['aruba-aoscx', 'aruba-aosswitch'],
   category: 'Logging',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable AAA accounting: "aaa accounting all-mgmt default start-stop group <server-group>".',
+    remediation: 'Send management accounting to a server using "aaa accounting all-mgmt" on AOS-CX or "aaa accounting exec" on AOS-Switch.',
     security: {
       cwe: ['CWE-778'],
     },
     tags: generalTags('logging', 'audit', 'aaa'),
   },
-  check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const index = indexOf(context);
-    if (!index?.platform || !isRemoteAuthentication(node)) return [];
-    if (index.statements.find(isRemoteAuthentication) !== node) return [];
-    const accounting = index.statements.find(isRemoteAccounting);
+  check: configWideOn(['aoscx', 'aosswitch'], (platform, statements, _anchor, context) => {
+    const remoteLogin = statements.find(remoteLoginByPlatform[platform]);
+    if (!remoteLogin) return [];
+    const accounting = statements.find(platform === 'aoscx' ? isAosCxRemoteAccounting : isAosSwitchRemoteAccounting);
     if (accounting) return passAt('ARU-AAA-003', accounting, 'AAA accounting is sent to a server.', context);
     return failAt(
       'ARU-AAA-003',
-      node,
-      'Login authentication uses a remote server, but no "aaa accounting" sends records to one; accounting stays on the switch (or is off).',
+      remoteLogin,
+      'Login authentication uses a remote server, but no AAA management accounting is sent to a server.',
       'warning'
     );
-  },
+  }),
 };
 
 // =============================================================================

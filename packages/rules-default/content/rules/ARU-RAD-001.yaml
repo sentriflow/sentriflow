@@ -1,4 +1,4 @@
-title: "Each RADIUS server host should have its own key or a global radius-server key"
+title: "Each RADIUS host that requires a configured key should have one"
 checks: |
   The rule reads every `radius-server` line at any depth on AOS-CX, AOS-Switch and ArubaOS (WLC), even without platform markers. A `radius-server host` line without a qualifying key gets an `error` at that line. Other `radius-server` lines pass.
 
@@ -12,7 +12,7 @@ checks: |
 
   HPE documents `radius-server host <address> [key {plaintext | ciphertext} <passkey>] ... [vrf <vrf>]`. A host without its own key uses the global `radius-server key`. The global passkey is empty by default. When both keys are missing, the switch does not contact the server and falls back to what `aaa authentication login` sets (AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400, pp. 161–163, 177).
 
-  `radius-server host <address> tls` adds a RadSec server with the shared key set to `radsec` (pp. 171–172). The rule still needs a qualifying key in the configuration.
+  `radius-server host <address> tls` adds a RadSec server with the shared key set to `radsec` (pp. 171–172). The rule accepts the documented `tls` transport option directly after the host address, with or without a configured key. A VRF called `tls` does not select RadSec.
 
   ### AOS-Switch
 
@@ -54,4 +54,5 @@ checked:
   against: https://www.rfc-editor.org/rfc/rfc2865
   date: 2026-12-06
 topic: radius-shared-secret
-knownIssue: "An AOS-CX RadSec host (radius-server host ... tls) in a configuration with no global key is reported as having no key, although HPE's AOS-CX 10.13 Security Guide says the shared key of a RadSec server is set to radsec (p. 172)."
+remediation: |
+  For hosts that require a configured shared key, set it on the host or use the global `radius-server key` setting.

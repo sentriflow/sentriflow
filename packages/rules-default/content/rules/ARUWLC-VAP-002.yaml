@@ -1,8 +1,7 @@
-title: "Virtual AP profiles should have an ssid-profile line"
+title: "Virtual AP SSID assignments must name a profile"
 checks: |
-  Reads each AOS 8 virtual access point (AP) profile (`wlan virtual-ap`) and reports an `error` on the profile when it has no line starting with `ssid-profile` followed by a name. Any name passes, including `default`, and the named profile is not read.
-
-  The command reference lists `default` for `ssid-profile`. A reference to `default` satisfies the check even if the operator intended to use a different network.
+  Reads the last exact `ssid-profile` setting in each AOS 8 `wlan virtual-ap` profile. An omitted setting or `no ssid-profile` uses the documented `default` SSID profile. An explicit assignment passes when it supplies one nonempty profile name. A malformed assignment is an `error` on the command. The binding identifies the profile to inspect for the effective ESSID.
+remediation: 'Set `ssid-profile <name>` to the SSID profile for the intended WLAN.'
 why: |
   The SSID profile determines which WLAN the virtual AP offers. HPE warns that a new virtual AP in the WebUI starts with the default SSID profile and network name. Choose the intended network name and profile before applying the virtual AP.
 sources:
@@ -14,4 +13,3 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Consolidated%20User%20Guide/remote-access-points/configuring-the-virtual-ap-profile-2.html
   date: 2026-12-11
 topic: virtual-ap-ssid-profile
-knownIssue: "A virtual AP can use the default SSID profile without an explicit ssid-profile line. The rule reports that line as missing."

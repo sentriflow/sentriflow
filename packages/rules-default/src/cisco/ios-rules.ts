@@ -3035,6 +3035,46 @@ const isUnspecifiedAddress = (word: string): boolean =>
  * servers. The documents disagree, so the line is read as the hosts not
  * keeping the messages (`trapOff`).
  */
+interface IosLogFilter {
+  discriminator?: string;
+  filtered?: boolean;
+  vrf?: string;
+}
+
+/** Destination options from the IOS ESM command reference. */
+const iosLogFilter = (args: readonly string[]): IosLogFilter => {
+  const options: IosLogFilter = {};
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i]?.toLowerCase();
+    if (word === 'discriminator') options.discriminator = args[++i];
+    else if (word === 'vrf') options.vrf = args[++i];
+    else if (word === 'filtered') options.filtered = true;
+    else if (word === 'stream' || word === 'port' || word === 'transport' || word === 'session-id') i++;
+  }
+  return options;
+};
+
+/**
+ * Read the parts of an IOS discriminator that can be decided from the
+ * %BGP-5-ADJCHANGE header. Complex regexes and message-body conditions can
+ * depend on device behavior or the individual event.
+ */
+const iosDiscriminatorDecision = (terms: ReadonlyMap<string, { action: string; pattern: string }>): 'allows' | 'drops' | 'unknown' => {
+  const headers: Readonly<Record<string, string>> = { facility: 'BGP', mnemonics: 'ADJCHANGE', severity: String(BGP_ADJCHANGE_SEVERITY) };
+  let unresolved = false;
+  for (const [field, { action, pattern }] of terms) {
+    const header = headers[field];
+    const patterns = pattern.split('|');
+    if (!header || !patterns.every((value) => /^\^?[A-Za-z0-9_]+\$?$/.test(value))) {
+      unresolved = true;
+      continue;
+    }
+    const matches = patterns.some((value) => new RegExp(value).test(header));
+    if (matches === (action === 'drops')) return 'drops';
+  }
+  return unresolved ? 'unknown' : 'allows';
+};
+
 interface IosLogDestinations {
   /** False after `no logging on`: only the console receives messages. */
   on: boolean;
@@ -3042,8 +3082,10 @@ interface IosLogDestinations {
   buffered: number | undefined;
   /** Whether the buffer is off because of `no logging buffered`. */
   bufferedOff: boolean;
+  bufferFilter: IosLogFilter;
   /** Remote hosts: `logging host <host>` and the older `logging <host>` (olderLoggingHost), without the unspecified address. */
-  hosts: Set<string>;
+  hosts: Map<string, IosLogFilter>;
+  discriminators: Map<string, Map<string, { action: string; pattern: string }>>;
   /** Host lines that name the unspecified address (isUnspecifiedAddress): no host. */
   unspecifiedHosts: Set<string>;
   /** The level sent to the hosts (`logging trap`). */
@@ -3057,7 +3099,9 @@ const iosLogDestinationsFact = defineFact('cisco-ios/log-destinations', (doc): I
     on: true,
     buffered: undefined,
     bufferedOff: false,
-    hosts: new Set(),
+    bufferFilter: {},
+    hosts: new Map(),
+    discriminators: new Map(),
     unspecifiedHosts: new Set(),
     trap: 6,
     trapOff: false,
@@ -3070,24 +3114,55 @@ const iosLogDestinationsFact = defineFact('cisco-ios/log-destinations', (doc): I
     if (setting === 'on') {
       out.on = !off;
     } else if (setting === 'buffered') {
-      // "logging buffered xml" and "logging buffered filtered" are other commands
-      if (off) {
+      if (rest[0] === 'xml') continue;
+      if (rest[0] === 'filtered') {
+        out.bufferFilter.filtered = !off;
+      } else if (off) {
         out.buffered = undefined;
         out.bufferedOff = true;
-      } else if (rest[0] !== 'xml' && rest[0] !== 'filtered') {
+        out.bufferFilter = {};
+      } else {
         const args = rest[0] === 'discriminator' ? rest.slice(2) : rest;
         out.buffered = args.map(iosSeverity).find((level) => level !== undefined) ?? 7;
+        const filter = iosLogFilter(node.params.slice(2));
+        out.bufferFilter = { ...filter, filtered: out.bufferFilter.filtered || filter.filtered };
         out.bufferedOff = false;
       }
+    } else if (setting === 'discriminator') {
+      const [name, ...criteria] = node.params.slice(off ? 3 : 2);
+      if (!name) continue;
+      if (off) {
+        out.discriminators.delete(name);
+        continue;
+      }
+      const terms = out.discriminators.get(name) ?? new Map();
+      for (let i = 0; i < criteria.length; i += 3) {
+        const field = criteria[i]?.toLowerCase();
+        const action = criteria[i + 1]?.toLowerCase();
+        const pattern = criteria[i + 2];
+        if (field && (action === 'drops' || action === 'includes') && pattern) terms.set(field, { action, pattern });
+        else {
+          terms.set('unresolved', { action: '', pattern: '' });
+          break;
+        }
+      }
+      out.discriminators.set(name, terms);
     } else if (setting === 'trap') {
       out.trap = (off ? undefined : iosSeverity(rest[0])) ?? 6;
       out.trapOff = off;
     } else {
       const host = setting === 'host' ? (rest[0] === 'ipv6' ? rest[1] : rest[0]) : olderLoggingHost(setting);
       if (host === undefined) continue;
-      const hosts = isUnspecifiedAddress(host) ? out.unspecifiedHosts : out.hosts;
-      if (off) hosts.delete(host);
-      else hosts.add(host);
+      if (isUnspecifiedAddress(host)) {
+        if (off) out.unspecifiedHosts.delete(host);
+        else out.unspecifiedHosts.add(host);
+      } else {
+        const afterHost = setting === 'host' ? (rest[0] === 'ipv6' ? 4 : 3) : 2;
+        const options = iosLogFilter(node.params.slice(afterHost + Number(off)));
+        const destination = `${host} ${options.vrf ?? ''}`;
+        if (off) out.hosts.delete(destination);
+        else out.hosts.set(destination, options);
+      }
     }
   }
   return out;
@@ -3099,29 +3174,50 @@ const iosLogDestinationsFact = defineFact('cisco-ios/log-destinations', (doc): I
  */
 const iosAdjchangeKept = (
   d: IosLogDestinations
-): { kept: true; by: string } | { kept: false; why: string; trapOff: boolean } => {
-  if (!d.on) return { kept: false, why: '"no logging on" sends messages to the console only', trapOff: false };
-  const buffer = d.buffered !== undefined && d.buffered >= BGP_ADJCHANGE_SEVERITY;
-  const hosts = d.hosts.size > 0 && !d.trapOff && d.trap >= BGP_ADJCHANGE_SEVERITY;
+): { kept: true; by: string } | { kept: false; why: string; trapOff?: boolean; filtered?: boolean } => {
+  if (!d.on) return { kept: false, why: '"no logging on" sends messages to the console only' };
+  const filterWhy = (filter: IosLogFilter): string | undefined => {
+    if (filter.discriminator) {
+      const terms = d.discriminators.get(filter.discriminator);
+      const decision = terms ? iosDiscriminatorDecision(terms) : 'unknown';
+      if (decision === 'drops') return `logging discriminator "${filter.discriminator}" filters %BGP-5-ADJCHANGE`;
+      if (decision === 'unknown') return `logging discriminator "${filter.discriminator}" leaves %BGP-5-ADJCHANGE delivery unverified`;
+    }
+    if (filter.filtered) return 'an Embedded Syslog Manager filter leaves message delivery unverified';
+    return undefined;
+  };
+  const bufferLevel = d.buffered !== undefined && d.buffered >= BGP_ADJCHANGE_SEVERITY;
+  const bufferFilterWhy = bufferLevel ? filterWhy(d.bufferFilter) : undefined;
+  const buffer = bufferLevel && bufferFilterWhy === undefined;
+  const hostLevel = d.hosts.size > 0 && !d.trapOff && d.trap >= BGP_ADJCHANGE_SEVERITY;
+  const hostFilters = hostLevel ? [...d.hosts.values()].map(filterWhy) : [];
+  const hosts = hostLevel && hostFilters.some((why) => why === undefined);
   if (buffer && hosts) return { kept: true, by: 'the logging buffer and a syslog host keep' };
   if (buffer) return { kept: true, by: 'the logging buffer keeps' };
   if (hosts) return { kept: true, by: 'a syslog host keeps' };
   const unspecified = [...d.unspecifiedHosts][0];
   const why = [
-    d.buffered !== undefined
+    bufferFilterWhy ?? (d.buffered !== undefined
       ? `"logging buffered" keeps messages up to level ${d.buffered} only`
       : d.bufferedOff
         ? '"no logging buffered" turns the buffer off'
-        : 'there is no "logging buffered" line, and whether the buffer is on by default varies by platform (off on most)',
+        : 'there is no "logging buffered" line, and whether the buffer is on by default varies by platform (off on most)'),
     d.hosts.size === 0
       ? unspecified !== undefined
         ? `the only syslog host given is the unspecified address ${unspecified}, which names no host`
         : 'no "logging host" is configured'
       : d.trapOff
         ? '"no logging trap" is read as turning logging to the syslog hosts off: Cisco\'s Catalyst switch configuration guides say it disables logging to syslog servers, while the ESM command reference says it returns the host level to its default'
-        : `"logging trap" sends messages up to level ${d.trap} only`,
+        : hostLevel
+          ? [...new Set(hostFilters)].join(', and ')
+          : `"logging trap" sends messages up to level ${d.trap} only`,
   ];
-  return { kept: false, why: why.join(', and '), trapOff: d.hosts.size > 0 && d.trapOff };
+  return {
+    kept: false,
+    why: why.join(', and '),
+    trapOff: d.hosts.size > 0 && d.trapOff,
+    filtered: bufferFilterWhy !== undefined || hostFilters.length > 0,
+  };
 };
 
 /** The level at which NX-OS logs to its log file by default (NX-OS 10.6(x) system message logging, default settings). */
@@ -3134,8 +3230,7 @@ const NXOS_LOGFILE_DEFAULT_LEVEL = 5;
  * message logging). Defaults there: the log file logs messages at level 5;
  * there is no syslog server; a `logging server` line without a level forwards
  * every message. The guide gives no default level for a facility (it refers
- * to `show logging level`), so without `logging level bgp` or `logging level
- * all` the BGP messages are taken as logged. The console and terminal lines
+ * to `show logging level`), so BGP's default level is unverified. The console and terminal lines
  * display messages, and the NVRAM log keeps levels 0 to 2 only, so neither is read.
  */
 interface NxosLogDestinations {
@@ -3161,7 +3256,7 @@ const nxosLogDestinationsFact = defineFact('cisco-nxos/log-destinations', (doc):
       out.logfileWritten = true;
     } else if (setting === 'server') {
       const host = rest[0];
-      if (host === undefined) continue;
+      if (host === undefined || host === 'dns-refresh-interval' || isUnspecifiedAddress(host)) continue;
       if (off) out.servers.delete(host);
       else out.servers.set(host, /^[0-7]$/.test(rest[1] ?? '') ? Number(rest[1]) : undefined);
     } else if (setting === 'level') {
@@ -3179,7 +3274,7 @@ const nxosLogDestinationsFact = defineFact('cisco-nxos/log-destinations', (doc):
  * Whether NX-OS logs the neighbour-change message and keeps it: the
  * destinations that keep it, or why it is not logged or not kept.
  */
-const nxosAdjchangeKept = (d: NxosLogDestinations): { kept: true; by: string } | { kept: false; logged: boolean; why: string } => {
+const nxosAdjchangeKept = (d: NxosLogDestinations): { kept: true; by: string } | { kept: false; logged: boolean | undefined; why: string } => {
   if (d.bgpLevel && d.bgpLevel.level < BGP_ADJCHANGE_SEVERITY) {
     return { kept: false, logged: false, why: `"${d.bgpLevel.line}" logs BGP messages up to level ${d.bgpLevel.level} only` };
   }
@@ -3195,7 +3290,7 @@ const nxosAdjchangeKept = (d: NxosLogDestinations): { kept: true; by: string } |
     d.logfile === undefined ? '"no logging logfile" turns the log file off' : `"logging logfile" keeps messages up to level ${d.logfile} only`,
     d.servers.size === 0 ? 'no "logging server" is configured' : `every "logging server" forwards messages up to level ${highest} only`,
   ];
-  return { kept: false, logged: true, why: why.join(', and ') };
+  return { kept: false, logged: d.bgpLevel === undefined ? undefined : true, why: why.join(', and ') };
 };
 
 /** A neighbour's own or inherited NX-OS `log-neighbor-changes` setting, and the template it comes from. */
@@ -3247,7 +3342,7 @@ interface NxosBgpContext {
   vrf: ConfigNode | undefined;
   /** The last `log-neighbor-changes` or `no log-neighbor-changes` line of the context. */
   setting: ConfigNode | undefined;
-  neighbors: ConfigNode[];
+  neighbors: Map<string, { node: ConfigNode; lines: ConfigNode[] }>;
 }
 
 const nxosIndent = (node: ConfigNode): number => /^[ \t]*/.exec(node.rawText)?.[0].length ?? 0;
@@ -3267,39 +3362,45 @@ const nxosIndent = (node: ConfigNode): number => /^[ \t]*/.exec(node.rawText)?.[
  * neighbour modes only), so there it is read as the section's.
  */
 const nxosBgpContexts = (
-  router: ConfigNode
+  routers: readonly ConfigNode[]
 ): { base: NxosBgpContext; contexts: NxosBgpContext[]; templates: Map<string, ConfigNode[]> } => {
-  const base: NxosBgpContext = { vrf: undefined, setting: undefined, neighbors: [] };
+  const base: NxosBgpContext = { vrf: undefined, setting: undefined, neighbors: new Map() };
   const contexts = [base];
   const vrfs = new Map<string, NxosBgpContext>();
   const templates = new Map<string, ConfigNode[]>();
-  const unindented = (node: ConfigNode): boolean => nxosIndent(node) <= nxosIndent(router);
-  const take = (ctx: NxosBgpContext, line: ConfigNode): void => {
+  const take = (ctx: NxosBgpContext, line: ConfigNode, routerIndent: number): void => {
     const w = wordsOf(line);
+    const name = line.params[1];
     if (NXOS_LOG_NEIGHBOR_CHANGES.test(line.id.trim())) ctx.setting = line;
-    else if (w[0] === 'neighbor' && line.params[1]) ctx.neighbors.push(line);
-    else if (w[0] === 'address-family' && unindented(line)) {
+    else if (w[0] === 'neighbor' && name) {
+      const peer = ctx.neighbors.get(name) ?? { node: line, lines: [] };
+      for (const child of nxosLinesBelow(line)) peer.lines.push(child);
+      ctx.neighbors.set(name, peer);
+    } else if (w[0] === 'address-family' && nxosIndent(line) <= routerIndent) {
       for (const below of nxosLinesBelow(line)) if (NXOS_LOG_NEIGHBOR_CHANGES.test(below.id.trim())) ctx.setting = below;
     }
   };
-  let flatVrf: NxosBgpContext | undefined;
-  for (const child of router.children) {
-    const w = wordsOf(child);
-    const name = child.params[1];
-    if (w[0] === 'vrf' && name !== undefined && w[1] !== 'member') {
-      let ctx = vrfs.get(name);
-      if (!ctx) {
-        ctx = { vrf: child, setting: undefined, neighbors: [] };
-        vrfs.set(name, ctx);
-        contexts.push(ctx);
+  for (const router of routers) {
+    let flatVrf: NxosBgpContext | undefined;
+    const routerIndent = nxosIndent(router);
+    for (const child of router.children) {
+      const w = wordsOf(child);
+      const name = child.params[1];
+      if (w[0] === 'vrf' && name !== undefined && w[1] !== 'member') {
+        let ctx = vrfs.get(name);
+        if (!ctx) {
+          ctx = { vrf: child, setting: undefined, neighbors: new Map() };
+          vrfs.set(name, ctx);
+          contexts.push(ctx);
+        }
+        for (const line of child.children) take(ctx, line, routerIndent);
+        flatVrf = nxosIndent(child) <= routerIndent ? ctx : undefined;
+      } else if (w[0] === 'template' && (w[1] === 'peer' || w[1] === 'peer-session') && child.params[2]) {
+        const key = `${w[1]} ${child.params[2]}`;
+        templates.set(key, [...(templates.get(key) ?? []), ...nxosLinesBelow(child)]);
+      } else {
+        take(flatVrf ?? base, child, routerIndent);
       }
-      for (const line of child.children) take(ctx, line);
-      flatVrf = unindented(child) ? ctx : undefined;
-    } else if (w[0] === 'template' && (w[1] === 'peer' || w[1] === 'peer-session') && child.params[2]) {
-      const key = `${w[1]} ${child.params[2]}`;
-      templates.set(key, [...(templates.get(key) ?? []), ...nxosLinesBelow(child)]);
-    } else {
-      take(flatVrf ?? base, child);
     }
   }
   return { base, contexts, templates };
@@ -3312,8 +3413,7 @@ const nxosBgpContexts = (
  * templates it inherits). Undefined when neither sets it: the context's line
  * then decides.
  */
-const nxosNeighborLog = (neighbor: ConfigNode, templates: ReadonlyMap<string, readonly ConfigNode[]>): NxosNeighborLog | undefined => {
-  const lines = nxosLinesBelow(neighbor);
+const nxosNeighborLog = (lines: readonly ConfigNode[], templates: ReadonlyMap<string, readonly ConfigNode[]>): NxosNeighborLog | undefined => {
   const own = nxosOwnNeighborLog(lines);
   if (own) return { state: own, template: undefined };
   const seen = new Set<string>();
@@ -3351,19 +3451,18 @@ const NXOS_NOT_CONFIGURED = 'BGP neighbor-change logging is not configured. Conf
  * neighbour. When something is logged, the logging level and destinations are
  * judged (nxosLogDestinationsFact).
  */
-const nxosNeighborChangeResults = (router: ConfigNode, context: Context | undefined): RuleCheckResult => {
-  const { base, contexts, templates } = nxosBgpContexts(router);
+const nxosNeighborChangeResults = (router: ConfigNode, routers: readonly ConfigNode[], context: Context | undefined): RuleCheckResult => {
+  const { base, contexts, templates } = nxosBgpContexts(routers);
   const findings: RuleResult[] = [];
   const isOn = (ctx: NxosBgpContext): boolean => ctx.setting !== undefined && !/^no\s/i.test(ctx.setting.id.trim());
-  const anyNeighbor = contexts.some((ctx) => ctx.neighbors.length > 0);
+  const anyNeighbor = contexts.some((ctx) => ctx.neighbors.size > 0);
   let logged = false;
   for (const ctx of contexts) {
     const on = isOn(ctx);
     const where = ctx.vrf ? ` in VRF ${ctx.vrf.params[1] ?? ''}` : '';
     const unlogged: string[] = [];
-    for (const neighbor of ctx.neighbors) {
-      const id = neighbor.params[1] ?? '';
-      const own = nxosNeighborLog(neighbor, templates);
+    for (const [id, { node: neighbor, lines }] of ctx.neighbors) {
+      const own = nxosNeighborLog(lines, templates);
       if (own?.state === 'on' || (on && own === undefined)) {
         logged = true;
       } else if (on && own?.state === 'disable') {
@@ -3381,7 +3480,7 @@ const nxosNeighborChangeResults = (router: ConfigNode, context: Context | undefi
         unlogged.push(id);
       }
     }
-    if (on && ctx.neighbors.length === 0) logged = true;
+    if (!ctx.vrf && on && !anyNeighbor) logged = true;
     if (!ctx.vrf) {
       // the router level: reported when its own neighbours are not logged, or
       // when no section has a neighbour (the router line is then what is judged)
@@ -3406,22 +3505,53 @@ const nxosNeighborChangeResults = (router: ConfigNode, context: Context | undefi
   if (!logged) return findings;
   const doc = documentOf(context);
   if (!doc) return findings.length > 0 ? findings : passResult('CISCO-BGP-005', anchor, 'BGP log-neighbor-changes is enabled.');
-  const kept = nxosAdjchangeKept(doc.memo(nxosLogDestinationsFact));
+  const destinations = doc.memo(nxosLogDestinationsFact);
+  const kept = nxosAdjchangeKept(destinations);
   if (kept.kept) {
+    if (destinations.bgpLevel === undefined) {
+      findings.push(offenderResult(
+        'CISCO-BGP-005',
+        router,
+        'BGP log-neighbor-changes is enabled, but the BGP facility level is unverified. Check "show logging level bgp" on this switch for level 5 or higher, or configure "logging level bgp 5" explicitly.',
+        'info'
+      ));
+      return findings;
+    }
     return findings.length > 0 ? findings : passResult('CISCO-BGP-005', anchor, `BGP log-neighbor-changes is enabled, and ${kept.by} the messages.`);
   }
-  findings.push({
-    passed: false,
-    message: kept.logged
-      ? `BGP neighbor changes are logged ("log-neighbor-changes"), but the configuration has no log file or syslog server line that keeps the messages (level ${BGP_ADJCHANGE_SEVERITY}): ${kept.why}. Keep the log file at level ${BGP_ADJCHANGE_SEVERITY} or above ("logging logfile messages ${BGP_ADJCHANGE_SEVERITY}") or configure "logging server <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY}.`
-      : `"log-neighbor-changes" is configured, but ${kept.why}, so the neighbor-change messages (level ${BGP_ADJCHANGE_SEVERITY}) are not logged. Set "logging level bgp ${BGP_ADJCHANGE_SEVERITY}" or higher.`,
-    ruleId: 'CISCO-BGP-005',
-    nodeId: router.id,
-    level: 'info',
-    loc: router.loc,
-  });
+  const enabled = kept.logged === true
+    ? 'BGP neighbor changes are logged ("log-neighbor-changes")'
+    : 'BGP neighbor-change logging is enabled ("log-neighbor-changes")';
+  findings.push(offenderResult(
+    'CISCO-BGP-005',
+    router,
+    kept.logged === false
+      ? `"log-neighbor-changes" is configured, but ${kept.why}, so the neighbor-change messages (level ${BGP_ADJCHANGE_SEVERITY}) are not logged. Set "logging level bgp ${BGP_ADJCHANGE_SEVERITY}" or higher.`
+      : `${enabled}, but the configuration has no log file or syslog server line that keeps the messages (level ${BGP_ADJCHANGE_SEVERITY}): ${kept.why}. Keep the log file at level ${BGP_ADJCHANGE_SEVERITY} or above ("logging logfile messages ${BGP_ADJCHANGE_SEVERITY}") or configure "logging server <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY}.`,
+    'info'
+  ));
   return findings;
 };
+
+/** The sections of a BGP process, keyed by the local AS. */
+const bgpRouterSectionsFact = defineFact('cisco/bgp-router-sections', (doc) => {
+  const groups = new Map<string, ConfigNode[]>();
+  for (const node of doc.topLevel()) {
+    const [router, bgp, as] = wordsOf(node);
+    if (router !== 'router' || bgp !== 'bgp' || !as) continue;
+    const sections = groups.get(as) ?? [];
+    sections.push(node);
+    groups.set(as, sections);
+  }
+  return groups;
+});
+
+const hasNxosRouterLog = (node: ConfigNode): boolean =>
+  node.children.some((child) =>
+    NXOS_LOG_NEIGHBOR_CHANGES.test(child.id.trim()) ||
+    (wordsOf(child)[0] === 'address-family' && nxosIndent(child) <= nxosIndent(node) &&
+      nxosLinesBelow(child).some((line) => NXOS_LOG_NEIGHBOR_CHANGES.test(line.id.trim())))
+  );
 
 /**
  * CISCO-BGP-005: BGP must have log-neighbor-changes enabled
@@ -3442,24 +3572,20 @@ export const CiscoBgpLogNeighborChanges: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation:
-      'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp" and under each "vrf" that has neighbors, remove "log-neighbor-changes disable" from neighbors and their templates, leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.',
+      'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp" and under each "vrf" that has neighbors, remove "log-neighbor-changes disable" from neighbors and their templates, verify that "show logging level bgp" reports 5 or above or configure "logging level bgp 5" explicitly, and keep the messages in the log file or a "logging server" at level 5 or above.',
   },
   check: (node: ConfigNode, context?: Context): RuleCheckResult => {
-    // NX-OS: a "[no] log-neighbor-changes" line under the router (in
-    // unindented text it may sit under an address family, see
-    // nxosBgpContexts), or NX-OS markers without the IOS "bgp log-neighbor-changes".
-    const routerLog = (c: ConfigNode): boolean => NXOS_LOG_NEIGHBOR_CHANGES.test(c.id.trim());
-    const nxosLine = node.children.some(
-      (c) =>
-        routerLog(c) ||
-        (wordsOf(c)[0] === 'address-family' && nxosIndent(c) <= nxosIndent(node) && nxosLinesBelow(c).some(routerLog))
-    );
+    const doc = documentOf(context);
+    const as = node.params[2];
+    const group = as ? doc?.memo(bgpRouterSectionsFact).get(as.toLowerCase()) : undefined;
+    const routers = group?.includes(node) ? group : [node];
+    const nxos = routers.some(hasNxosRouterLog) || (!routers.some(hasBgpLogNeighborChanges) && (
+      doc?.vendor?.id === 'cisco-nxos' || isNxosConfiguration(context) ||
+      routers.some((router) => router.children.some((c) =>
+        NXOS_BGP_CHILD.test(c.id.trim()) || (/^neighbor\s/i.test(c.id.trim()) && c.children.length > 0)))
+    ));
+    if (nxos) return routers[0] === node ? nxosNeighborChangeResults(node, routers, context) : [];
     if (!hasBgpLogNeighborChanges(node)) {
-      const nxos =
-        nxosLine ||
-        isNxosConfiguration(context) ||
-        node.children.some((c) => NXOS_BGP_CHILD.test(c.id.trim()) || (/^neighbor\s/i.test(c.id.trim()) && c.children.length > 0));
-      if (nxos) return nxosNeighborChangeResults(node, context);
       // Cisco documents two defaults: the command reference says logging of
       // neighbor resets "is not enabled", the IOS XE 17.x basic BGP guide says
       // it is enabled by default. Without an explicit "no ..." line the state
@@ -3476,9 +3602,7 @@ export const CiscoBgpLogNeighborChanges: IRule = {
         loc: node.loc,
       };
     }
-    if (nxosLine) return nxosNeighborChangeResults(node, context);
     // IOS: the messages must also reach a destination that keeps them.
-    const doc = documentOf(context);
     if (doc && !isNxosConfiguration(context) && doc.vendor?.id !== 'cisco-nxos') {
       const destination = iosAdjchangeKept(doc.memo(iosLogDestinationsFact));
       if (!destination.kept) {
@@ -3487,7 +3611,9 @@ export const CiscoBgpLogNeighborChanges: IRule = {
           message: `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but the configuration has no logging buffer or syslog host line that keeps the messages (%BGP-5-ADJCHANGE, level ${BGP_ADJCHANGE_SEVERITY}): ${destination.why}. ${
             destination.trapOff
               ? `Configure "logging buffered" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications), or replace "no logging trap" with "logging trap notifications" or a less severe level.`
-              : `Configure "logging buffered" or "logging host <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications).`
+              : destination.filtered
+                ? 'Review the filters on the logging destinations or configure a destination that admits BGP neighbor changes.'
+                : `Configure "logging buffered" or "logging host <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications).`
           }`,
           ruleId: 'CISCO-BGP-005',
           nodeId: node.id,
@@ -4496,10 +4622,9 @@ const NXOS_TYPE6 =
  * NX-OS stores BGP and OSPF keys as type 3 or 7 with no stronger form, so
  * only the AAA keys, which take type 6, are judged.
  *
- * A RADIUS key that is exactly "radsec" is the fixed shared secret of RadSec
- * (RADIUS over TLS): TLS protects the exchange, so it is not judged when
- * "radius-server secure tls" is configured. DTLS has no fixed key, so
- * "key radius/dtls" is still judged.
+ * Cisco documents the fixed tokens "radsec" for RadSec and "radius/dtls" for
+ * DTLS with Cisco ISE. Exempt each token only for RADIUS with its matching
+ * secure transport enabled.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
  */
@@ -4524,18 +4649,28 @@ export const NxosSecretStorage: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: judgeWholeConfig('CISCO-SEC-002', 'No RADIUS or TACACS+ key is stored in plain text or as type 7.', (ast, scope) => {
+  check: judgeWholeConfig('CISCO-SEC-002', 'No RADIUS or TACACS+ key in scope is stored in plain text or as type 7.', (ast, scope) => {
     const findings: SecretFinding[] = [];
-    const radsec = new Set<SecretFinding>();
+    const secureRadius = new Set<string>();
     let aes = false;
-    let tls = false;
-    walkStatements(ast, (node) => {
+    walkStatements(ast, (node, ancestors) => {
       if (/^feature\s+password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
-      if (/^radius-server\s+secure\s+tls\s*$/i.test(node.id)) tls = true;
+      if (ancestors.length > 0) return;
+      const secure = /^(no )?radius-server secure (tls|dtls)$/i.exec(node.id);
+      if (!secure?.[2]) return;
+      const transport = secure[2].toLowerCase();
+      if (secure[1]) secureRadius.delete(transport);
+      else secureRadius.add(transport);
+    });
+    walkStatements(ast, (node) => {
       const match = nxosAaaSecret(node);
       const value = match?.value;
       if (!match || !value || value.storage === 'ok') return;
       if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
+      if (node.params[0]?.toLowerCase() === 'radius-server' && value.storage === 'plain' && value.to === value.from + 1) {
+        const token = node.params[value.from];
+        if ((token === 'radsec' && secureRadius.has('tls')) || (token === 'radius/dtls' && secureRadius.has('dtls'))) return;
+      }
       const masked = maskSecretParams(node.params, value.from);
       const plain = value.storage === 'plain';
       const finding: SecretFinding = {
@@ -4543,20 +4678,15 @@ export const NxosSecretStorage: IRule = {
         level: plain ? 'error' : 'warning',
         message: plain
           ? `${match.label} is stored in plain text: "${masked}". ${NXOS_TYPE6}`
-          : `${match.label} is stored as type 7, a reversible encoding: "${masked}". ${NXOS_TYPE6}`,
+          : `${match.label} is stored as type 7: "${masked}". ${NXOS_TYPE6}`,
         masked,
       };
       findings.push(finding);
-      // The RadSec shared secret is the fixed word "radsec"; the order of the two lines is free, so decide at the end.
-      if (node.params[0]?.toLowerCase() === 'radius-server' && value.to === value.from + 1 && node.params[value.from]?.toLowerCase() === 'radsec') {
-        radsec.add(finding);
-      }
     });
-    const judged = tls ? findings.filter((f) => !radsec.has(f)) : findings;
     if (!aes && !scope.snippet) {
-      for (const f of judged) f.message += ' This configuration has no "feature password encryption aes".';
+      for (const f of findings) f.message += ' This configuration has no "feature password encryption aes".';
     }
-    return judged;
+    return findings;
   }),
 };
 

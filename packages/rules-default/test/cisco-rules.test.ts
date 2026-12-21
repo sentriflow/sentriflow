@@ -1515,7 +1515,7 @@ line vty 0 4
     });
 
     test('the buffer counts at its default level or at level 5 to 7', () => {
-        for (const line of ['logging buffered', 'logging buffered 16384', 'logging buffered 16384 informational', 'logging buffered notifications', 'logging buffered 5', 'logging buffered discriminator D1 7']) {
+        for (const line of ['logging buffered', 'logging buffered 16384', 'logging buffered 16384 informational', 'logging buffered notifications', 'logging buffered 5']) {
             expect(run(`${bgp}${line}\n`)).toEqual([]);
         }
         expect(results(`${bgp}logging buffered 16384\n`).filter((r) => r.passed).map((r) => r.message)).toEqual([
@@ -1527,6 +1527,36 @@ line vty 0 4
         expect(run(`${bgp}logging buffered 3\n`)).toHaveLength(1);
         // the later line wins
         expect(run(`${bgp}logging buffered warnings\nlogging buffered debugging\n`)).toEqual([]);
+    });
+
+    test('IOS discriminators can exclude BGP neighbor-change messages from a destination', () => {
+        const drop = 'logging discriminator D1 mnemonics drops ^ADJCHANGE$\n';
+        const buffer = 'logging buffered discriminator D1 informational\n';
+        const host = 'logging host 192.0.2.10 discriminator D1\n';
+        for (const dest of [buffer, host, buffer + host]) {
+            expect(run(`${bgp}${drop}${dest}`)).toMatchObject([
+                { level: 'info', message: expect.stringContaining('discriminator "D1" filters %BGP-5-ADJCHANGE') },
+            ]);
+        }
+        expect(run(`${bgp}${drop}${buffer}logging host 192.0.2.11\n`)).toEqual([]);
+        expect(run(`${bgp}${drop}logging host 192.0.2.10 vrf filtered\n`)).toEqual([]);
+        const inVrfs = `${bgp}${drop}logging host 192.0.2.10 vrf management\nlogging host 192.0.2.10 vrf audit discriminator D1\n`;
+        expect(run(inVrfs)).toEqual([]);
+        expect(run(`${inVrfs}no logging host 192.0.2.10 vrf management\n`)[0]?.message).toContain('discriminator "D1" filters');
+        expect(run(`${bgp}${drop.replace('drops', 'includes')}${buffer}`)).toEqual([]);
+        expect(run(`${bgp}${drop.replace('mnemonics drops ^ADJCHANGE$', 'facility includes LINK')}${host}`)).toHaveLength(1);
+        expect(run(`${bgp}${drop.replace('mnemonics drops ^ADJCHANGE$', 'severity drops 5')}${host}`)).toHaveLength(1);
+        expect(run(`${bgp}${drop}${buffer}logging buffered notifications\n`)).toEqual([]);
+    });
+
+    test('an unresolved IOS filter leaves delivery unverified when it is the only destination', () => {
+        const host = 'logging host ipv6 2001:db8::20 discriminator D1\n';
+        expect(run(`${bgp}${host}`)[0]?.message).toContain('delivery unverified');
+        expect(run(`${bgp}logging discriminator D1 msg-body drops Hold\n${host}`)[0]?.message).toContain('delivery unverified');
+        expect(run(`${bgp}logging discriminator D1 mnemonics drops [Aa]DJCHANGE\n${host}`)[0]?.message).toContain('delivery unverified');
+        expect(run(`${bgp}logging buffered informational\nlogging buffered filtered\n`)[0]?.message).toContain('delivery unverified');
+        expect(run(`${bgp}${host}logging buffered notifications\n`)).toEqual([]);
+        expect(run(`${bgp}logging discriminator OTHER mnemonics drops ADJCHANGE\nlogging buffered notifications\n`)).toEqual([]);
     });
 
     test('a syslog host counts at the default trap level (6) or a trap level of 5 to 7', () => {

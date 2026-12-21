@@ -864,10 +864,11 @@ export const NxosAaaCommandAuthorization: IRule = {
  * "You must configure the TACACS+ secret key to authenticate the switch to the
  * TACACS+ server", and RADIUS likewise: a global `tacacs-server key` or
  * `radius-server key`, or `key <key>` on the `host` line. `key radsec` (RadSec
- * servers) counts as a key. The last `[no] <protocol>-server key` line wins,
- * and `no <protocol>-server host <host>` removes the host. Without a key on
- * its lines, a host of a fragment is not judged: the global key may be
- * elsewhere. Messages never echo configuration values.
+ * servers) counts as a key. Under `tacacs-server secure tls`, hosts with
+ * `tls client-trustpoint <name>` use certificate authentication instead.
+ * The last `[no] <protocol>-server key` line wins, and a bare
+ * `no <protocol>-server host <host>` removes the host. Without a key on its
+ * lines, a host of a fragment is not judged: the global key may be elsewhere.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
@@ -881,38 +882,50 @@ export const NxosAaaServerKey: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'TACACS+ and RADIUS servers must have a shared key (NX-OS)',
+    description: 'NX-OS AAA servers must have a shared key or use certificate-based TACACS+ over TLS',
     remediation:
-      'Configure a key for every server: a global "tacacs-server key <key>" or "radius-server key <key>", or "key <key>" on each "tacacs-server host" or "radius-server host" line.',
+      'Configure a global or per-host key for RADIUS and TACACS+, or enable "tacacs-server secure tls" and configure "tls client-trustpoint <trustpoint>" on each certificate-based TACACS+ host.',
     security: { cwe: ['CWE-319'] },
     tags: tags('aaa', 'tacacs', 'radius'),
   },
   check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-007';
     const results: RuleResult[] = [];
+    const tacacsTls = lastSetting(index, /tacacs-server\s+secure\s+tls$/) !== undefined;
+    const hasKeyValue = (node: ConfigNode, at: number): boolean => {
+      const value = node.words[at];
+      return value !== undefined && value.text !== '' &&
+        (value.quoted || !/^[067]$/.test(value.text) || Boolean(node.params[at + 1]));
+    };
     for (const protocol of ['tacacs', 'radius'] as const) {
       const globalKey = lastSetting(index, protocol === 'tacacs' ? /tacacs-server\s+key(?:\s|$)/ : /radius-server\s+key(?:\s|$)/);
-      if (globalKey && /^\S+\s+key\s+\S/i.test(globalKey.text)) continue;
-      // A host can have one line per option (RadSec: key, tls client-trustpoint, tls idle-timeout):
-      // judge each host once, keyed when any of its lines has a key, reported at its first line.
-      const hosts = new Map<string, { first: NxosLine; keyed: boolean }>();
+      if (globalKey && hasKeyValue(globalKey.node, 2)) continue;
+      // A host can have one line per option. Report it at its first line.
+      const hosts = new Map<string, { first: NxosLine; keyed: boolean; trustpoint: boolean }>();
       for (const l of index.top) {
         const negated = NO_FORM.test(l.text);
-        const words = l.text.split(/\s+/).slice(negated ? 1 : 0);
+        const offset = negated ? 1 : 0;
+        const words = l.node.params.slice(offset);
         const host = words[2];
         if (words[0]?.toLowerCase() !== `${protocol}-server` || words[1]?.toLowerCase() !== 'host' || !host) continue;
-        if (negated) {
-          if (words.length === 3) hosts.delete(host);
+        if (negated && words.length === 3) {
+          hosts.delete(host);
           continue;
         }
-        const keyed = words.some((w) => w.toLowerCase() === 'key');
         const seen = hosts.get(host);
-        if (seen) seen.keyed ||= keyed;
-        else hosts.set(host, { first: l, keyed });
+        if (!seen && negated) continue;
+        const settings = seen ?? { first: l, keyed: false, trustpoint: false };
+        if (words[3]?.toLowerCase() === 'tls') {
+          if (words[4]?.toLowerCase() === 'client-trustpoint' && (negated || words[5])) settings.trustpoint = !negated;
+        } else {
+          const key = l.node.words.findIndex((w, i) => i >= offset + 3 && !w.quoted && w.text.toLowerCase() === 'key');
+          if (key !== -1 && (negated || hasKeyValue(l.node, key + 1))) settings.keyed = !negated;
+        }
+        hosts.set(host, settings);
       }
       const name = protocol === 'tacacs' ? 'TACACS+' : 'RADIUS';
-      for (const [host, { first, keyed }] of hosts) {
-        if (keyed) continue;
+      for (const [host, { first, keyed, trustpoint }] of hosts) {
+        if (keyed || (protocol === 'tacacs' && tacacsTls && trustpoint)) continue;
         results.push(
           index.whole
             ? failAt(
@@ -930,7 +943,7 @@ export const NxosAaaServerKey: IRule = {
       }
     }
     if (results.length > 0) return results;
-    return [passAt(id, anchor, 'Every TACACS+ and RADIUS server has a key.', context)];
+    return [passAt(id, anchor, 'Every RADIUS and TACACS+ server has a shared key or uses certificate-based TACACS+ over TLS.', context)];
   }),
 };
 

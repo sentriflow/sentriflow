@@ -161,6 +161,23 @@ describe('EXOS-MGMT-009 / MGMT-010', () => {
     expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'admin'));
   });
 
+  test('uses the lockout argument even when an account name contains on or off', () => {
+    const config = [
+      'configure account help-off password-policy lockout-on-login-failures ON',
+      'configure account help-on password-policy lockout-on-login-failures OFF',
+    ];
+    expect(run(ExosLoginLockout, config[0]!)[0]?.passed).toBe(true);
+    const f = failures(ExosLoginLockout, config.join('\n'));
+    expect(f.map((result) => result.loc?.startLine)).toEqual([1]);
+  });
+
+  test('a longer token beginning with on is not a lockout setting', () => {
+    const config = 'configure account help-off password-policy lockout-on-login-failures on-call';
+    const f = failures(ExosLoginLockout, config);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+  });
+
   test('absent lockout fails as absent config', () => {
     expect(failures(ExosLoginLockout, 'enable ssh2\n')[0]?.absent).toBe(true);
   });
@@ -190,6 +207,21 @@ describe('EXOS-CTRL-001 / CTRL-003 / CTRL-004', () => {
     const f = failures(ExosMacLearningLimit, ACCESS);
     expect(f).toHaveLength(1);
     expect(f[0]?.loc?.startLine).toBe(lineOf(ACCESS, 'add ports'));
+  });
+
+  test('accepts tagged VLAN IDs and ranges as well as named VLANs for learning limits', () => {
+    const commands = [
+      'configure ports 1:1 tagged vlan 20 limit-learning 4 action blackhole',
+      'configure ports 1:1-1:24 tagged vlan 20,30-40 lock-learning',
+      'configure ports 1:1-1:24 vlan Users limit-learning 4 action blackhole',
+    ];
+    for (const command of commands) {
+      const results = run(ExosMacLearningLimit, `${ACCESS}${command}\n`);
+      expect(results.map((r) => r.passed)).toEqual([true]);
+      expect(results[0]?.nodeId).toBe(command);
+    }
+    const unrelated = 'configure ports 1:1 tagged vlan 20 limit-learning-other 4';
+    expect(failures(ExosMacLearningLimit, `${ACCESS}${unrelated}\n`)).toHaveLength(1);
   });
 
   test('MAC locking on ports satisfies the learning limit', () => {

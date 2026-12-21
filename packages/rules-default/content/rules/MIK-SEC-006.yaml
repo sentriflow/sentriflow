@@ -1,10 +1,10 @@
 title: "SNMP community name or security level needs review"
 checks: |
-  When `/snmp` has `enabled=yes`, checks each community `add` or `set` except entries marked `disabled=yes`. The command can receive one finding covering multiple issues. It reports names `public` and `private`, and security levels that are absent, `none` or `authorized`. It also reports the factory `public` community unless a recognized command names or targets it. A disabled SNMP agent passes.
+  When the SNMP agent is enabled, checks community additions and changes except entries marked disabled. If read access or write access is available, the rule reports SNMPv1/v2c and SNMPv3 without privacy as errors. When both `read-access` and `write-access` are explicitly off, the rule skips the read and write encryption check. The default names `public` and `private` still produce a warning on an enabled community, including when both access modes are off. The factory `public` community is included unless a recognized command names or targets it.
 why: |
   RouterOS uses a community’s name and source prefixes to select its access rules. With the `private` security level, SNMPv3 also authenticates and encrypts traffic. Check the authentication and privacy settings on the collector as well as the router.
-knownIssue: |
-  A public community with both read-access and write-access turned off still receives a warning about its name and security level. The rule does not use those access settings.
+remediation: |
+  Disable unused communities and replace default names. On communities that allow reads or writes, configure SNMPv3 authentication and privacy and verify matching settings on the collector. Review trap configuration separately when the router sends notifications.
 sources:
   - title: "MikroTik RouterOS, /snmp/community"
     url: https://manual.mikrotik.com/docs/cli-reference/snmp/community/

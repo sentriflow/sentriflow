@@ -1,8 +1,8 @@
-title: "Trunk ports should not have an explicit vlan trunk native 1 line"
+title: "AOS-CX trunk ports should use a native VLAN other than VLAN 1"
 checks: |
-  Reads each AOS-CX physical port (`interface 1/1/1`) and link aggregation group (LAG) interface (`interface lag 1`) that is a trunk (a line starting with `vlan trunk`), and reports a `warning` on the `interface` line when it has `vlan trunk native 1`, with or without `tag`. Any other native VLAN passes, and so does a trunk with no `vlan trunk native` line.
+  Reads AOS-CX physical ports and link aggregation group (LAG) interfaces, including multi-chassis LAGs, that have a `vlan trunk native` or `vlan trunk allowed` command. It skips interfaces explicitly configured for routing. A trunk that omits the native VLAN command uses VLAN 1. The rule reports a `warning` on the interface for both implicit and explicit native VLAN 1.
 
-  With `tag`, AOS-CX drops untagged traffic except bridge protocol data units and tags outbound frames. The rule still warns on `vlan trunk native 1 tag`. It checks ports with `shutdown` but skips `interface lag <N> multi-chassis`.
+  With `vlan trunk native 1 tag`, AOS-CX drops untagged traffic except bridge protocol data units and tags outbound frames. The rule still reports VLAN 1 because its check is based on the native VLAN ID. Configured trunks with `shutdown` remain in scope.
 why: |
   The native VLAN determines how a trunk handles traffic without a VLAN tag. Verify that both ends agree on the intended network. AOS-CX uses VLAN 1 unless you select a different native VLAN. Treat the choice of another VLAN as a site policy.
 sources:
@@ -16,4 +16,5 @@ checked:
   against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.16/HTML/l2_bridging_6300-6400/Content/Chp_vlans/vlan_cmds/vla-tru-nat.htm
   date: 2026-12-11
 topic: native-vlan
-knownIssue: "Omitting vlan trunk native passes even though AOS-CX defaults to native VLAN 1. Writing out that same default triggers the warning."
+remediation: |
+  Use `vlan trunk native <vlan-id>` with an intended VLAN other than 1, and coordinate the native VLAN on both ends of the trunk.

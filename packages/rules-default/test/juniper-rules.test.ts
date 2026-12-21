@@ -15,6 +15,7 @@ import {
   JunosAaaRequired,
   JunosSnmpV3Required,
   JunosNtpAuthentication,
+  JunosOspfAreaInterfaces,
   JunosConsoleSecurity,
   JunosIsisAuthentication,
   JunosBfdRecommended,
@@ -48,6 +49,24 @@ const runRule = (rule: typeof RootAuthRequired, config: string) => {
 // ============================================================================
 // System Security Rules Tests
 // ============================================================================
+
+describe('JUN-OSPF-001 OSPF area attachments', () => {
+  test('a backbone virtual link counts in brace and set formats', () => {
+    const link = 'virtual-link neighbor-id 192.0.2.2 transit-area 0.0.0.1';
+    const config = `protocols { ospf { area 0.0.0.0 { ${link}; } area 0.0.0.1 { interface ge-0/0/0.0; } } }`;
+    const set = `set protocols ospf area 0.0.0.0 ${link}\nset protocols ospf area 0.0.0.1 interface ge-0/0/0.0`;
+    for (const c of [config, set]) {
+      expect(failures(JunosOspfAreaInterfaces, c, JuniperJunOSSchema)).toEqual([]);
+    }
+    for (const c of [config.replace(link, 'authentication-type md5'), config.replace('area 0.0.0.0 {', 'area 0.0.0.2 {'),
+      set.replace(`area 0.0.0.0 ${link}`, 'area 0.0.0.0 authentication-type md5'),
+      set.replace('area 0.0.0.0', 'area 0.0.0.2')]) {
+      expect(failures(JunosOspfAreaInterfaces, c, JuniperJunOSSchema)).toHaveLength(1);
+    }
+    const inactive = config.replace(link, `inactive: ${link}`);
+    expect(failures(JunosOspfAreaInterfaces, inactive, JuniperJunOSSchema)).toHaveLength(1);
+  });
+});
 
 describe('Juniper System Rules', () => {
   describe('JUN-SYS-001: Root Authentication Required', () => {

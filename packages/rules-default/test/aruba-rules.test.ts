@@ -626,7 +626,7 @@ describe('WLC Rules', () => {
   });
 
   describe('ARUWLC-VAP-001: Virtual-AP AAA Profile', () => {
-    it('should fail when virtual-AP has no AAA profile', () => {
+    it('should pass when virtual-AP uses its default AAA profile', () => {
       const config = `wlan virtual-ap "Test-VAP"
     ssid-profile "Test-SSID"
     vlan 100
@@ -636,7 +636,8 @@ describe('WLC Rules', () => {
       expect(node).toBeDefined();
       if (node) {
         const result = single(WlcVapAaaProfile.check(node, { getAst: () => ast }));
-        expect(result.passed).toBe(false);
+        expect(result.passed).toBe(true);
+        expect(result.message).toContain('"default" (implicit)');
       }
     });
 
@@ -657,7 +658,7 @@ describe('WLC Rules', () => {
   });
 
   describe('ARUWLC-VAP-002: Virtual-AP SSID Profile', () => {
-    it('should fail when virtual-AP has no SSID profile', () => {
+    it('should pass when virtual-AP uses its default SSID profile', () => {
       const config = `wlan virtual-ap "Test-VAP"
     aaa-profile "Test-AAA"
     vlan 100
@@ -667,7 +668,8 @@ describe('WLC Rules', () => {
       expect(node).toBeDefined();
       if (node) {
         const result = single(WlcVapSsidProfile.check(node, { getAst: () => ast }));
-        expect(result.passed).toBe(false);
+        expect(result.passed).toBe(true);
+        expect(result.message).toContain('"default" (implicit)');
       }
     });
 

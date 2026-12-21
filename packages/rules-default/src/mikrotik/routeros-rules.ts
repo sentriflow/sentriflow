@@ -168,6 +168,10 @@ const setTarget = (cmd: RosCommand): string | undefined => {
   return word;
 };
 
+/** Named changes also accept quoted targets, including names with spaces. */
+const namedSetTarget = (cmd: RosCommand): string | undefined =>
+  /^set\s+"((?:[^"\\]|\\.)*)"(?:\s|$)/i.exec(cmd.text)?.[1] ?? setTarget(cmd);
+
 /** True when `set [ find default=yes ] ...` changes the factory default item. */
 const targetsDefault = (cmd: RosCommand): boolean => equalsIgnoreCase(findProp(cmd, 'default') ?? '', 'yes');
 
@@ -299,6 +303,19 @@ const isDefaultDrop = (cmd: RosCommand): boolean => {
 
 const isInputDefaultDrop = (cmd: RosCommand): boolean => is(prop(cmd, 'chain'), 'input') && isDefaultDrop(cmd);
 
+const NON_MATCHING_DROP_PROPERTIES = new Set(['action', 'chain', 'comment', 'disabled', 'log', 'log-prefix', 'reject-with']);
+
+/** A drop or reject entry with no explicit packet match properties. */
+const hasNoDropMatchers = (cmd: RosCommand): boolean =>
+  !is(prop(cmd, 'action'), 'tarpit') &&
+  [...maskQuotedValues(cmd.text).matchAll(/(?:^|\s)([a-z][a-z0-9-]*)=/gi)]
+    .every(([, name]) => name !== undefined && NON_MATCHING_DROP_PROPERTIES.has(name.toLowerCase()));
+
+const dropPresenceMessage = (chain: 'input' | 'forward', drops: RosCommand[]): string =>
+  drops.some(hasNoDropMatchers)
+    ? `The IPv4 ${chain} chain has a drop or reject entry without explicit packet match conditions. Verify which traffic reaches it in rule order.`
+    : `The IPv4 ${chain} chain has a selective blocking entry. Verify what happens to other unmatched traffic.`;
+
 const RULE_PATH = {
   filter: '/ip firewall filter',
   nat: '/ip firewall nat',
@@ -379,8 +396,7 @@ export const MikrotikNtpRequired: IRule = {
 };
 
 /**
- * MIK-SYS-003: DNS servers should be configured
- * Servers learned from a DHCP client (use-peer-dns, on by default) count.
+ * MIK-SYS-003: A source of upstream DNS should be configured.
  */
 export const MikrotikDnsRequired: IRule = {
   id: 'MIK-SYS-003',
@@ -390,10 +406,19 @@ export const MikrotikDnsRequired: IRule = {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    description: 'The router should have DNS servers, configured or learned from a DHCP or PPPoE client.',
-    remediation: 'Configure DNS servers: /ip dns set servers=192.0.2.53,198.51.100.53',
+    description: 'The router should have a configured upstream DNS source.',
+    remediation: 'Configure DNS servers, a DNS-over-HTTPS endpoint with working bootstrap resolution, or a client that can learn peer DNS.',
   },
   ...judgedByDefaults('/ip dns', (node, cmds, context) => {
+    const dohServer = lastSet(cmds, 'use-doh-server')?.trim();
+    if (dohServer && /^https:\/\//i.test(dohServer) && URL.canParse(dohServer)) {
+      return result(
+        'MIK-SYS-003', node, true,
+        'A DNS-over-HTTPS endpoint is configured. Verify that the router can resolve and reach it.',
+        'info'
+      );
+    }
+
     const servers = lastSet(cmds, 'servers');
     if (servers !== undefined && servers.trim() !== '') {
       return result('MIK-SYS-003', node, true, `DNS servers configured: ${servers}`, 'info');
@@ -401,16 +426,16 @@ export const MikrotikDnsRequired: IRule = {
 
     // use-peer-dns defaults to yes on DHCP clients and to no on PPPoE clients.
     const dhcpPeerDns = commandsAt(context, '/ip dhcp-client').some(
-      (c) => isAdd(c) && !isDisabledCmd(c) && !is(prop(c, 'use-peer-dns'), 'no')
+      (c) => isAdd(c) && normalizeRosBoolean(prop(c, 'disabled')) !== 'yes' && normalizeRosBoolean(prop(c, 'use-peer-dns')) !== 'no'
     );
     const pppoePeerDns = commandsAt(context, '/interface pppoe-client').some(
-      (c) => isAdd(c) && !isDisabledCmd(c) && is(prop(c, 'use-peer-dns'), 'yes')
+      (c) => isAdd(c) && normalizeRosBoolean(prop(c, 'disabled')) !== 'yes' && normalizeRosBoolean(prop(c, 'use-peer-dns')) === 'yes'
     );
     if (dhcpPeerDns || pppoePeerDns) {
-      return result('MIK-SYS-003', node, true, 'DNS servers are learned from a DHCP or PPPoE client.', 'info');
+      return result('MIK-SYS-003', node, true, 'A DHCP or PPPoE client is configured to learn DNS servers.', 'info');
     }
 
-    return result('MIK-SYS-003', node, false, 'No DNS servers configured.', 'info');
+    return result('MIK-SYS-003', node, false, 'No supported upstream DNS source is visible in the configuration.', 'info');
   }),
 };
 
@@ -553,7 +578,11 @@ export const MikrotikWinboxRestricted: IRule = {
  */
 export const MikrotikAdminUser: IRule = {
   id: 'MIK-SEC-004',
-  selector: '/user',
+  scope: 'config',
+  anchor: (doc) => {
+    const index = doc.memo(pathsFact);
+    return index.owners.get('/user') ?? index.first;
+  },
   vendor: 'mikrotik-routeros',
   category: 'Authentication',
   metadata: {
@@ -561,7 +590,7 @@ export const MikrotikAdminUser: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Logins should not rely on the well-known default "admin" account alone.',
-    remediation: 'Create a named administrator and disable or rename the default: /user add name=myadmin group=full password=<secure>',
+    remediation: 'Review the account list on the router with /user print. Verify a named account has the necessary privileges and can sign in before disabling or renaming admin.',
     security: {
       cwe: ['CWE-1392'],
     },
@@ -569,26 +598,44 @@ export const MikrotikAdminUser: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/user');
-    if (!cmds) return notApplicable('MIK-SEC-004', node);
-
-    const otherUser = cmds.some((c) => isAdd(c) && !is(prop(c, 'name'), 'admin') && prop(c, 'name') !== undefined);
-    const adminRenamed = cmds.some((c) => {
-      const newName = prop(c, 'name');
-      return isSet(c) && is(setTarget(c), 'admin') && newName !== undefined && !is(newName, 'admin');
-    });
-
-    if (!otherUser && !adminRenamed) {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    const owner = index?.owners.get('/user') ?? index?.first;
+    if (index && owner !== node) return [];
+    const cmds = index ? index.commands.get('/user') ?? [] : ownCommands(node, '/user');
+    if (!cmds) return [];
+    if (cmds.length === 0) {
       return result(
-        'MIK-SEC-004',
-        node,
-        false,
-        'Only default admin user exists. Create additional users with limited privileges.',
+        'MIK-SEC-004', node, false,
+        'User account configuration is unavailable. RouterOS can omit user accounts from its export. Review the account list on the router with /user print.',
+        'info'
+      );
+    }
+
+    const accounts = new Map<string, boolean>();
+    for (const cmd of cmds) {
+      const target = isSet(cmd) ? namedSetTarget(cmd) : undefined;
+      if (isSet(cmd) && (!target || (!is(target, 'admin') && !accounts.has(target)))) continue;
+      const name = prop(cmd, 'name') ?? target;
+      if (!name) continue;
+      const disabled = prop(cmd, 'disabled');
+      const enabled = disabled === undefined ? (target ? accounts.get(target) ?? true : true) :
+        normalizeRosBoolean(disabled) !== 'yes';
+      if (target && target !== name) accounts.delete(target);
+      accounts.set(name, enabled);
+    }
+    if (![...accounts].some(([name, enabled]) => enabled && !is(name, 'admin'))) {
+      return result(
+        'MIK-SEC-004', node, false,
+        'No enabled account addition or rename away from admin is visible. Review the account list on the router with /user print.',
         'warning'
       );
     }
-    return result('MIK-SEC-004', node, true, 'Users other than the default admin are configured.', 'info');
+    return result(
+      'MIK-SEC-004', node, true,
+      'The user commands show an enabled account addition or rename away from admin. Verify account access on the router.',
+      'info'
+    );
   },
 };
 
@@ -630,6 +677,15 @@ export const MikrotikSshStrongCrypto: IRule = {
   }),
 };
 
+interface SnmpCommunity {
+  cmd: RosCommand;
+  name: string | undefined;
+  security: string | undefined;
+  readAccess: string | undefined;
+  writeAccess: string | undefined;
+  disabled: string | undefined;
+}
+
 /**
  * MIK-SEC-006: SNMP communities should use SNMPv3 with encryption
  * Only judged when SNMP is enabled (it is disabled by default). The factory
@@ -644,7 +700,7 @@ export const MikrotikSnmpV3Required: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'SNMP communities should require SNMPv3 authentication and encryption and avoid default names.',
-    remediation: 'Use SNMPv3 with authentication and encryption: add name=snmpv3user security=private authentication-protocol=SHA1 encryption-protocol=AES',
+    remediation: 'Disable unused communities and remove default names. For communities with read or write access, require SNMPv3 authentication and privacy with security=private.',
     security: {
       cwe: ['CWE-319'],
       cvssScore: 7.5,
@@ -657,37 +713,58 @@ export const MikrotikSnmpV3Required: IRule = {
   },
   ...judgedByDefaults('/snmp community', (node, cmds, context) => {
     // Without the full configuration, assume SNMP may be enabled.
-    const snmpEnabled = context.getAst ? is(lastSet(commandsAt(context, '/snmp'), 'enabled'), 'yes') : true;
+    const snmpEnabled = !indexOf(context) || normalizeRosBoolean(lastSet(commandsAt(context, '/snmp'), 'enabled')) === 'yes';
     if (!snmpEnabled) {
       return result('MIK-SEC-006', node, true, 'SNMP is disabled (RouterOS default).', 'info');
     }
 
+    const communities = new Map<string | RosCommand, SnmpCommunity>();
+    let factoryName = 'public';
+    let factoryTouched = false;
+    for (const cmd of cmds) {
+      const target = isSet(cmd) ? (targetsDefault(cmd) ? factoryName : namedSetTarget(cmd)) : undefined;
+      const previous = target ? communities.get(target) : undefined;
+      const name = prop(cmd, 'name') ?? target;
+      if (target && target !== name) communities.delete(target);
+      if (target === factoryName || name === factoryName) factoryTouched = true;
+      if (target === factoryName && name) factoryName = name;
+      communities.set(name ?? cmd, {
+        cmd,
+        name,
+        security: prop(cmd, 'security') ?? previous?.security,
+        readAccess: prop(cmd, 'read-access') ?? previous?.readAccess,
+        writeAccess: prop(cmd, 'write-access') ?? previous?.writeAccess,
+        disabled: prop(cmd, 'disabled') ?? previous?.disabled,
+      });
+    }
+
     const findings: RuleResult[] = [];
     const weakCommunities = ['public', 'private'];
-    for (const cmd of cmds) {
-      if (isDisabledCmd(cmd)) continue;
-      // The factory community is named "public".
-      const name = prop(cmd, 'name') ?? (targetsDefault(cmd) ? 'public' : setTarget(cmd));
+    for (const { cmd, name, security, readAccess, writeAccess, disabled } of communities.values()) {
+      if (normalizeRosBoolean(disabled) === 'yes') continue;
       const label = name ?? 'unnamed';
-      const security = prop(cmd, 'security');
+      const accessOff = normalizeRosBoolean(readAccess) === 'no' && normalizeRosBoolean(writeAccess) === 'no';
       const issues: string[] = [];
+      let level: Level = 'warning';
 
       if (name && weakCommunities.includes(name.toLowerCase())) {
         issues.push(`SNMP community "${name}" uses default community string.`);
       }
-      if (security === undefined || is(security, 'none')) {
+      if (!accessOff && (security === undefined || is(security, 'none'))) {
         issues.push(`SNMP community "${label}" uses insecure SNMPv1/v2c.`);
-      } else if (is(security, 'authorized')) {
+        level = 'error';
+      } else if (!accessOff && is(security, 'authorized')) {
         issues.push(`SNMP community "${label}" uses SNMPv3 without encryption (security=authorized).`);
+        level = 'error';
       }
-      if (issues.length > 0) findings.push(failAt('MIK-SEC-006', cmd, issues.join(' '), 'error'));
+      if (issues.length > 0) {
+        if (accessOff) issues.push('Read and write access are both disabled.');
+        findings.push(failAt('MIK-SEC-006', cmd, issues.join(' '), level));
+      }
     }
     // The factory community "public" (v1/v2c, any address) is not exported
     // until it is changed: it is active unless a command sets or names it.
-    const factoryTouched = cmds.some(
-      (c) => (isSet(c) && (targetsDefault(c) || is(setTarget(c), 'public'))) || is(prop(c, 'name'), 'public')
-    );
-    if (!factoryTouched && context.getAst) {
+    if (!factoryTouched && indexOf(context)) {
       findings.push(
         result(
           'MIK-SEC-006',
@@ -700,7 +777,7 @@ export const MikrotikSnmpV3Required: IRule = {
     }
 
     if (findings.length > 0) return findings;
-    return result('MIK-SEC-006', node, true, 'SNMP communities use secure configurations.', 'info');
+    return result('MIK-SEC-006', node, true, 'The checked SNMP communities meet the naming and read/write security checks.', 'info');
   }),
 };
 
@@ -1114,9 +1191,8 @@ export const MikrotikLoginBanner: IRule = {
 
 /**
  * MIK-FW-001: Input chain should have drop rule
- * Basic firewall rule to ensure default-deny policy. A configuration with no
- * filter rules at all (a bridge-only switch, say) is reported at warning; a
- * configured filter without an input drop stays an error.
+ * Presence check. An export with no filter rules at all stays a warning;
+ * a configured filter without an input drop stays an error.
  */
 export const MikrotikInputChainDrop: IRule = {
   id: 'MIK-FW-001',
@@ -1139,29 +1215,15 @@ export const MikrotikInputChainDrop: IRule = {
       );
     }
 
-    const hasInputDrop = activeRules(cmds).some(
+    const inputDrops = enabledFilterAdds(cmds).filter(
       (c) => is(prop(c, 'chain'), 'input') && is(prop(c, 'action'), 'drop')
     );
 
-    if (!hasInputDrop) {
-      return {
-        passed: false,
-        message: 'Firewall input chain has no default drop rule. This may leave the router exposed.',
-        ruleId: 'MIK-FW-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    if (inputDrops.length === 0) {
+      return result('MIK-FW-001', node, false, 'The IPv4 input chain has no enabled drop entry.', 'error');
     }
 
-    return {
-      passed: true,
-      message: 'Firewall input chain has drop rule.',
-      ruleId: 'MIK-FW-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    return result('MIK-FW-001', node, true, dropPresenceMessage('input', inputDrops), 'info');
   }),
 };
 
@@ -1398,25 +1460,26 @@ export const MikrotikForwardChainDrop: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'A forward chain should end in a drop rule (default deny).',
+    description: 'A configured IPv4 forward chain should have a blocking entry beyond an invalid-state drop.',
     remediation: 'Add default drop rule for forward chain: add chain=forward action=drop',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const cmds = scopedCommands(node, context, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-007', node);
 
-    const forward = activeRules(cmds).filter((c) => is(prop(c, 'chain'), 'forward'));
+    const forward = enabledFilterAdds(cmds).filter((c) => is(prop(c, 'chain'), 'forward'));
     if (forward.length === 0) {
       return result('MIK-FW-007', node, true, 'No forward chain rules (see MIK-FW-002).', 'info');
     }
-    if (forward.some((c) => isDropAction(c) && !isInvalidOnlyDrop(c))) {
-      return result('MIK-FW-007', node, true, 'Firewall forward chain has drop rule.', 'info');
+    const drops = forward.filter((c) => isDropAction(c) && !isInvalidOnlyDrop(c));
+    if (drops.length > 0) {
+      return result('MIK-FW-007', node, true, dropPresenceMessage('forward', drops), 'info');
     }
     return result(
       'MIK-FW-007',
       node,
       false,
-      'Firewall forward chain has no default drop rule. This may allow uncontrolled traffic forwarding.',
+      'The IPv4 forward chain has no enabled drop, reject or tarpit beyond an invalid-state drop.',
       'error'
     );
   },
@@ -2097,16 +2160,106 @@ export const MikrotikMacServer: IRule = {
 // BGP Security Rules (MIK-BGP-*)
 // ============================================================================
 
-/** Active add commands of this /routing bgp connection node. */
+const BGP_CONNECTION = '/routing bgp connection';
+const BGP_PEER = '/routing bgp peer';
+const BGP_TEMPLATE = '/routing bgp template';
+
 const bgpConnections = (node: ConfigNode): RosCommand[] | undefined =>
-  ownCommands(node, '/routing bgp connection')?.filter((c) => isAdd(c) && !isDisabledCmd(c));
+  (ownCommands(node, BGP_CONNECTION) ?? ownCommands(node, BGP_PEER))
+    ?.filter((cmd) => isAdd(cmd) && normalizeRosBoolean(prop(cmd, 'disabled')) !== 'yes');
+
+const BGP_PROPERTY_ALIASES = new Map([
+  ['template', 'templates'],
+  ['address-families', 'afi'],
+  ['in-filter', 'input.filter'],
+  ['out-filter', 'output.filter-chain'],
+  ['output.filter', 'output.filter-chain'],
+]);
+
+type BgpSettings = Map<string, string>;
+
+/** Expand compact property groups such as "input.filter=foo .filter-nlri=bar". */
+const bgpSettings = (cmd: RosCommand): BgpSettings => {
+  const settings: BgpSettings = new Map();
+  const assignments = /(?:^|\s)([.a-z][a-z0-9.-]*)=(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^\s]*))/gi;
+  let group = '';
+  for (const [, key, doubleQuoted, singleQuoted, bare] of withoutFind(cmd.text).matchAll(assignments)) {
+    if (!key) continue;
+    const name = key.toLowerCase();
+    if (!name.startsWith('.')) group = name.slice(0, Math.max(0, name.lastIndexOf('.')));
+    if (name.startsWith('.') && !group) continue;
+    const expanded = name.startsWith('.') ? group + name : name;
+    settings.set(BGP_PROPERTY_ALIASES.get(expanded) ?? expanded, doubleQuoted ?? singleQuoted ?? bare ?? '');
+  }
+  return settings;
+};
+
+const bgpTemplatesFact = defineFact('mikrotik-routeros/bgp-templates', (doc) => {
+  const templates = new Map<string, BgpSettings>();
+  let unresolved = false;
+  for (const cmd of doc.memo(pathsFact).commands.get(BGP_TEMPLATE) ?? []) {
+    const settings = bgpSettings(cmd);
+    const name = settings.get('name');
+    if (isAdd(cmd)) {
+      if (name) templates.set(name, settings);
+      continue;
+    }
+
+    const target = targetsDefault(cmd) ? 'default' : namedSetTarget(cmd);
+    if (!target || /^\d+$/.test(target)) {
+      unresolved = true;
+      continue;
+    }
+    const existing = templates.get(target) ?? new Map<string, string>();
+    for (const [key, value] of settings) existing.set(key, value);
+    templates.delete(target);
+    templates.set(name ?? target, existing);
+  }
+  return { templates, unresolved };
+});
+
+type BgpValue = string | undefined | null;
+
+/** Local values win, including empty ones. Null means inheritance is unresolved. */
+const effectiveBgpSetting = (local: BgpSettings, context: Context, key: string): BgpValue => {
+  const index = documentOf(context)?.memo(bgpTemplatesFact);
+  const active = new Set<string>();
+  const resolved = new Map<string, BgpValue>();
+  const read = (settings: BgpSettings): BgpValue => {
+    const explicit = settings.get(key);
+    if (explicit !== undefined) return explicit;
+
+    const refs = settings.get('templates');
+    if (!refs) return undefined;
+    let inherited: string | undefined;
+    for (const ref of refs.split(',').map((name) => name.trim()).filter(Boolean)) {
+      const template = index?.templates.get(ref);
+      if (!template || index?.unresolved || normalizeRosBoolean(template.get('disabled')) === 'yes' ||
+          active.has(ref) || active.size >= 32) return null;
+      if (!resolved.has(ref)) {
+        active.add(ref);
+        resolved.set(ref, read(template));
+        active.delete(ref);
+      }
+      const value = resolved.get(ref);
+      if (value === null || (inherited !== undefined && value !== undefined && value !== inherited)) return null;
+      inherited ??= value;
+    }
+    return inherited;
+  };
+  return read(local);
+};
+
+const isRedactedSecret = (value: string): boolean => /^(?:\*+|<redacted>|<hidden>|\[redacted\])$/i.test(value.trim());
+const isPositiveRouteLimit = (value: BgpValue): boolean => typeof value === 'string' && /^[1-9]\d*$/.test(value);
 
 /**
  * MIK-BGP-001: BGP connections should use TCP MD5 authentication
  */
 export const MikrotikBgpMd5Auth: IRule = {
   id: 'MIK-BGP-001',
-  selector: '/routing bgp connection',
+  selector: BGP_CONNECTION,
+  selectors: [BGP_PEER],
   vendor: 'mikrotik-routeros',
   category: 'Routing',
   metadata: {
@@ -2114,7 +2267,7 @@ export const MikrotikBgpMd5Auth: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'BGP sessions should be authenticated with a TCP MD5 key.',
-    remediation: 'Configure MD5 authentication: tcp-md5-key="<strong-password>"',
+    remediation: 'Verify the TCP MD5 key locally on each BGP peer. Set matching keys on the peers when needed and confirm the session establishes.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 7.5,
@@ -2129,12 +2282,24 @@ export const MikrotikBgpMd5Auth: IRule = {
     const cmds = bgpConnections(node);
     if (!cmds) return notApplicable('MIK-BGP-001', node);
 
-    const findings: RuleResult[] = cmds
-      .filter((c) => !prop(c, 'tcp-md5-key'))
-      .map((c) => failAt('MIK-BGP-001', c, `BGP connection "${bgpLabel(c)}" has no MD5 authentication.`, 'error'));
+    const findings: RuleResult[] = [];
+    for (const cmd of cmds) {
+      const key = bgpSettings(cmd).get('tcp-md5-key');
+      const label = 'BGP peer "' + bgpLabel(cmd) + '"';
+      if (key === '') {
+        findings.push(failAt('MIK-BGP-001', cmd, label + ' explicitly sets an empty TCP MD5 key.', 'error'));
+      } else if (key === undefined || isRedactedSecret(key)) {
+        findings.push(failAt(
+          'MIK-BGP-001', cmd,
+          label + ' has no visible TCP MD5 key. RouterOS exports can hide the key. Verify the setting locally on each peer without exporting the key.',
+          'info'
+        ));
+      }
+    }
 
     if (findings.length > 0) return findings;
-    return result('MIK-BGP-001', node, true, 'All BGP connections have MD5 authentication configured.', 'info');
+    const message = cmds.length > 0 ? 'TCP MD5 keys are visible for the checked BGP peers.' : 'No enabled BGP peers are shown.';
+    return result('MIK-BGP-001', node, true, message, 'info');
   },
 };
 
@@ -2143,7 +2308,8 @@ export const MikrotikBgpMd5Auth: IRule = {
  */
 export const MikrotikBgpMaxPrefix: IRule = {
   id: 'MIK-BGP-002',
-  selector: '/routing bgp connection',
+  selector: BGP_CONNECTION,
+  selectors: [BGP_PEER],
   vendor: 'mikrotik-routeros',
   category: 'Routing',
   metadata: {
@@ -2162,17 +2328,53 @@ export const MikrotikBgpMaxPrefix: IRule = {
       { type: 'general', label: 'dos-protection' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = bgpConnections(node);
     if (!cmds) return notApplicable('MIK-BGP-002', node);
 
-    const limits = ['input.limit-process-routes-ipv4', 'input.limit-process-routes-ipv6', 'max-prefix-limit'];
-    const findings: RuleResult[] = cmds
-      .filter((c) => limits.every((p) => !prop(c, p)))
-      .map((c) => failAt('MIK-BGP-002', c, `BGP connection "${bgpLabel(c)}" has no max-prefix limit.`, 'warning'));
+    const legacy = ownCommands(node, BGP_PEER) !== undefined;
+    const findings: RuleResult[] = [];
+    for (const cmd of cmds) {
+      const settings = bgpSettings(cmd);
+      const label = 'BGP peer "' + bgpLabel(cmd) + '"';
+      const read = (key: string) => effectiveBgpSetting(settings, context, key);
+      const legacyLimit = settings.get('max-prefix-limit');
+      const afi = legacy ? undefined : read('afi');
+      const families = listOf(afi ?? undefined);
+      const limits = [
+        { family: 'IPv4', used: families.includes('ip') || families.includes('ipv4'), value: read('input.limit-process-routes-ipv4') },
+        { family: 'IPv6', used: families.includes('ipv6'), value: read('input.limit-process-routes-ipv6') },
+      ];
+      const required = limits.filter((limit) => limit.used);
+
+      if (!legacy && afi === null) {
+        findings.push(failAt('MIK-BGP-002', cmd, label + ' has unresolved BGP template settings. Verify its effective address families and received-route limits locally.', 'info'));
+      } else if (required.length > 0) {
+        const missing = required.filter(({ value }) => value !== null && !isPositiveRouteLimit(value)).map(({ family }) => family);
+        const unknown = required.filter(({ value }) => value === null).map(({ family }) => family);
+        const issues: string[] = [];
+        if (missing.length > 0) issues.push(label + ' has no positive received-route limit for ' + missing.join(' or ') + '.');
+        if (unknown.length > 0) issues.push(label + ' has unresolved template settings for the ' + unknown.join(' and ') + ' received-route limit. Verify those limits locally.');
+        if (issues.length > 0) findings.push(failAt('MIK-BGP-002', cmd, issues.join(' '), missing.length > 0 ? 'warning' : 'info'));
+      } else if (!legacy && families.length > 0) {
+        findings.push(failAt('MIK-BGP-002', cmd, label + ' lists no IPv4 or IPv6 unicast address family. Verify limits for its configured families locally.', 'info'));
+      } else if (legacy ? !isPositiveRouteLimit(legacyLimit) : ![legacyLimit, ...limits.map(({ value }) => value)].some(isPositiveRouteLimit)) {
+        const unknown = !legacy && limits.some(({ value }) => value === null);
+        findings.push(failAt(
+          'MIK-BGP-002', cmd,
+          unknown
+            ? label + ' has unresolved BGP template settings. Verify its effective received-route limits locally.'
+            : label + ' has no visible positive received-route limit.',
+          unknown ? 'info' : 'warning'
+        ));
+      }
+    }
 
     if (findings.length > 0) return findings;
-    return result('MIK-BGP-002', node, true, 'All BGP connections have max-prefix limits configured.', 'info');
+    const message = cmds.length > 0
+      ? 'The checked BGP peers show positive received-route limits. Verify limits for any address families the export leaves implicit.'
+      : 'No enabled BGP peers are shown.';
+    return result('MIK-BGP-002', node, true, message, 'info');
   },
 };
 
@@ -2181,7 +2383,8 @@ export const MikrotikBgpMaxPrefix: IRule = {
  */
 export const MikrotikBgpPrefixFiltering: IRule = {
   id: 'MIK-BGP-003',
-  selector: '/routing bgp connection',
+  selector: BGP_CONNECTION,
+  selectors: [BGP_PEER],
   vendor: 'mikrotik-routeros',
   category: 'Routing',
   metadata: {
@@ -2200,26 +2403,38 @@ export const MikrotikBgpPrefixFiltering: IRule = {
       { type: 'general', label: 'filtering' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = bgpConnections(node);
     if (!cmds) return notApplicable('MIK-BGP-003', node);
 
-    const inputFilters = ['input.filter', 'input.accept-nlri', 'in-filter'];
-    const outputFilters = ['output.filter-chain', 'output.filter-select', 'output.filter', 'out-filter'];
+    const directions = [
+      { name: 'input', properties: ['input.filter', 'input.accept-nlri', 'input.filter-nlri'] },
+      { name: 'output', properties: ['output.filter-chain', 'output.filter-select'] },
+    ];
     const findings: RuleResult[] = [];
     for (const cmd of cmds) {
+      const settings = bgpSettings(cmd);
+      const label = 'BGP peer "' + bgpLabel(cmd) + '"';
       const issues: string[] = [];
-      if (inputFilters.every((p) => !prop(cmd, p))) {
-        issues.push(`BGP connection "${bgpLabel(cmd)}" has no input filter.`);
+      let level: Level = 'info';
+      for (const { name, properties } of directions) {
+        const values = properties.map((property) => effectiveBgpSetting(settings, context, property));
+        if (values.some((value) => value?.trim())) continue;
+        if (values.includes(null)) {
+          issues.push(label + ' has unresolved template settings for its ' + name + ' filter. Verify the effective filter locally.');
+        } else {
+          issues.push(label + ' has no visible ' + name + ' filter.');
+          level = 'warning';
+        }
       }
-      if (outputFilters.every((p) => !prop(cmd, p))) {
-        issues.push(`BGP connection "${bgpLabel(cmd)}" has no output filter.`);
-      }
-      if (issues.length > 0) findings.push(failAt('MIK-BGP-003', cmd, issues.join(' '), 'warning'));
+      if (issues.length > 0) findings.push(failAt('MIK-BGP-003', cmd, issues.join(' '), level));
     }
 
     if (findings.length > 0) return findings;
-    return result('MIK-BGP-003', node, true, 'All BGP connections have input and output filters configured.', 'info');
+    const message = cmds.length > 0
+      ? 'Input and output filter references are visible for the checked BGP peers. Verify the referenced routing policies.'
+      : 'No enabled BGP peers are shown.';
+    return result('MIK-BGP-003', node, true, message, 'info');
   },
 };
 
@@ -2412,8 +2627,7 @@ export const MikrotikVrrpAuthentication: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'VRRPv2 instances should use authentication so a rogue router cannot take over the virtual address.',
-    // EXAMPLE_PASSWORD_PLACEHOLDER - Replace with actual VRRP key
-    remediation: 'Configure VRRPv2 authentication: authentication=ah password="<vrrp-key>"', // trufflehog:ignore gitleaks:allow
+    remediation: 'Verify the authentication mode and password on each VRRPv2 peer. Configure matching settings locally and check that both peers accept advertisements.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 6.5,
@@ -2428,23 +2642,30 @@ export const MikrotikVrrpAuthentication: IRule = {
     const cmds = ownCommands(node, '/interface vrrp');
     if (!cmds) return notApplicable('MIK-HA-001', node);
 
+    const v2 = cmds.filter((cmd) => isAdd(cmd) && normalizeRosBoolean(prop(cmd, 'disabled')) !== 'yes' && is(prop(cmd, 'version'), '2'));
     const findings: RuleResult[] = [];
-    for (const cmd of cmds) {
-      if (!isAdd(cmd) || isDisabledCmd(cmd) || !is(prop(cmd, 'version'), '2')) continue;
+    for (const cmd of v2) {
+      const label = `VRRPv2 instance "${prop(cmd, 'name') ?? 'unnamed'}"`;
       const auth = prop(cmd, 'authentication');
-      if (auth === undefined || is(auth, 'none') || !prop(cmd, 'password')) {
-        findings.push(failAt('MIK-HA-001', cmd, `VRRP instance "${prop(cmd, 'name') ?? 'unnamed'}" has no authentication configured.`, 'warning'));
+      const password = prop(cmd, 'password');
+      if (!is(auth, 'ah') && !is(auth, 'simple')) {
+        findings.push(failAt('MIK-HA-001', cmd, `${label} has no recognized authentication mode configured.`, 'warning'));
+      } else if (password === '') {
+        findings.push(failAt('MIK-HA-001', cmd, `${label} explicitly sets an empty authentication password.`, 'warning'));
+      } else if (password === undefined || isRedactedSecret(password)) {
+        findings.push(failAt(
+          'MIK-HA-001', cmd,
+          `${label} has an authentication mode, but its password is unavailable in this export. Verify the setting locally on each peer without exporting the password.`,
+          'info'
+        ));
       }
     }
 
     if (findings.length > 0) return findings;
-    return result(
-      'MIK-HA-001',
-      node,
-      true,
-      'VRRPv2 instances have authentication configured (VRRPv3 has none).',
-      'info'
-    );
+    const message = v2.length > 0
+      ? 'The checked VRRPv2 instances have an authentication mode and a visible password.'
+      : 'No enabled VRRPv2 instances are shown.';
+    return result('MIK-HA-001', node, true, message, 'info');
   },
 };
 

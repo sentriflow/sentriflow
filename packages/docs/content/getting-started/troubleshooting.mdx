@@ -144,6 +144,17 @@ When upgrading from CLI 0.26.0 or VS Code 0.19.2, check these cases if the same 
 | ExtremeXOS | Check the order of [OSPF commands](https://www.sentriflow.com.au/rules/EXOS-OSPF-001/). A VLAN added after the area authentication command needs a later command that covers it. |
 | ArubaOS WLC | Read the final [SSID encryption modes](https://www.sentriflow.com.au/rules/ARUWLC-WLAN-001/). Enhanced Open encrypts without client authentication. A WPA2 mode using TKIP can now fail an error-level gate. Verify an omitted mode on the controller. |
 | MikroTik RouterOS | Check for [accepts covering both established and related traffic](https://www.sentriflow.com.au/rules/MIK-FW-004/) before the drop in the same chain. For [remote logging](https://www.sentriflow.com.au/rules/MIK-LOG-001/), confirm that an enabled logging rule uses the remote action and verify delivery at the collector. |
+| Aruba switches | `group local` alone does not identify an external AAA server. Check local login limits against the active authentication method. On AOS-CX trunks, omitting the native VLAN can produce the same warning as explicitly selecting VLAN 1. |
+| Cisco NX-OS | When [BGP logging](https://www.sentriflow.com.au/rules/CISCO-BGP-005/) depends on an omitted facility level, run `show logging level bgp` and record the switch model and release. Check that the receiving buffer or server also retains level 5. |
+| FortiGate | Keep the release header. Use a saved configuration if the input is a command sequence. Check the final NTP server address and [event filters](https://www.sentriflow.com.au/rules/FGT-LOG-003/) on each destination. |
+
+### When an export cannot establish the effective setting
+
+An `info` finding can mean the scanner needs evidence the file does not contain. Review these before treating a drop in errors as a change in the security of the device.
+
+- **RouterOS.** Check the active accounts, BGP peer authentication and VRRPv2 settings on the router. A routine export can omit account records and secrets. Keep passwords and keys out of shared exports. Check the effective BGP template chain and address families when a referenced template is missing.
+- **FortiOS.** When a TLS or NTP option is unrecognised, check the spelling and release on the device. For a consolidated policy without an explicit service list, inspect its effective action and service selection. For an event exclusion, confirm which destination actually retained the event.
+- **ArubaOS.** Keep indentation and profile delimiters intact. An unindented `vlan` after a flat virtual AP profile can also begin a global declaration. Check the effective profile on the controller.
 
 Run the new version once and review its findings before you upgrade CI. To accept a finding, see [Suppressions](/cli/suppressions).
 

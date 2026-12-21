@@ -21,6 +21,7 @@ import {
   MikrotikSnmpV3Required,
   MikrotikMacWinboxDisabled,
   MikrotikDnsRemoteRequests,
+  MikrotikDnsRequired,
   MikrotikLoginBanner,
   MikrotikStatefulFirst,
   MikrotikDropInvalidState,
@@ -31,6 +32,7 @@ import {
   MikrotikOspfRouterId,
   MikrotikMacServer,
   MikrotikBgpMd5Auth,
+  MikrotikBgpMaxPrefix,
   MikrotikBgpPrefixFiltering,
   MikrotikIpsecStrongEncryption,
   MikrotikBridgeVlanFiltering,
@@ -118,7 +120,7 @@ add chain=input action=accept`;
       const results = runRule(MikrotikInputChainDrop, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('no default drop');
+      expect(failures[0]?.message).toContain('no enabled drop entry');
       expect(failures[0]?.level).toBe('error');
     });
 
@@ -254,7 +256,6 @@ describe('MikroTik rules: RouterOS defaults', () => {
   test('MIK-SEC-004: renaming the default admin counts', () => {
     expect(failuresOf(MikrotikAdminUser, '/user\nset [ find name=admin ] name=ops-root\n')).toEqual([]);
     expect(failuresOf(MikrotikAdminUser, '/user\nadd name=admin group=full\n')).toHaveLength(1);
-    expect(runRule(MikrotikAdminUser, '/user group\nadd name=ro policy=read\n').every((r) => r.passed)).toBe(true);
   });
 
   test('MIK-SEC-006: communities are not judged while SNMP is disabled (the default)', () => {
@@ -677,13 +678,14 @@ add action=drop chain=forward connection-state=new in-interface-list=WAN log=yes
 describe('MikroTik rules: factory default configuration (defconf)', () => {
   const defconf = readFileSync(join(import.meta.dir, 'fixtures', 'mikrotik-defconf.rsc'), 'utf8');
 
-  test('reports what RouterOS leaves open by default, and nothing defconf already handles', () => {
+  test('reports issues that defconf leaves open and user evidence that the export omits', () => {
     expect(failingIds(defconf)).toEqual([
       'MIK-FW-008', // drop rules do not log
       'MIK-LOG-001', // no remote syslog
       'MIK-SEC-001', // telnet, ftp, www, api enabled
       'MIK-SEC-002', // ssh on port 22
       'MIK-SEC-003', // winbox from any address
+      'MIK-SEC-004', // user account evidence omitted
       'MIK-SEC-005', // ssh strong-crypto off
       'MIK-SEC-008', // MAC ping enabled
       'MIK-SEC-015', // no login banner
@@ -701,7 +703,7 @@ describe('MikroTik rules: factory default configuration (defconf)', () => {
     expect(atFirstLine.sort()).toEqual([
       'MIK-LOG-001',
       'MIK-SEC-001', 'MIK-SEC-001', 'MIK-SEC-001', 'MIK-SEC-001',
-      'MIK-SEC-002', 'MIK-SEC-003', 'MIK-SEC-005', 'MIK-SEC-008',
+      'MIK-SEC-002', 'MIK-SEC-003', 'MIK-SEC-004', 'MIK-SEC-005', 'MIK-SEC-008',
       'MIK-SYS-001', 'MIK-SYS-002', 'MIK-TOOL-001',
     ]);
   });
@@ -738,5 +740,145 @@ describe('MikroTik rules: verified RouterOS defaults', () => {
   test('MIK-SEC-010: ddns-enabled=auto (RouterOS 7.17+ default) is not reported', () => {
     expect(failuresOf(MikrotikCloudDdnsDisabled, '/ip cloud\nset ddns-enabled=auto\n')).toEqual([]);
     expect(failuresOf(MikrotikCloudDdnsDisabled, '/ip cloud\nset ddns-enabled=yes\n')).toHaveLength(1);
+  });
+});
+
+describe('MikroTik rule scope and export evidence', () => {
+  test('MIK-FW-001 and MIK-FW-007 distinguish selective blocks from unrestricted entries', () => {
+    for (const [chain, rule] of [['input', MikrotikInputChainDrop], ['forward', MikrotikForwardChainDrop]] as const) {
+      const prefix = '/ip firewall filter\nadd chain=' + chain + ' action=drop';
+      const [selective] = runRule(rule, prefix + ' protocol=tcp dst-port=25\n');
+      expect(selective).toMatchObject({ passed: true, message: expect.stringContaining('other unmatched traffic') });
+
+      const [unrestricted] = runRule(rule, prefix + ' comment="used to set protocol=tcp" log=yes\n');
+      expect(unrestricted).toMatchObject({ passed: true, message: expect.stringContaining('without explicit packet match conditions') });
+      expect(failuresOf(rule, prefix + ' disabled=true\nadd chain=' + chain + ' action=accept\n')).toHaveLength(1);
+    }
+
+    const forward = '/ip firewall filter\nadd chain=forward action=';
+    expect(failuresOf(MikrotikForwardChainDrop, forward + 'drop connection-state=invalid\n')).toHaveLength(1);
+    expect(runRule(MikrotikForwardChainDrop, forward + 'tarpit protocol=tcp\n')[0]?.message).toContain('selective');
+    expect(runRule(MikrotikForwardChainDrop, forward + 'reject reject-with=icmp-admin-prohibited\n')[0]?.message).toContain('without explicit packet match conditions');
+  });
+
+  test('MIK-SEC-004 distinguishes unavailable accounts from visible account commands', () => {
+    const partial = '/system identity\nset name=lab-router\n/user group\nadd name=ro policy=read\n';
+    const results = runRule(MikrotikAdminUser, partial);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ passed: false, level: 'info', message: expect.stringContaining('/user print') });
+    expect(failuresOf(MikrotikAdminUser, '/user\nadd name=ops disabled=true group=read\n')[0]?.level).toBe('warning');
+    expect(failuresOf(MikrotikAdminUser, '/user\nadd name="site ops" group=read\nset "site ops" disabled=yes\n')[0]?.level).toBe('warning');
+    expect(failuresOf(MikrotikAdminUser, '/user\nadd name=ops group=read\n')).toEqual([]);
+  });
+
+  test('MIK-SEC-006 judges names separately when both access modes are disabled', () => {
+    const config = '/snmp set enabled=yes\n/snmp community set [ find name=public ] security=none read-access=no write-access=false\n';
+    const disabled = failuresOf(MikrotikSnmpV3Required, config);
+    expect(disabled).toHaveLength(1);
+    expect(disabled[0]?.level).toBe('warning');
+    expect(disabled[0]?.message).toContain('default community string');
+    expect(disabled[0]?.message).not.toContain('SNMPv1/v2c');
+
+    const split = '/snmp set enabled=yes\n/snmp community\nset [find default=yes] read-access=no\n' +
+      'set [find default=yes] write-access=no\nset [find default=yes] addresses=192.0.2.1/32\n';
+    expect(failuresOf(MikrotikSnmpV3Required, split).map((r) => r.level)).toEqual(['warning']);
+
+    for (const [off, on] of [['read-access=no', 'read-access=yes'], ['write-access=false', 'write-access=true']] as const) {
+      const enabled = failuresOf(MikrotikSnmpV3Required, config.replace(off, on));
+      expect(enabled).toHaveLength(1);
+      expect(enabled[0]).toMatchObject({ level: 'error', message: expect.stringContaining('SNMPv1/v2c') });
+    }
+    expect(failuresOf(MikrotikSnmpV3Required, config + '/snmp set enabled=no\n')).toEqual([]);
+    expect(failuresOf(MikrotikSnmpV3Required, config.replace('security=none', 'name=lab security=none'))).toEqual([]);
+    expect(failuresOf(MikrotikSnmpV3Required, config.replace('security=none read-access=no write-access=false', 'security=private'))[0]?.level).toBe('warning');
+  });
+
+  test('MIK-BGP-001 distinguishes an empty key from hidden evidence', () => {
+    const peer = '/routing bgp connection\nadd name=peer remote.address=192.0.2.1';
+    for (const setting of ['', ' tcp-md5-key=****']) {
+      const outcomes = failuresOf(MikrotikBgpMd5Auth, peer + setting + '\n');
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0]).toMatchObject({ level: 'info', message: expect.stringContaining('without exporting the key') });
+    }
+    expect(failuresOf(MikrotikBgpMd5Auth, peer + ' tcp-md5-key=""\n')[0]?.level).toBe('error');
+    expect(failuresOf(MikrotikBgpMd5Auth, peer + ' disabled=true\n')).toEqual([]);
+    const sampleKey = 'test-key-123';
+    const visible = runRule(MikrotikBgpMd5Auth, '/routing bgp peer add remote-address=192.0.2.1 tcp-md5-key=' + sampleKey + '\n');
+    expect(visible).toHaveLength(1);
+    expect(visible[0]?.passed).toBe(true);
+    expect(JSON.stringify(visible)).not.toContain(sampleKey);
+  });
+
+  test('MIK-BGP-002 applies template limits per configured family and honors explicit overrides', () => {
+    const template = '/routing bgp template\nadd name=Lab input.filter=in .limit-process-routes-ipv4=1000\n' +
+      'add name=Branch templates=Lab\n';
+    const peer = template + '/routing bgp connection add name=peer templates=Branch';
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' afi=ip\n')).toEqual([]);
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' afi=ip,ipv6\n')[0]).toMatchObject({
+      level: 'warning', message: expect.stringContaining('for IPv6.'),
+    });
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' afi=ipv6 input.limit-process-routes-ipv6=2000\n')).toEqual([]);
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' afi=ip,ipv6 input.limit-process-routes-ipv6=2000 .limit-process-routes-ipv4=""\n')[0]?.message)
+      .toContain('for IPv4.');
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' afi=ip input.limit-process-routes-ipv4=0\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' afi=ip\n/routing bgp template set "Lab" input.limit-process-routes-ipv4=""\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikBgpMaxPrefix, '/routing bgp peer\nadd remote-address=192.0.2.1 max-prefix-limit=50\n')).toEqual([]);
+  });
+
+  test('MIK-BGP-002 reports missing, conflicting and cyclic template evidence as informational', () => {
+    const peer = '/routing bgp connection add name=peer afi=ip templates=Lab';
+    const templates = '/routing bgp template\nadd name=Lab input.limit-process-routes-ipv4=1000\nadd name=Other input.limit-process-routes-ipv4=2000\n';
+    const cycle = '/routing bgp template\nadd name=Lab templates=Other\nadd name=Other templates=Lab\n';
+    for (const config of [peer, templates + peer + ',Other\n', cycle + peer]) {
+      const outcomes = failuresOf(MikrotikBgpMaxPrefix, config);
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0]).toMatchObject({ level: 'info', message: expect.stringContaining('unresolved') });
+    }
+    expect(failuresOf(MikrotikBgpMaxPrefix, peer + ' input.limit-process-routes-ipv4=1000\n')).toEqual([]);
+  });
+
+  test('MIK-BGP-003 handles early filters, shorthand, and template overrides', () => {
+    const direct = '/routing bgp connection\nadd name=peer input.filter-nlri=early output.filter-chain=out';
+    expect(failuresOf(MikrotikBgpPrefixFiltering, direct + '\n')).toEqual([]);
+
+    const template = '/routing bgp template\nadd name=Lab input.affinity=alone .filter-nlri=early output.affinity=alone .filter-chain=out\n';
+    const peer = template + '/routing bgp connection add name=peer templates=Lab';
+    expect(failuresOf(MikrotikBgpPrefixFiltering, peer + '\n')).toEqual([]);
+    expect(failuresOf(MikrotikBgpPrefixFiltering, peer + ' input.filter-nlri=""\n')[0]).toMatchObject({
+      level: 'warning', message: expect.stringContaining('no visible input filter'),
+    });
+    expect(failuresOf(MikrotikBgpPrefixFiltering, peer + ' output.filter-chain="" .filter-select=choose\n')).toEqual([]);
+    expect(failuresOf(MikrotikBgpPrefixFiltering, peer.replace('templates=Lab', 'templates=lab'))[0]?.level).toBe('info');
+    expect(failuresOf(MikrotikBgpPrefixFiltering, '/routing bgp peer add name=peer in-filter=before out-filter=after\n')).toEqual([]);
+    expect(failuresOf(MikrotikBgpPrefixFiltering, '/routing bgp connection add name=peer comment="input.filter-nlri=early" output.filter-chain=out\n')).toHaveLength(1);
+  });
+
+  test('MIK-SYS-003 recognizes DNS-over-HTTPS with static bootstrap and keeps the last value', () => {
+    const config = '/ip dns\nset use-doh-server=https://resolver.example.test/dns-query verify-doh-cert=yes\n' +
+      '/ip dns static\nadd name=resolver.example.test address=192.0.2.53\n';
+    expect(runRule(MikrotikDnsRequired, config)[0]).toMatchObject({
+      passed: true, message: expect.stringContaining('DNS-over-HTTPS endpoint is configured'),
+    });
+    expect(runRule(MikrotikDnsRequired, config + '/ip dns set servers=192.0.2.53\n')[0]?.message).toContain('DNS-over-HTTPS');
+    expect(failuresOf(MikrotikDnsRequired, config + '/ip dns set use-doh-server=""\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikDnsRequired, config.replace('https://', 'http://'))).toHaveLength(1);
+    expect(failuresOf(MikrotikDnsRequired, config.replace('resolver.example.test/dns-query', ':443/dns-query'))).toHaveLength(1);
+    const dhcp = '/ip dhcp-client add interface=ether1';
+    expect(failuresOf(MikrotikDnsRequired, dhcp + '\n')).toEqual([]);
+    expect(failuresOf(MikrotikDnsRequired, dhcp + ' disabled=true\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikDnsRequired, dhcp + ' use-peer-dns=false\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikDnsRequired, '/interface pppoe-client add interface=ether1 use-peer-dns=true\n')).toEqual([]);
+  });
+
+  test('MIK-HA-001 distinguishes hidden VRRPv2 passwords and skips version 3', () => {
+    const config = '/interface vrrp\nadd interface=ether1 name=lab-vrrp version=2 vrid=10 authentication=ah';
+    for (const setting of ['', ' password=****']) {
+      const results = failuresOf(MikrotikVrrpAuthentication, config + setting + '\n');
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ level: 'info', message: expect.stringContaining('password is unavailable') });
+    }
+    expect(failuresOf(MikrotikVrrpAuthentication, config + ' password=""\n')[0]?.level).toBe('warning');
+    expect(runRule(MikrotikVrrpAuthentication, config.replace('version=2', 'version=3'))[0]?.message).toBe('No enabled VRRPv2 instances are shown.');
+    expect(failuresOf(MikrotikVrrpAuthentication, config + ' disabled=true\n')).toEqual([]);
   });
 });

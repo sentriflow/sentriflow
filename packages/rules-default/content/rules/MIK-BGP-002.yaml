@@ -1,13 +1,11 @@
-title: "Enabled BGP connection lacks a received-route limit"
+title: "Enabled BGP peer lacks a visible received-route limit"
 topic: bgp-maximum-prefix
 checks: |
-  For each enabled `/routing bgp connection` addition, accepts a nonempty `input.limit-process-routes-ipv4`, `input.limit-process-routes-ipv6` or `max-prefix-limit`. A limit for either family passes. The rule does not compare its value to a threshold or check the families negotiated with the peer.
-
-  The CLI 0.22.1 example uses an older connection layout. RouterOS 7.26 requires a named BGP instance on the connection. Define the local AS on that instance.
+  Checks enabled RouterOS 7 BGP connection additions for positive `input.limit-process-routes-ipv4` and `input.limit-process-routes-ipv6` values, including abbreviated properties and limits inherited from named templates. Connection values take precedence, including explicit empty values. An explicit IPv4 or IPv6 unicast address family needs a positive limit for that family. When address families are unspecified, the check looks for at least one visible positive limit. It also recognizes `max-prefix-limit` on RouterOS 6 peer additions. Missing, conflicting or cyclic template data that prevents a decision produces an informational finding for review.
 why: |
   The RouterOS input limit constrains routes received from a neighbor. Exceeding it can bring the session down. Choose a limit that permits the expected advertisements while containing an unexpected increase.
-knownIssue: |
-  A limit inherited from a RouterOS BGP template can still produce a missing-limit warning on the connection.
+remediation: |
+  Review the effective address families and received-route limits on the router. Set appropriate IPv4 and IPv6 limits on the connection or its template for every relevant family.
 sources:
   - title: "MikroTik RouterOS, /routing/bgp/connection"
     url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/

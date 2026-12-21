@@ -12,7 +12,6 @@ import {
   isAosCxAccess,
   getAosCxVlanAccess,
   getAosCxTrunkAllowed,
-  getAosCxTrunkNative,
   hasAosCxBpduGuard,
   isAosCxEdgePort,
   isAosCxLag,
@@ -32,6 +31,7 @@ import {
   failAt,
   generalTags,
   indexOf,
+  isAosCxRemoteLogin,
   passAt,
   textOf,
   wordsOf,
@@ -271,7 +271,7 @@ export const AosCxNativeVlanNotDefault: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Change native VLAN from default VLAN 1 to prevent VLAN hopping attacks.',
+    remediation: 'Set the intended native VLAN on both ends of the trunk using a VLAN other than 1.',
     security: {
       cwe: ['CWE-284'],
     },
@@ -286,17 +286,19 @@ export const AosCxNativeVlanNotDefault: IRule = {
       return { passed: true, message: 'Not an interface.', ruleId: 'AOSCX-L2-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    // Only check physical ports and LAGs
-    if (!isAosCxPhysicalPort(ifName) && !isAosCxLag(ifName)) {
+    // Multi-chassis LAGs also support trunk VLAN commands.
+    if (!isAosCxPhysicalPort(ifName) && !isAosCxLag(ifName.replace(/\s+multi-chassis$/i, ''))) {
       return { passed: true, message: 'Not a switchport interface.', ruleId: 'AOSCX-L2-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    // Check if it's a trunk
-    if (!isAosCxTrunk(node)) {
+    const commands = node.children.map(textOf);
+    const native = commands.map((command) => /^vlan trunk native (\d+)(?: tag)?$/.exec(command)).find(Boolean);
+    const allowed = commands.some((command) => /^vlan trunk allowed (?:all|\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)*)$/.test(command));
+    if (commands.includes('routing') || (!native && !allowed)) {
       return { passed: true, message: 'Not a trunk port.', ruleId: 'AOSCX-L2-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const nativeVlan = getAosCxTrunkNative(node);
+    const nativeVlan = Number(native?.[1] ?? 1);
     if (nativeVlan === 1) {
       return {
         passed: false,
@@ -310,7 +312,7 @@ export const AosCxNativeVlanNotDefault: IRule = {
 
     return {
       passed: true,
-      message: nativeVlan ? `Native VLAN is ${nativeVlan}.` : 'Native VLAN checked.',
+      message: `Native VLAN is ${nativeVlan}.`,
       ruleId: 'AOSCX-L2-003',
       nodeId: node.id,
       level: 'info',
@@ -896,10 +898,10 @@ export const AosCxSshVrfMgmt: IRule = {
 };
 
 /**
- * ARU-MGMT-004: Login lockout must be configured.
+ * ARU-MGMT-004: Limit login attempts when the switch uses local authentication.
  *
- * `aaa authentication limit-login-attempts <n> lockout-time <s>`; not set by
- * default, so failed logins are never locked out.
+ * AOS-CX disables this feature by default and makes it unavailable with
+ * remote AAA, including configurations with a local fallback.
  */
 export const AosCxLoginLockout: IRule = {
   id: 'ARU-MGMT-004',
@@ -910,7 +912,7 @@ export const AosCxLoginLockout: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure account lockout: "aaa authentication limit-login-attempts 3 lockout-time 300".',
+      'For local authentication, set "aaa authentication limit-login-attempts 3 lockout-time 300". With remote AAA, remove the local login limit.',
     security: {
       cwe: ['CWE-307'],
     },
@@ -919,6 +921,11 @@ export const AosCxLoginLockout: IRule = {
   scope: 'config',
   check: configWide('aoscx', (statements, anchor, context: Context) => {
     const statement = statements.find((s) => wordsOf(s).slice(0, 3).join(' ') === 'aaa authentication limit-login-attempts');
+    if (statements.some(isAosCxRemoteLogin)) {
+      return statement
+        ? failAt('ARU-MGMT-004', statement, 'Local login attempt limiting is incompatible with remote AAA authentication.', 'warning')
+        : [];
+    }
     if (!statement) {
       return failAbsent(
         'ARU-MGMT-004',
@@ -927,12 +934,13 @@ export const AosCxLoginLockout: IRule = {
         'warning', context
       );
     }
-    const attempts = parseInteger(statement.params[3] ?? '');
-    if (attempts === null || attempts > 5) {
+    const configuredAttempts = statement.params[3];
+    const attempts = Number(configuredAttempts);
+    if (!/^\d+$/.test(configuredAttempts ?? '') || attempts < 1 || attempts > 5) {
       return failAt(
         'ARU-MGMT-004',
         statement,
-        `Max login attempts is ${statement.params[3] ?? 'unset'}. Recommended maximum is 3-5.`,
+        `Max login attempts is ${configuredAttempts ?? 'unset'}. Set a limit from 1 to 5.`,
         'warning'
       );
     }
@@ -1436,7 +1444,7 @@ export const AosCxBgpAuth: IRule = {
 };
 
 /**
- * ARU-HA-001: VSX keepalive must use dedicated VRF.
+ * ARU-HA-001: VSX should have a keepalive peer.
  *
  * `keepalive peer <ip> source <ip> [vrf <name>]`; without `vrf` the keepalive
  * runs in the default VRF.
@@ -1450,23 +1458,14 @@ export const AosCxVsxKeepaliveVrf: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure VSX keepalive in dedicated VRF: "keepalive peer <ip> source <ip> vrf keepalive".',
+    remediation: 'Configure "keepalive peer <ip> source <ip> [vrf <name>]" over a path that stays available if the inter-switch link fails.',
     tags: generalTags('high-availability', 'vsx'),
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (textOf(node) !== 'vsx') return [];
-    const keepalive = node.children.find((c) => wordsOf(c)[0] === 'keepalive' && wordsOf(c)[1] === 'peer');
+    const keepalive = node.children.find((child) => /^keepalive peer \S+ source \S+(?: vrf \S+)?$/.test(textOf(child)));
     if (!keepalive) return failAt('ARU-HA-001', node, 'VSX keepalive is not configured.', 'warning');
-    const words = wordsOf(keepalive);
-    const vrf = words[words.indexOf('vrf') + 1];
-    if (!words.includes('vrf') || vrf === undefined || vrf === 'default') {
-      return failAt(
-        'ARU-HA-001',
-        keepalive,
-        'VSX keepalive runs in the default VRF; use a dedicated VRF so it does not traverse VSX LAG paths.',
-        'warning'
-      );
-    }
+    const vrf = keepalive.params[6] ?? 'default';
     return passAt('ARU-HA-001', keepalive, `VSX keepalive is configured in VRF ${vrf}.`, context);
   },
 };

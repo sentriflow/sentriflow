@@ -1,8 +1,10 @@
 title: "Check addressing on routed interfaces"
 checks: |
-  Examines interfaces directly under a router, VPRN or IES and top-level interface snippets. It skips explicitly disabled interfaces and protocol references. It looks for a direct `address` command or one below `ipv4` or `ipv6`, including below `primary`. A missing address gives a `warning` on the interface. It does not require a separate prefix length or validate the address.
+  Examines interfaces directly under a router, VPRN or IES and top-level interface snippets. It skips explicitly disabled interfaces and protocol references. It accepts a direct `address` command or one below `ipv4` or `ipv6`, including below `primary`. An explicit unnumbered source also counts. Classic CLI uses `unnumbered <source>`. MD-CLI uses `ipv4 > unnumbered > interface-name <source>`. An interface without a local address or unnumbered source receives a `warning`.
 why: |
   An address identifies the local endpoint for a numbered link. An unnumbered interface can borrow an address instead. Check the intended addressing mode before assigning a new address to resolve this finding.
+remediation: |
+  Configure a local address for a numbered link. On an unnumbered link, configure the source interface and confirm that it has the intended address.
 sources:
   - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ipv4 primary address"
     url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43480
@@ -13,4 +15,3 @@ sources:
 checked:
   against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43480
   date: 2026-12-11
-knownIssue: "An unnumbered interface can be reported for having no address command of its own."
