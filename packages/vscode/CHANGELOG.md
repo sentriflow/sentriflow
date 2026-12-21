@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3]
+
 ### Fixed
 
 - Extreme VOSS now applies `default` commands in order. A reset restores a 900-second CLI timeout (VOSS-MGMT-003), HTTPS-only web management (VOSS-MGMT-004) and a three-attempt login lockout threshold (VOSS-MGMT-010).

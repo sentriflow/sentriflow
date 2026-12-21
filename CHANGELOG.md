@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-21
+
 ### Fixed
 
 - Extreme VOSS now applies `default` commands in order. A reset restores a 900-second CLI timeout (VOSS-MGMT-003), HTTPS-only web management (VOSS-MGMT-004) and a three-attempt login lockout threshold (VOSS-MGMT-010).
@@ -18,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ExtremeXOS reads full VLAN names, ID lists, tagged learning limits and explicit lockout arguments.
 - RouterOS checks inherited BGP settings and DNS-over-HTTPS. Hidden account and authentication data prompts local verification. Firewall messages identify selective drops. SNMP findings distinguish default names from access that lacks encryption.
 - FortiGate checks the final custom NTP server state. Event filters, unsupported TLS or NTP values, empty HTTPS protocol lists and missing consolidated policy defaults can now prompt verification instead of a pass.
-
 - **Docker image on release:** the Release CLI workflow now publishes `ghcr.io/sentriflow/cli` tagged with the released version, and moves `latest` for a final version only. The Docker workflow's tag trigger never ran for a release, because GitHub starts no workflow from a tag that another workflow creates, so 0.24.1 and 0.25.0 got no image. A manual run of the Docker workflow with a prerelease version no longer moves `latest`.
 
 ## [0.26.0] - 2026-12-16
