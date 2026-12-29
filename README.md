@@ -19,9 +19,9 @@ SentriFlow is an open-source validation tool for network device configurations. 
   </picture>
 </a>
 
-**Compare Cisco IOS and IOS XE configurations.** Review differences in NTP, DNS, syslog, AAA and inbound VTY ACL references across comparable devices. Open **Consistency** in the SentriFlow sidebar in VS Code 0.20.0, or run `sentriflow -D ./access -v cisco-ios --consistency -f human` with CLI 0.27.0. Export an HTML or Excel review and save approved settings as JSON to enforce in CI. [VS Code workflow](https://docs.sentriflow.com.au/vscode/consistency/) · [CLI reference](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
+**Compare saved device configurations.** Review declared NTP, DNS, syslog and AAA endpoints across Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Cisco IOS and IOS XE reviews also include inbound VTY ACLs. Open **Consistency** in the SentriFlow sidebar, or run `sentriflow -D ./fleet --consistency -f human` to compare devices within each platform. Export an HTML or Excel review and save approved settings as JSON to enforce in CI. [VS Code workflow](https://docs.sentriflow.com.au/vscode/consistency/) · [CLI reference](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
 
-**Assessment reports.** In VS Code, right-click files or folders and choose **SentriFlow: Scan Files or Folders**, then **Generate Report** to export the security results or open a new security and consistency review of saved captures. In the CLI, add `--report reviews/run-01 --report-format html,xlsx` to a scan. Both produce an offline review and an editable Excel action register. [Choose a report audience](https://docs.sentriflow.com.au/cli/commands/#assessment-reports).
+**Assessment reports.** In VS Code, right-click files or folders and choose **SentriFlow → Scan Files or Folders**, then **Generate Report** to export the security results or open a new security and consistency review of saved captures. In the CLI, add `--report reviews/run-01 --report-format html,xlsx` to a scan. Both produce an offline review and an editable Excel action register. [Choose a report audience](https://docs.sentriflow.com.au/cli/commands/#assessment-reports).
 
 **Example:** Given this Cisco IOS configuration with security gaps:
 

@@ -1,5 +1,5 @@
 import type { ConsistencyPolicyResult } from './policy';
-import { consistencyLabels } from './types';
+import { consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor } from './types';
 import type {
   ConsistencyCheck, ConsistencyDevice, ConsistencyDimension, ConsistencyGroup,
   ConsistencyProfile, ConsistencyReport,
@@ -104,7 +104,7 @@ export function analyzeConsistency(devices: readonly ConsistencyDevice[]): Consi
     peers.sort((a, b) => compare(a.deviceId, b.deviceId));
     groups.push({
       vendor, group, devices: peers.length,
-      checks: (Object.keys(consistencyLabels) as ConsistencyDimension[]).map((key) => checkSetting(peers, key)),
+      checks: consistencyDimensions(vendor).map((key) => checkSetting(peers, key)),
     });
   }
   groups.sort((a, b) => compare(a.group, b.group) || compare(a.vendor, b.vendor));
@@ -181,7 +181,7 @@ export function formatConsistency({ groups, excluded }: ConsistencyReport): stri
 }
 
 export function formatConsistencyPolicy(result: ConsistencyPolicyResult): string {
-  const lines = [`Configuration consistency policy · ${result.status}`];
+  const lines = [`Configuration consistency policy · ${result.status} · ${isConsistencyVendor(result.vendor) ? consistencyVendors[result.vendor] : label(result.vendor)}`];
   for (const [dimension, expected] of Object.entries(result.expected)) {
     lines.push(`  Expected ${consistencyLabels[dimension as ConsistencyDimension]} — ${setting(expected)}`);
   }

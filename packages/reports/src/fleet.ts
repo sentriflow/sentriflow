@@ -1,11 +1,13 @@
 import { compareConsistencyCheck, consistencySetKey, type ConsistencyPolicy } from '../../core/src/consistency/policy';
 import { randomInt } from 'node:crypto';
-import { consistencyLabels, type ConsistencyReport, type ConsistencyDimension } from '../../core/src/consistency/types';
+import { consistencyLabels, isConsistencyVendor, type ConsistencyVendor, type ConsistencyReport, type ConsistencyDimension } from '../../core/src/consistency/types';
 import type { Audience } from './model';
 
 export interface FleetInput {
   report: ConsistencyReport;
+  /** Legacy unscoped expectations are IOS only. */
   expected?: ConsistencyPolicy['expected'];
+  expectedByVendor?: Partial<Record<ConsistencyVendor, ConsistencyPolicy['expected']>>;
   audience: Audience;
   generatedAt?: string;
   skipped?: number;
@@ -124,7 +126,7 @@ const statusLabels = {
   consistent: 'Unanimous', outliers: 'Majority', 'no-majority': 'No majority', insufficient: 'Insufficient evidence',
 } as const;
 
-function valueLabels(report: ConsistencyReport, expected: ConsistencyPolicy['expected'], audience: Audience) {
+function valueLabels(report: ConsistencyReport, expectations: ConsistencyPolicy['expected'][], audience: Audience) {
   const labels = new Map<string, string>();
   const key = (dimension: ConsistencyDimension, values: string[]) => dimension + '/' + consistencySetKey(values);
   if (audience === 'anonymised') {
@@ -135,9 +137,11 @@ function valueLabels(report: ConsistencyReport, expected: ConsistencyPolicy['exp
         for (const variant of check.variants) keys.add(key(check.dimension, variant.values));
       }
     }
-    for (const dimension of Object.keys(consistencyLabels) as ConsistencyDimension[]) {
-      const target = expected[dimension];
-      if (target) keys.add(key(dimension, target));
+    for (const expected of expectations) {
+      for (const dimension of Object.keys(consistencyLabels) as ConsistencyDimension[]) {
+        const target = expected[dimension];
+        if (target) keys.add(key(dimension, target));
+      }
     }
     shuffled([...keys]).forEach((id, i) => labels.set(id, 'Set ' + (i + 1)));
   }
@@ -151,7 +155,9 @@ function valueLabels(report: ConsistencyReport, expected: ConsistencyPolicy['exp
 
 /** Project a single immutable scan/review snapshot into the two export formats. */
 export function buildFleetReport(input: FleetInput): FleetReport {
-  const { report, audience, expected = {} } = input;
+  const { report, audience } = input;
+  const byVendor = input.expectedByVendor ?? (input.expected ? { 'cisco-ios': input.expected } : {});
+  const expectations = Object.values(byVendor);
   if (!['internal', 'anonymised', 'executive'].includes(audience)) throw new Error('Invalid fleet report audience.');
   const internal = audience === 'internal';
   const details = audience !== 'executive';
@@ -163,8 +169,8 @@ export function buildFleetReport(input: FleetInput): FleetReport {
   const outliers = new Set<string>();
   const mismatches = new Set<string>();
   const gapDevices = new Set<string>();
-  const labelFor = valueLabels(report, expected, audience);
-  const expectedSettings = Object.values(expected).filter(Array.isArray).length;
+  const labelFor = valueLabels(report, expectations, audience);
+  const expectedSettings = expectations.reduce((count, sets) => count + Object.values(sets).filter(Array.isArray).length, 0);
   const ids = new Set(report.excluded.map(entry => entry.deviceId));
   for (const group of report.groups) {
     for (const check of group.checks) {
@@ -204,13 +210,15 @@ export function buildFleetReport(input: FleetInput): FleetReport {
   const groups = internal ? report.groups : shuffled(report.groups);
   for (const [index, source] of groups.entries()) {
     devices += source.devices;
+    if (!isConsistencyVendor(source.vendor)) incomplete = true;
+    const expected = isConsistencyVendor(source.vendor) ? byVendor[source.vendor] : undefined;
     const alias = 'Group ' + (index + 1);
     const group = internal ? safeLabel(source.group, alias) + ' · ' + safeLabel(source.vendor, 'Platform') : alias;
     for (const check of source.checks) {
       const dimension = check.dimension;
       const setting = consistencyLabels[dimension];
       const base = { group, setting };
-      const target = expected[dimension];
+      const target = expected?.[dimension];
       const comparison = compareConsistencyCheck(check, target);
       const label = (values: string[]) => labelFor(dimension, values);
       const majority = check.majority && label(check.majority.values);
@@ -268,12 +276,15 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       });
     }
   }
-  if (!groups.length && expectedSettings) {
+  for (const [vendor, expected] of Object.entries(byVendor)) {
+    if (groups.some(group => group.vendor === vendor && group.devices)) continue;
+    if (!Object.values(expected).some(Array.isArray)) continue;
+    incomplete = true;
     for (const dimension of Object.keys(consistencyLabels) as ConsistencyDimension[]) {
       const target = expected[dimension];
       if (!target) continue;
       summary.push({
-        group: 'No eligible group', setting: consistencyLabels[dimension], devices: 0, compared: 0,
+        group: internal ? 'No eligible group · ' + vendor : 'No eligible group', setting: consistencyLabels[dimension], devices: 0, compared: 0,
         unassessed: 0, status: 'Insufficient evidence', outliers: 0, gapDevices: 0,
         expected: labelFor(dimension, target), matches: 0, mismatches: 0,
       });

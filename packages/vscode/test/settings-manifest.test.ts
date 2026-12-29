@@ -35,6 +35,7 @@ const pkg = JSON.parse(pkgText) as {
   contributes: {
     commands: { command: string; title: string; category?: string; icon?: string; enablement?: string }[];
     configuration: { properties: Record<string, SettingSchema | undefined> };
+    submenus: { id: string; label: string }[];
     menus: Record<string, MenuEntry[] | undefined>;
   };
 };
@@ -45,24 +46,46 @@ describe('scan entry points', () => {
     expect(pkg.activationEvents).toContain('onLanguage:xml');
   });
 
-  test('the editor uses branded titles in both its menu and Command Palette', () => {
+  for (const surface of ['editor', 'explorer']) {
+    test(surface + ' contributes one SentriFlow submenu with scoped actions', () => {
+      const submenu = 'sentriflow.' + surface;
+      expect(pkg.contributes.submenus).toContainEqual({ id: submenu, label: 'SentriFlow' });
+      const top = pkg.contributes.menus[surface + '/context'];
+      expect(top).toHaveLength(1);
+      expect(top?.[0]).toMatchObject({ submenu });
+      const actions = pkg.contributes.menus[submenu]!;
+      expect(actions.map(a => a.command.slice('sentriflow.'.length))).toEqual(surface === 'editor'
+        ? ['scan', 'scanSelection', 'selectVendor', 'sanitiseConfig']
+        : ['scanBulk', 'scanMatchingFiles', 'checkConsistency', 'sanitiseConfig', 'sanitiseFolder', 'suppressInExplorer']);
+      for (const action of actions) {
+        const command = pkg.contributes.commands.find(c => c.command === action.command);
+        expect(command?.category).toBe('SentriFlow');
+        expect(command?.title).not.toContain('SentriFlow:');
+        expect(action.when).toBeTruthy();
+        if (surface === 'explorer') {
+          expect(action.when?.includes('!listMultiSelection')).toBe(/sanitise|scanMatching/.test(action.command));
+        }
+      }
+    });
+  }
+
+  test('the Command Palette keeps the SentriFlow category for editor commands', () => {
     for (const id of ['scan', 'scanSelection', 'selectVendor']) {
       const command = `sentriflow.${id}`;
-      expect(pkg.contributes.menus['editor/context']?.some((entry) => entry.command === command)).toBe(true);
+      expect(pkg.contributes.menus['sentriflow.editor']?.some((entry) => entry.command === command)).toBe(true);
       const title = pkg.contributes.commands.find((entry) => entry.command === command);
-      expect(title?.title).toMatch(/^SentriFlow: /);
-      expect(title?.category).toBeUndefined();
+      expect(title?.category).toBe('SentriFlow');
     }
   });
 
   test('local sanitise commands are discoverable in the editor, Explorer and palette', () => {
     for (const id of ['sanitiseConfig', 'sanitiseFolder']) {
       const command = `sentriflow.${id}`;
-      expect(pkg.contributes.commands.find((entry) => entry.command === command)?.title).toMatch(/^SentriFlow: Sanitise/);
-      expect(pkg.contributes.menus['explorer/context']?.some((entry) => entry.command === command)).toBe(true);
+      expect(pkg.contributes.commands.find((entry) => entry.command === command)?.title).toMatch(/^Sanitise/);
+      expect(pkg.contributes.menus['sentriflow.explorer']?.some((entry) => entry.command === command)).toBe(true);
       expect(pkg.contributes.menus.commandPalette?.some((entry) => entry.command === command && entry.when === 'false')).toBe(false);
     }
-    expect(pkg.contributes.menus['editor/context']?.find((entry) => entry.command === 'sentriflow.sanitiseConfig')).toBeDefined();
+    expect(pkg.contributes.menus['sentriflow.editor']?.find((entry) => entry.command === 'sentriflow.sanitiseConfig')).toBeDefined();
   });
 
   test('the assessment report command is offered in trusted workspaces', () => {
@@ -77,8 +100,8 @@ describe('scan entry points', () => {
   });
 
   test('a folder can be scanned by pattern from the Explorer', () => {
-    expect(pkg.contributes.menus['explorer/context']?.find((entry) => entry.command === 'sentriflow.scanMatchingFiles')?.when)
-      .toBe('explorerResourceIsFolder');
+    expect(pkg.contributes.menus['sentriflow.explorer']?.find((entry) => entry.command === 'sentriflow.scanMatchingFiles')?.when)
+      .toBe('explorerResourceIsFolder && !listMultiSelection');
   });
 });
 
@@ -260,17 +283,17 @@ describe('sentriflow.revealResultsOnScan', () => {
   });
 });
 
-describe('SentriFlow: Suppress... in the Explorer', () => {
-  const CONFIG_EXTS = 'resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|xml|sros|vrp|exos|voss)$/';
+describe('SentriFlow: Suppress Findings in the Explorer', () => {
+  const CONFIG_EXTS = 'resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|rsc|vyos|panos|xml|sros|vrp|exos|voss)$/';
 
   test('Suppress... is in the Explorer menu for config files and folders only', () => {
     const command = pkg.contributes.commands.find((c) => c.command === 'sentriflow.suppressInExplorer');
-    expect(command).toEqual({ command: 'sentriflow.suppressInExplorer', title: 'SentriFlow: Suppress...' });
-    const entries = (pkg.contributes.menus['explorer/context'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
+    expect(command).toEqual({ command: 'sentriflow.suppressInExplorer', category: 'SentriFlow', title: 'Suppress Findings…' });
+    const entries = (pkg.contributes.menus['sentriflow.explorer'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
     expect(entries).toEqual([
-      { command: 'sentriflow.suppressInExplorer', group: 'navigation@9', when: `explorerResourceIsFolder || ${CONFIG_EXTS}` },
+      { command: 'sentriflow.suppressInExplorer', group: '2_manage@3', when: `explorerResourceIsFolder || ${CONFIG_EXTS}` },
     ]);
-    const scanWhens = (pkg.contributes.menus['explorer/context'] ?? [])
+    const scanWhens = (pkg.contributes.menus['sentriflow.explorer'] ?? [])
       .filter((m) => m.command === 'sentriflow.scanBulk')
       .map((m) => m.when);
     expect(scanWhens).toEqual(['explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote']);
@@ -279,9 +302,9 @@ describe('SentriFlow: Suppress... in the Explorer', () => {
   });
 
   test('the menu shows for folders and config files, not for other files', () => {
-    const when = (pkg.contributes.menus['explorer/context'] ?? []).find((m) => m.command === 'sentriflow.suppressInExplorer')?.when ?? '';
+    const when = (pkg.contributes.menus['sentriflow.explorer'] ?? []).find((m) => m.command === 'sentriflow.suppressInExplorer')?.when ?? '';
     const regex = new RegExp(when.match(/=~ \/(.+)\/$/)?.[1] ?? '^$');
-    for (const ext of ['.cfg', '.conf', '.txt', '.junos', '.xml']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: true });
+    for (const ext of ['.cfg', '.conf', '.txt', '.junos', '.rsc', '.xml']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: true });
     for (const ext of ['.json', '.md', '.cfgx', '']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: false });
     expect(when.startsWith('explorerResourceIsFolder || ')).toBe(true);
   });

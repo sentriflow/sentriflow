@@ -54,7 +54,7 @@ Click any issue to jump to its location in the editor.
 
 ### Check configuration consistency
 
-Open **Consistency** in the SentriFlow sidebar to compare saved Cisco IOS and IOS XE captures or reopen the current review. See [Configuration consistency](/vscode/consistency/) for the full workflow.
+Open **Consistency** in the SentriFlow sidebar to compare saved captures by platform or reopen the current review. See [Configuration consistency](/vscode/consistency/) for the full workflow.
 
 - <span id="import-a-consistency-policy" />[Import a consistency policy](/vscode/consistency/#import-a-consistency-policy)
 - <span id="export-reviewed-settings-for-ci" />[Export reviewed settings for CI](/vscode/consistency/#export-reviewed-settings-for-ci)
@@ -64,7 +64,7 @@ Open **Consistency** in the SentriFlow sidebar to compare saved Cisco IOS and IO
 
 #### Review files or folders together
 
-1. In a trusted workspace, select one or more local files or folders in the Explorer. Right-click and choose **SentriFlow: Scan Files or Folders**. For custom filenames, choose **SentriFlow: Scan Matching Files…** on a folder and enter a pattern such as `**/*.backup`.
+1. In a trusted workspace, select one or more local files or folders in the Explorer. Right-click and choose **SentriFlow → Scan Files or Folders**. For custom filenames, choose **SentriFlow → Scan Matching Files…** on one folder and enter a pattern such as `**/*.backup`.
 2. In the scan notification, choose **Generate Report**. You can also choose **View Coverage** and then **Generate Report**.
 3. Choose **Security assessment** for the current scan results, or **Review security and consistency…** to start a new review of saved captures. For security only, choose **Internal**, **Executive** or **Anonymised**, then **HTML** or **Excel**. In the new review, use **Export report…** to pick the scope, audience and format.
 
@@ -101,7 +101,7 @@ Open a saved local configuration and run **SentriFlow: Generate Assessment Repor
 
 ### Scans You Start
 
-Scans that run as you open, edit and save a file never open a panel or show a notification. A scan you start yourself does: **SentriFlow: Scan Configuration** (editor context menu, Command Palette or the status bar item), **SentriFlow: Scan Selected Text**, and **SentriFlow: Scan Files or Folders** in the Explorer.
+Scans that run as you open, edit and save a file never open a panel or show a notification. A scan you start yourself does: **Scan Configuration** and **Scan Selected Text** are in the editor’s **SentriFlow** submenu and the Command Palette. In Explorer, use **SentriFlow → Scan Files or Folders**.
 
 - A notification gives the number of findings, for example `SentriFlow: 3 findings in edge.cfg` with a **Show** button that opens the Problems panel, or `SentriFlow: No findings in edge.cfg`. A selection reads `in the selection`; an Explorer scan reads `in 4 files`, counting only the files it scanned, and names the files it did not scan: `Not scanned: 1 file whose vendor could not be detected.` or `1 file over 500,000 characters`.
 - When there are findings, the Problems panel opens. After an editor scan the cursor stays in the editor; after an Explorer scan the focus stays in the Problems panel. Set `sentriflow.revealResultsOnScan` to `false` to get only the notification.
@@ -132,7 +132,7 @@ To fix a finding, follow the remediation text in the hover and save the file to 
 
 Create a separate local copy for review. The original configuration stays intact.
 
-1. Open the configuration and choose **SentriFlow: Sanitise Configuration Copy…** from the Command Palette. You can also choose it from the Explorer context menu for a configuration file.
+1. Open the configuration and choose **SentriFlow: Sanitise Configuration Copy…** from the Command Palette. You can also right-click in the editor or on one local file in Explorer and choose **SentriFlow → Sanitise Configuration Copy…**.
 2. Select **Create Copy** and save it under a new filename.
 3. Check the placeholders for names and credentials. Review the whole copy for remaining sensitive or identifying details before sharing. Never deploy the sanitised copy to a device.
 
@@ -149,13 +149,13 @@ Create a separate local copy for review. The original configuration stays intact
   src="/vscode-demos/sanitise-copy.mp4"
 />
 
-For multiple configurations, right-click their folder in the Explorer and choose **SentriFlow: Sanitise Folder Copies…**. Choose a destination outside the source folder. SentriFlow creates a new folder of copies with neutral filenames. Choose **Review Copies** in the notification to check the results.
+For multiple configurations, right-click their folder in the Explorer and choose **SentriFlow → Sanitise Folder Copies…**. Choose a destination outside the source folder. SentriFlow creates a new folder of copies with neutral filenames. Choose **Review Copies** in the notification to check the results.
 
 ## Suppressions
 
 Suppressions are shared with the CLI. **Suppress This Occurrence** and **Suppress Rule in This File** write to `.sentriflow-suppressions.json` at the root of the workspace folder, the file the CLI reads when run from that folder; commit it so CI honours the suppression too. Inline `sentriflow-disable` comments in the configuration are honoured, including `RULE:word` to suppress one of several findings a rule reports on a line.
 
-To suppress findings for whole files and folders, right-click configuration files, folders or a workspace folder in the Explorer (one or several) and choose **SentriFlow: Suppress...**. The quick pick lists the rules with findings there first, with how many, then **All rules**, then the other built-in rules; a reason is required. Each rule gets one whole-file entry per path: the file's relative path, `<folder>/**` for a folder, `**` for a workspace folder itself. **All rules** writes a single `"ruleId": "*"` entry, which also hides findings from rules added later; to skip files entirely, leave them out of your scans instead. The CLI honours `*` from version 0.15.0. A name that contains `*`, `?`, `[`, `]`, `{`, `}` or `\` is written with a backslash before that character, so the entry applies to that path only. CLI 0.14.0 and earlier, and the extension up to 0.7.6, read that backslash as a folder separator, so such an entry for one rule does not apply to the path it names there and can apply to other folders instead; upgrade the CLI to 0.15.0 before relying on it. In a multi-root workspace each path goes to its own folder's file, and paths outside every workspace folder are refused. The findings disappear at once.
+To suppress findings for whole files and folders, right-click configuration files, folders or a workspace folder in the Explorer (one or several) and choose **SentriFlow → Suppress Findings…**. The quick pick lists the rules with findings there first, with how many, then **All rules**, then the other built-in rules; a reason is required. Each rule gets one whole-file entry per path: the file's relative path, `<folder>/**` for a folder, `**` for a workspace folder itself. **All rules** writes a single `"ruleId": "*"` entry, which also hides findings from rules added later; to skip files entirely, leave them out of your scans instead. The CLI honours `*` from version 0.15.0. A name that contains `*`, `?`, `[`, `]`, `{`, `}` or `\` is written with a backslash before that character, so the entry applies to that path only. CLI 0.14.0 and earlier, and the extension up to 0.7.6, read that backslash as a folder separator, so such an entry for one rule does not apply to the path it names there and can apply to other folders instead; upgrade the CLI to 0.15.0 before relying on it. In a multi-root workspace each path goes to its own folder's file, and paths outside every workspace folder are refused. The findings disappear at once.
 
 Suppressions name files by their real paths, as the CLI compares them. An entry written for a file or folder reached through a symbolic link records its real path, so it applies however the file is reached, and a file or folder whose real path is outside its workspace folder is refused. A link to the workspace folder itself is recorded as `**`.
 
@@ -198,10 +198,10 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type "SentriFlow":
 | SentriFlow: Get Started | Open the Get Started walkthrough (also in the Rules view's `...` menu); it opens by itself the first time the extension starts |
 | SentriFlow: Scan Configuration | Scan the current file and show its results |
 | SentriFlow: Scan Selected Text | Scan only the selection |
-| SentriFlow: Scan Files or Folders | Scan Explorer selections, then generate a report from the results |
-| SentriFlow: Scan Matching Files… | Scan a folder using a filename pattern and optionally generate a report |
+| SentriFlow: Check Configuration Consistency | Choose saved files or a folder and compare captures by platform |
+| SentriFlow: Sanitise Configuration Copy… | Create a sanitised copy of the active configuration |
+| SentriFlow: Sanitise Folder Copies… | Save a new set of sanitised configuration copies |
 | SentriFlow: Generate Assessment Report | Export a fresh assessment of the active configuration |
-| SentriFlow: Suppress... | Suppress chosen rules, or all rules, for files and folders (Explorer context menu) |
 | SentriFlow: Select Vendor | Choose the vendor for parsing, then scan the file and show its results |
 | SentriFlow: Set as Network Config | Set the file's language to Network Config, then scan it and show its results |
 | SentriFlow: Disable Rule... / Enable Disabled Rule... | Disable or re-enable a rule by ID |
@@ -212,6 +212,8 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type "SentriFlow":
 | SentriFlow: Create Custom Rules File | Create `~/.sentriflow/rules/*.json` with an example |
 | SentriFlow: Show Suppressions | Focus the Suppressions view |
 | SentriFlow: Toggle Debug Logging | Turn debug output on or off |
+
+In Explorer, right-click the selection and open **SentriFlow**. Use **Scan Files or Folders**, **Check Configuration Consistency** or **Suppress Findings…** for eligible files and folders. **Scan Matching Files…** is available for one folder. **Sanitise Configuration Copy…** and **Sanitise Folder Copies…** require one local file or folder, respectively. In the editor, the **SentriFlow** submenu offers scans, vendor selection and a sanitised copy.
 
 The extension adds no keyboard shortcuts of its own. Assign them in Keyboard Shortcuts (`Ctrl+K Ctrl+S`), for example:
 

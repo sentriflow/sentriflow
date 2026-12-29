@@ -1,34 +1,18 @@
 import type { ConfigDocument } from '../engine/document';
-import { isValidIPv4, isValidIPv6, normalizeIPv6 } from '../ip/extractor';
 import type { ConfigNode } from '../types/ConfigNode';
-import type { ConsistencyDimension, ConsistencyProfile } from './types';
+import { consistencyDimensions, isConsistencyVendor, type ConsistencyDimension, type ConsistencyProfile } from './types';
+import { aaaEndpoint, host, identifier, ipAddress, numberIn } from './endpoints';
+import { FleetEvidence } from './evidence';
+import { extractSwitch } from './switches';
+import { extractRouterOS } from './routeros';
+import { extractJunos } from './junos';
+import { extractFortios } from './fortios';
 import { collectVtyIssues, lastSupportedVty, type VtyEvidence, type VtySpan } from './vty-issues';
 
-type Evidence = { values: Set<string>; lines: Set<number> };
 type AddEvidence = (node: ConfigNode, values: string[]) => void;
 type AddIssue = (reason: string, ...nodes: ConfigNode[]) => void;
 
-export const identifier = /^[a-z\d_][a-z\d_.-]{0,127}$/i;
-const hostLabel = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i;
 const interfaceName = /^[a-z][a-z\d./_-]{0,63}$/i;
-
-export function ipAddress(value: string): string | undefined {
-  if (isValidIPv4(value)) return value;
-  if (/^[a-f\d:]+$/i.test(value) && isValidIPv6(value)) return normalizeIPv6(value);
-  return undefined;
-}
-
-export function host(value: string): string | undefined {
-  const address = ipAddress(value);
-  if (address) return address;
-  const name = value.toLowerCase().replace(/\.$/, '');
-  if (name.length > 253 || !/[a-z]/.test(name) || !name.split('.').every((part) => hostLabel.test(part))) return undefined;
-  return name;
-}
-
-export function numberIn(value: string | undefined, minimum: number, maximum: number): boolean {
-  return value !== undefined && /^\d{1,10}$/.test(value) && +value >= minimum && +value <= maximum;
-}
 
 function scoped(endpoint: string, vrf: string | undefined): string {
   return vrf ? `${endpoint} vrf ${vrf}` : endpoint;
@@ -113,29 +97,6 @@ function inlineAaaEndpoint(protocol: string, endpoint: string, options: ConfigNo
   }
   if (options.some((option) => option.quoted)) return undefined;
   return aaaEndpoint(protocol, endpoint, options.map((option) => option.text), true);
-}
-
-/** Only port values enter evidence. Inline key suffixes are handled before this step. */
-export function aaaEndpoint(protocol: string, endpoint: string, options: string[], inline: boolean): string[] | undefined {
-  const numeric = new Map<string, number>();
-  let singleConnection = false;
-  for (let i = 0; i < options.length; i++) {
-    const option = options[i]!.toLowerCase();
-    if (inline && protocol === 'tacacs+' && option === 'single-connection' && !singleConnection) {
-      singleConnection = true;
-      continue;
-    }
-    const value = options[++i];
-    const port = protocol === 'radius' ? option === 'auth-port' || option === 'acct-port' : option === 'port';
-    const tuning = inline && (option === 'timeout' || (protocol === 'radius' && option === 'retransmit'));
-    if ((!port && !tuning) || numeric.has(option) || !numberIn(value, port ? 1 : 0, 65535)) return undefined;
-    numeric.set(option, Number(value));
-  }
-  const suffix = ['port', 'auth-port', 'acct-port'].flatMap((name) => {
-    const value = numeric.get(name);
-    return value === undefined ? [] : [name, String(value)];
-  });
-  return [[protocol, endpoint, ...suffix].join(' ')];
 }
 
 const ntpPrefix = /^ntp server(?: |$)/i;
@@ -351,24 +312,17 @@ function configuredHostname(document: ConfigDocument): string | undefined {
   return hostname;
 }
 
-/** Reads the configured hostname, explicit endpoints, and inbound VTY ACL bindings from IOS/IOS-XE configs. */
+/** Project explicit settings from a parsed capture using its own platform semantics. */
 export function extractConsistency(document: ConfigDocument, vendorId: string): ConsistencyProfile | undefined {
-  if (vendorId !== 'cisco-ios' || (document.vendor && document.vendor.id !== vendorId)) return undefined;
-  const profile: ConsistencyProfile = { ntp: null, dns: null, syslog: null, aaa: null, managementAcl: null };
-  const evidence: Record<ConsistencyDimension, Evidence> = {
-    ntp: { values: new Set(), lines: new Set() },
-    dns: { values: new Set(), lines: new Set() },
-    syslog: { values: new Set(), lines: new Set() },
-    aaa: { values: new Set(), lines: new Set() },
-    managementAcl: { values: new Set(), lines: new Set() },
-  };
-  const dimensions = Object.keys(evidence) as ConsistencyDimension[];
+  if (!isConsistencyVendor(vendorId) || (document.vendor && document.vendor.id !== vendorId)) return undefined;
+  const dimensions = consistencyDimensions(vendorId);
+  const evidence = new FleetEvidence(vendorId);
   const first = document.firstStatement();
   const coverageReason = first?.source === 'snippet' || document.startLine
     ? 'Capture is a snippet or starts after the first configuration line.'
     : document.warnings.length
       ? 'Parser warnings prevent reliable assessment of the capture.'
-      : document.inputFormat && document.inputFormat !== 'indent'
+      : vendorId === 'cisco-ios' && document.inputFormat && document.inputFormat !== 'indent'
         ? 'Capture format is unsupported for IOS consistency analysis.'
         : !first ? 'Capture contains no parsed configuration statements.' : undefined;
   if (coverageReason) {
@@ -378,21 +332,23 @@ export function extractConsistency(document: ConfigDocument, vendorId: string): 
     }
     if (!warningLines.size && first) warningLines.add(first.loc.startLine + 1);
     const lines = [...warningLines].sort((a, b) => a - b);
-    const issues: NonNullable<ConsistencyProfile['issues']> = {};
-    for (const dimension of dimensions) issues[dimension] = { reason: coverageReason, lines };
-    profile.issues = issues;
-    return profile;
+    for (const dimension of dimensions) evidence.record(dimension, coverageReason, lines);
+    return evidence.finish();
   }
-  const deviceHostname = configuredHostname(document);
-  if (deviceHostname !== undefined) profile.hostname = deviceHostname;
+  switch (vendorId) {
+    case 'cisco-ios': return extractIos(document, evidence);
+    case 'juniper-junos': extractJunos(document, evidence); break;
+    case 'fortinet-fortigate': extractFortios(document, evidence); break;
+    case 'mikrotik-routeros': extractRouterOS(document, evidence); break;
+    case 'arista-eos':
+    case 'cisco-nxos': extractSwitch(document, evidence, vendorId); break;
+  }
+  return evidence.finish();
+}
 
-  const issues = new Map<ConsistencyDimension, { reasons: Set<string>; lines: Set<number> }>();
-  function recordIssue(dimension: ConsistencyDimension, reason: string, ...nodes: ConfigNode[]): void {
-    const recorded = issues.get(dimension) ?? { reasons: new Set(), lines: new Set() };
-    recorded.reasons.add(reason);
-    for (const node of nodes) recorded.lines.add(node.loc.startLine + 1);
-    issues.set(dimension, recorded);
-  }
+function extractIos(document: ConfigDocument, evidence: FleetEvidence): ConsistencyProfile {
+  const deviceHostname = configuredHostname(document);
+  if (deviceHostname !== undefined) evidence.hostname(deviceHostname);
   const vtyBindings = new Map<string, string>();
   const bindingSources = new Map<string, ConfigNode>();
   const vtyEvidence: VtyEvidence = { headers: new Map(), bindings: [], uncertain: [] };
@@ -408,13 +364,13 @@ export function extractConsistency(document: ConfigDocument, vendorId: string): 
       // namedAaa checks direct children. A deeper address or reset conflicts with that evidence.
       const server = document.ancestors(node)?.find(parent => namedAaaPrefix.test(parent.id));
       if (server && document.enclosing(node) !== server) {
-        recordIssue('aaa', 'Ambiguous placement of a named AAA server address.', node);
+        evidence.issue('aaa', 'Ambiguous placement of a named AAA server address.', node);
       }
       continue;
     }
     if (isAccessClass) {
       if (topLevel) {
-        recordIssue('managementAcl', 'VTY access-class declaration appears outside a VTY section.', node);
+        evidence.issue('managementAcl', 'VTY access-class declaration appears outside a VTY section.', node);
         if (precedingSection && vtyPrefix.test(precedingSection.id.replace(/^(?:no|default) /i, ''))) {
           uncertainVtyBinding(vtyEvidence, precedingSection, command);
         }
@@ -422,7 +378,7 @@ export function extractConsistency(document: ConfigDocument, vendorId: string): 
         const top = document.ancestors(node)?.find((ancestor) => ancestor.type !== 'virtual_root');
         if (top && vtyPrefix.test(top.id.replace(/^(?:no|default) /i, ''))) {
           const direct = document.enclosing(node) === top;
-          if (!direct) recordIssue('managementAcl', 'Ambiguous placement of a VTY access-class declaration.', node);
+          if (!direct) evidence.issue('managementAcl', 'Ambiguous placement of a VTY access-class declaration.', node);
           if (!direct || !vtyEvidence.headers.has(top)) uncertainVtyBinding(vtyEvidence, top, command);
         }
       }
@@ -430,11 +386,8 @@ export function extractConsistency(document: ConfigDocument, vendorId: string): 
     }
     const dimension = dimensionOf(command);
     if (!dimension) continue;
-    const issue: AddIssue = (reason, ...nodes) => recordIssue(dimension, reason, ...nodes);
-    const add: AddEvidence = (source, values) => {
-      for (const value of values) evidence[dimension].values.add(value);
-      evidence[dimension].lines.add(source.loc.startLine + 1);
-    };
+    const issue: AddIssue = (reason, ...nodes) => evidence.issue(dimension, reason, ...nodes);
+    const add: AddEvidence = (source, values) => evidence.add(dimension, source, ...values);
 
     if (serverPrivatePrefix.test(command)) {
       privateAaa(document, node, add, issue);
@@ -498,20 +451,8 @@ export function extractConsistency(document: ConfigDocument, vendorId: string): 
       else issue('Unsupported legacy AAA server option.', node);
     }
   }
-  for (const dimension of dimensions) {
-    const issue = issues.get(dimension);
-    if (issue) {
-      profile.issues ??= {};
-      profile.issues[dimension] = {
-        reason: [...issue.reasons].join(' '),
-        lines: [...issue.lines].sort((a, b) => a - b),
-      };
-      continue;
-    }
-    const { values, lines } = evidence[dimension];
-    const normalized = dimension === 'managementAcl' ? compactVtyBindings(vtyBindings) : [...values];
-    profile[dimension] = { values: normalized.sort(), lines: [...lines].sort((a, b) => a - b) };
-  }
+  const profile = evidence.finish();
+  if (profile.managementAcl) profile.managementAcl.values = compactVtyBindings(vtyBindings).sort();
   const vtyIssues = collectVtyIssues(document, vtyEvidence);
   if (vtyIssues.length) profile.vtyIssues = vtyIssues;
   return profile;

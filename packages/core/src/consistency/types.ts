@@ -1,3 +1,19 @@
+/** Each platform votes independently, including within a named inventory group. */
+export const consistencyVendors = {
+  'cisco-ios': 'Cisco IOS / IOS XE',
+  'cisco-nxos': 'Cisco NX-OS',
+  'arista-eos': 'Arista EOS',
+  'juniper-junos': 'Juniper Junos',
+  'fortinet-fortigate': 'Fortinet FortiOS',
+  'mikrotik-routeros': 'MikroTik RouterOS',
+} as const;
+
+export type ConsistencyVendor = keyof typeof consistencyVendors;
+
+export function isConsistencyVendor(id: string | undefined): id is ConsistencyVendor {
+  return !!id && Object.hasOwn(consistencyVendors, id);
+}
+
 export const consistencyLabels = {
   ntp: 'NTP servers',
   dns: 'DNS servers',
@@ -7,6 +23,14 @@ export const consistencyLabels = {
 } as const;
 
 export type ConsistencyDimension = keyof typeof consistencyLabels;
+
+export type EndpointDimension = Exclude<ConsistencyDimension, 'managementAcl'>;
+
+/** A missing platform capability must never count as an explicit empty configuration. */
+export function consistencyDimensions(vendor: string): ConsistencyDimension[] {
+  const keys = Object.keys(consistencyLabels) as ConsistencyDimension[];
+  return vendor === 'cisco-ios' ? keys : keys.filter(key => key !== 'managementAcl');
+}
 
 export interface ConsistencyObservation {
   /** Normalised settings only. An empty set means no explicit setting in the capture. */
@@ -30,7 +54,7 @@ export interface ConsistencyVtyIssue extends ConsistencyIssue {
 
 /** null means that this setting could not be interpreted reliably. */
 export type ConsistencyProfile = Record<ConsistencyDimension, ConsistencyObservation | null> & {
-  /** Configured IOS hostname for display purposes. */
+  /** Configured device hostname for display purposes. */
   hostname?: string;
   /** Evidence for observed VTY ranges, independent of the peer comparison. */
   vtyIssues?: ConsistencyVtyIssue[];

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0]
+
+### Added
+
+- Select a platform group in mixed-capture consistency reviews, approve its settings and export a single-platform policy. Combined reports include all platform groups and current expectations.
+- Include MikroTik RouterOS `.rsc` exports in folder scans. Switching platforms preserves your choices, and you can clear expectations if a platform disappears after refresh.
+
+### Changed
+
+- Find SentriFlow actions under the **SentriFlow** context submenu in Explorer and the editor. File and folder sanitisation and matching-file scans appear for eligible single selections in Explorer.
+
 ## [0.20.0]
 
 ### Added

@@ -36,6 +36,7 @@ export const CONFIG_EXTENSIONS = new Set([
   '.eos',
   '.nxos',
   '.routeros',
+  '.rsc',
   '.vyos',
   '.panos',
   '.xml',

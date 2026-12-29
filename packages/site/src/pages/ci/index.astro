@@ -62,7 +62,7 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
   <p class="more-link"><a class="more ext" href={links.docsCi}>All inputs, in the docs</a></p>
 
   <h2 id="consistency">Enforce configuration consistency</h2>
-  <p>Check a directory of Cisco IOS or IOS XE captures against a reviewed JSON policy. This workflow uses CLI 0.27.0 and returns exit code 1 for a policy mismatch even with <code>fail-on: never</code>. An invalid policy or incomplete coverage returns 2.</p>
+  <p>Check saved configurations against a platform’s reviewed JSON policy. This example uses Cisco IOS and IOS XE captures. This workflow uses CLI 0.27.0 and returns exit code 1 for a policy mismatch even with <code>fail-on: never</code>. An invalid policy or incomplete coverage returns 2.</p>
   <AnnotatedConfig {...panel(consistency)} lineNumbers={false} />
   <p>Keep the policy, captures and job logs within the authorised team. The Action prints JSON that can include internal addresses and device identifiers.</p>
   <p class="more-link"><a class="more ext" href={links.docsConsistencyCi}>Full workflow and policy options</a></p>

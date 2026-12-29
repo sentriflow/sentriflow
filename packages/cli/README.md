@@ -173,8 +173,8 @@ A plugin that fails to load stops the run with exit code 2 and a message such as
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) |
 | `--progress` | Show progress during directory scanning |
-| `--consistency` | Compare Cisco IOS and IOS XE peer settings in the directory (human or JSON). |
-| `--consistency-policy <file>` | Enforce an explicit Cisco IOS settings policy and include the advisory comparison (human or JSON). |
+| `--consistency` | Compare peer settings by platform in a directory (human or JSON). |
+| `--consistency-policy <file>` | Enforce a single-platform settings policy and include the advisory comparison (human or JSON). |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Default `1` |
 | `--changed-only [git-ref]` | Scan only files changed since the merge base with `git-ref` (default `origin/HEAD`, else `HEAD`), plus uncommitted and untracked files |
 
@@ -188,9 +188,9 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 
 #### Find configuration outliers
 
-With SentriFlow CLI 0.27.0, run `sentriflow -D ./access -v cisco-ios --consistency -f human` on complete running configurations from equivalent switches. The report compares NTP, DNS, syslog, AAA endpoints and inbound VTY ACL references. It shows all observed sets, device counts and source lines where available. Calling out a majority requires at least three comparable devices, with more than half in agreement. Verify observed differences against the intended design. The comparison is advisory and leaves exit codes unchanged.
+Run `sentriflow -D ./fleet --consistency -f human` on complete saved configurations from comparable devices. The report groups Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS separately. It compares explicit NTP, DNS, syslog and AAA endpoints. Cisco IOS and IOS XE also include inbound VTY ACL references. It shows all observed sets, device counts and source lines where available. Calling out a majority requires at least three comparable devices, with more than half in agreement. Verify observed differences against the intended design. The comparison is advisory and leaves exit codes unchanged.
 
-**AAA servers** compares protocol, address and explicit ports. An indented `server-private` under `aaa group server tacacs+` or `aaa group server radius` contributes an endpoint. A global host or named server with the same endpoint contributes another source line and the device still votes once. Group names, keys, group membership and authentication order stay outside the comparison. Preserve indentation in the saved configuration. Ambiguous declarations leave AAA unassessed for that capture.
+**AAA servers** compares protocol, address, supported explicit ports and endpoint scopes. On Cisco IOS and IOS XE, an indented `server-private` under `aaa group server tacacs+` or `aaa group server radius` contributes an endpoint. A global host or named server with the same endpoint contributes another source line and the device still votes once. Group names, keys, group membership and authentication order stay outside the comparison. Preserve indentation in the saved configuration. Ambiguous declarations leave AAA unassessed for that capture.
 
 The **Inbound VTY ACLs** check also lists observed VTY ranges missing an inbound binding and references with no matching ACL definition in the capture. For example, VTY 0–4 can lack a binding while VTY 5–15 references an undefined ACL 20. The same device appears in both lists and votes once for `vty 5-15 ipv4 20`. JSON includes `vtyIssues` on the `managementAcl` check when evidence exists, with `kind` (`missing` or `undefined`), device ID, range, reason and one-based source lines. Unresolved references include the ACL name or number and address family. These observations are advisory. Version 1 policies compare the declared binding set.
 
@@ -198,7 +198,7 @@ Use [inventory peer groups](https://docs.sentriflow.com.au/cli/commands/#check-c
 
 #### Enforce approved settings
 
-Export a policy from VS Code using **Current expected settings only** or **Fill settings without an expectation from fleet majorities**. Both workflows save the same JSON format with fixed expected sets. The CLI checks each selected capture against the file, regardless of the current peer majority. You can also write the policy directly.
+Export a policy from VS Code using **Current expected settings only** or **Fill settings without an expectation from this platform’s majorities**. Both workflows save the same JSON format with fixed expected sets. Each version 1 policy declares one platform. The CLI checks that platform’s captures against the saved sets, regardless of peer majorities. Other supported platforms appear in the advisory report. A missing policy platform or excluded capture can leave coverage incomplete. You can also write the policy directly.
 
 ```json
 {
@@ -212,7 +212,7 @@ Export a policy from VS Code using **Current expected settings only** or **Fill 
 sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f human
 ```
 
-Use `--glob access-03.cfg` to select one capture. Each included setting matches its exact normalized set. An empty array expects no explicit setting. JSON puts the policy result in `consistencyPolicy`. A mismatch exits 1 even with `--fail-on never`. Invalid input or incomplete coverage exits 2. Ordinary rule gates apply independently. See the [policy format and coverage details](https://docs.sentriflow.com.au/cli/commands/#enforce-approved-settings).
+Run once per policy to enforce settings across several platforms. Use `--glob access-03.cfg` to select one capture. Each included setting matches its exact normalized set. An empty array expects no explicit setting. JSON puts the policy result in `consistencyPolicy`. A mismatch exits 1 even with `--fail-on never`. Invalid input or incomplete coverage exits 2. Ordinary rule gates apply independently. See the [policy format and coverage details](https://docs.sentriflow.com.au/cli/commands/#enforce-approved-settings).
 
 #### Export fleet consistency reports
 

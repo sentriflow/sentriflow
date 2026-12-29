@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-29
+
+### Added
+
+- Compare explicit endpoint settings by platform with `--consistency`. Use `--consistency-policy` to enforce one supported platform’s expected sets, including in mixed-platform scans.
+- Discover MikroTik RouterOS `.rsc` exports in directory scans. Keep mixed-platform evidence separate in JSON, HTML and Excel.
+
 ## [0.27.0] - 2026-12-29
 
 ### Added

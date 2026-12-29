@@ -59,7 +59,7 @@ export interface ScanError {
 export const DEFAULT_CONFIG_EXTENSIONS = [
     'txt', 'cfg', 'conf', 'config',
     'ios', 'junos', 'eos', 'nxos',
-    'routeros', 'vyos', 'panos', 'xml',
+    'routeros', 'rsc', 'vyos', 'panos', 'xml',
     'sros', 'vrp', 'exos', 'voss',
 ];
 

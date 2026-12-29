@@ -77,9 +77,9 @@ Press `Ctrl+Shift+M` (or `Cmd+Shift+M` on macOS) to open the Problems panel. Eac
 
 **3. After a scan you start**
 
-Right-click in the editor and choose **SentriFlow: Scan Configuration** (or run it from the Command Palette, or click **SentriFlow** in the status bar). A notification says what the scan found, for example `SentriFlow: 9 findings in router.conf` with a **Show** button, or `SentriFlow: No findings in router.conf`. When there are findings the Problems panel opens, and the cursor stays in the editor. **SentriFlow: Scan Files or Folders** in the Explorer does the same for the files and folders you select, and leaves the focus in the Problems panel.
+Right-click in the editor and choose **SentriFlow → Scan Configuration** (or run it from the Command Palette, or click **SentriFlow** in the status bar). A notification says what the scan found, for example `SentriFlow: 9 findings in router.conf` with a **Show** button, or `SentriFlow: No findings in router.conf`. When there are findings the Problems panel opens, and the cursor stays in the editor. **SentriFlow: Scan Files or Folders** in the Explorer does the same for the files and folders you select, and leaves the focus in the Problems panel.
 
-PAN-OS XML exports scan automatically in XML language mode and are included in folder scans. For other filenames, right-click the folder and choose **SentriFlow: Scan Matching Files…**, then enter a pattern such as `**/*.backup`.
+PAN-OS XML exports scan automatically in XML language mode. Folder scans include PAN-OS XML and RouterOS `.rsc` files. For other filenames, right-click the folder and choose **SentriFlow → Scan Matching Files…**, then enter a pattern such as `**/*.backup`.
 
 An untitled document is not scanned as you type, and **SentriFlow: Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **SentriFlow: Scan Selected Text** works in an untitled document. If the vendor cannot be detected, the notification offers **Select Vendor**; once you choose one, the file is scanned again and the notification says what it found. To keep the Problems panel closed and get only the notification, set `sentriflow.revealResultsOnScan` to `false`.
 
@@ -104,7 +104,7 @@ The extension does not rewrite your configuration. To fix a finding:
 2. Follow the suggested fix in the tooltip
 3. Save the file to re-scan and verify the fix
 
-To accept a finding instead, use the quick fix menu (`Ctrl+.` / `Cmd+.`) or the hover links: **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the suppression to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads in CI. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Inline `sentriflow-disable` comments work too. To suppress findings for whole files or folders, right-click them in the Explorer and choose **SentriFlow: Suppress...**. See [Suppressions](/cli/suppressions).
+To accept a finding instead, use the quick fix menu (`Ctrl+.` / `Cmd+.`) or the hover links: **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the suppression to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads in CI. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Inline `sentriflow-disable` comments work too. To suppress findings for whole files or folders, right-click them in the Explorer and choose **SentriFlow → Suppress Findings…**. See [Suppressions](/cli/suppressions).
 
 ### Configure Basic Settings
 

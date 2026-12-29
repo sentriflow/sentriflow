@@ -6,6 +6,7 @@ import {
   detectVendorWithConfidence,
   extractConsistency,
   formatConsistency,
+  isConsistencyVendor,
   scan,
   scanDocument,
 } from '@sentriflow/core';
@@ -146,6 +147,9 @@ async function readDevice(
       security,
     };
   }
+  if (!isConsistencyVendor(vendor.id)) {
+    return { ...exclude('Platform is not supported for consistency checks.', 'unsupported', vendor.id), security };
+  }
   try {
     const profile = extractConsistency(document, vendor.id);
     return {
@@ -191,7 +195,7 @@ export async function pickConsistencyScope(policyName?: string): Promise<vscode.
   return picked?.length ? explorerSelection(undefined, picked) : undefined;
 }
 
-/** Compare the saved captures in one explicitly selected Explorer peer group. */
+/** Compare the saved Explorer captures within their respective platforms. */
 export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscode.Uri[]): Promise<ConsistencySnapshot | undefined> {
   const scope = explorerSelection(uri, selectedUris);
   if (!scope.length) {

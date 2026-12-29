@@ -429,8 +429,8 @@ Only the current working directory is searched; parent directories and the scann
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
-| `--consistency` | Compare Cisco IOS peer settings, with optional inventory groups | Off |
-| `--consistency-policy <file>` | Enforce a JSON policy for Cisco IOS settings and include the advisory comparison | Off |
+| `--consistency` | Compare declared settings by platform, with optional inventory peer groups | Off |
+| `--consistency-policy <file>` | Enforce a single-platform JSON policy and include the advisory comparison | Off |
 | `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
 | `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
@@ -465,15 +465,15 @@ Set `capturedAt` from your collector using a timestamp with a timezone. With `--
 
 ### Check configuration consistency
 
-Available in SentriFlow CLI 0.27.0. Choose a folder of **complete Cisco IOS or IOS XE running configurations** for equivalent devices, for example access switches at one site. Include one current export per device. Run a directory scan with `--consistency`.
+Choose a folder of **complete saved configurations** with one current export per device. Run a directory scan with `--consistency`. Vendor detection assigns captures to platform groups, so one directory can include several supported platforms.
 
 ```bash
-sentriflow -D ./access -v cisco-ios --consistency -f human
+sentriflow -D ./fleet --consistency -f human
 ```
 
-The comparison looks at NTP servers, DNS servers, syslog destinations, AAA servers and inbound VTY ACL references. It compares explicit settings in the exports. It cannot establish reachability, the effective permissions of an ACL or whether a server is in use.
+The comparison reads explicit NTP, DNS, syslog and AAA endpoints from saved configurations. Inbound VTY ACL evidence is available for Cisco IOS and IOS XE. Reachability, runtime defaults, authentication order and effective ACL permissions are outside the comparison.
 
-The **Inbound VTY ACLs** check also lists observed VTY ranges missing an inbound binding and references with no matching ACL definition in the capture. For example, VTY 0–4 can lack a binding while VTY 5–15 references an undefined ACL 20. The same device appears in both lists and votes once for `vty 5-15 ipv4 20`. JSON includes `vtyIssues` on the `managementAcl` check when evidence exists, with `kind` (`missing` or `undefined`), device ID, range, reason and one-based source lines. Unresolved references include the ACL name or number and address family. These observations are advisory. Version 1 policies compare the declared binding set.
+On Cisco IOS and IOS XE, **Inbound VTY ACLs** also lists observed VTY ranges missing an inbound binding and references with no matching ACL definition in the capture. For example, VTY 0–4 can lack a binding while VTY 5–15 references an undefined ACL 20. The same device appears in both lists and votes once for `vty 5-15 ipv4 20`. JSON includes `vtyIssues` on the `managementAcl` check when evidence exists, with `kind` (`missing` or `undefined`), device ID, range, reason and one-based source lines. Unresolved references include the ACL name or number and address family. These observations are advisory. Version 1 policies compare the declared binding set.
 
 For example, if two switches specify `ntp server 192.0.2.10` and a third uses `192.0.2.11`, the report shows which setting differs and where to inspect it.
 
@@ -486,7 +486,7 @@ Check design intent and any site-specific exceptions before changing a device. A
 
 #### Choose comparable devices
 
-Without an inventory, the selected folder forms one group per supported platform. Use `-R` only if subfolders belong in the comparison. Symlink aliases to one canonical file count once. Historical copies or separate files from the same switch can still bias the result.
+Without an inventory, the selected folder forms one group per supported platform. With an inventory, each peer-group label forms a separate comparison within each platform. Use `-R` to include subfolders. Symlink aliases to one canonical file count once. Historical copies or separate files from the same switch can still bias the result.
 
 For multiple sites or roles, set `peerGroup` on each [inventory device](#device-inventory-coverage). Here, all three exports belong to one site.
 
@@ -506,7 +506,20 @@ sentriflow -D ./access --inventory ./devices.json --consistency -v cisco-ios -f 
 
 Only expected devices vote with an inventory. If any device has a peer group, devices without one are excluded. Labels are trimmed and case-sensitive. A group with fewer than three comparable devices cannot establish a majority. Add capture times and `--inventory-max-age-hours` to exclude stale, future and undated captures.
 
-#### Settings compared in IOS exports
+#### Supported platforms and capture formats
+
+| Platform | Policy vendor | Explicit endpoint evidence |
+| --- | --- | --- |
+| Cisco IOS and IOS XE | `cisco-ios` | Running configuration commands for NTP, DNS, syslog, and RADIUS or TACACS+ hosts. Supports named AAA servers and directly indented `server-private` endpoints. Includes inbound VTY ACLs. |
+| Cisco NX-OS | `cisco-nxos` | Running configuration with NTP servers and peers, `ip name-server`, `logging server`, and global RADIUS or TACACS+ hosts. DNS can use an explicit VRF context. AAA group references do not define new endpoints. |
+| Arista EOS | `arista-eos` | Running configuration with `ntp server`, `ip name-server`, `logging host` or `logging vrf` hosts, and global RADIUS or TACACS+ hosts. |
+| Juniper Junos | `juniper-junos` | Hierarchical or `display set` output with system NTP, name servers, syslog hosts, and RADIUS or TACACS+ servers. Active inheritance can leave affected settings unassessed. |
+| Fortinet FortiOS | `fortinet-fortigate` | FortiGate CLI export with global custom NTP servers, DNS, syslog destinations, and RADIUS or TACACS+ hosts. VDOM-specific settings can leave the affected setting unassessed. |
+| MikroTik RouterOS | `mikrotik-routeros` | RouterOS 6 or 7 text exports with NTP client servers, `/ip dns` server addresses, configured remote logging actions, and UDP RADIUS endpoints. DNS-over-HTTPS and RadSec leave the affected setting unassessed. |
+
+An endpoint includes its supported explicit VRF or routing instance when that scope can be resolved. Syslog compares supported TCP or UDP settings and explicit ports. AAA compares the protocol, address and supported explicit ports. Credentials, group membership, server selection and logging topic assignments are outside the comparison. Include complete exports with their original structure and indentation.
+
+#### Additional Cisco IOS and IOS XE coverage
 
 | Setting | Included in the comparison | Scope limits |
 | --- | --- | --- |
@@ -559,13 +572,13 @@ Open **Fleet consistency** in `assessment.html`. Internal and anonymised edition
 
 For a combined run, the HTML overview and Excel **Brief** show rule results and fleet counts separately. A switch can appear in several categories, so adding these counts would overstate the number of affected switches.
 
-In internal fleet evidence, **Device** shows the Cisco IOS or IOS XE hostname when the capture has one clear declaration. Otherwise it shows the filename, including the extension. **Source file** keeps the relative path where available. Files with the same hostname still count separately. Inventory scans also show **Inventory ID** separately.
+In internal fleet evidence, **Device** shows the configured hostname when the capture has one clear declaration. Otherwise it shows the filename, including the extension. **Source file** keeps the relative path where available. Files with the same hostname still count separately. Inventory scans also show **Inventory ID** separately.
 
 The selected `--report-audience` applies to both parts of the report. Internal reports include capture labels, values and source lines where available. Anonymised reports retain device-level evidence with aliases for capture and group labels and for observed and expected value sets. Executive reports show aggregate results and include only **Fleet Summary** for the fleet portion of the workbook.
 
 #### Enforce approved settings
 
-Use `--consistency-policy` to check each selected capture against approved settings. You can author the JSON file directly or export it from VS Code. The **Current expected settings only** option saves the current expectations, including imported settings you kept. **Fill settings without an expectation from fleet majorities** also fills settings with their strict majority where available. It omits settings without either a current expectation or a strict majority. Both workflows save the same JSON format with fixed expected sets. The CLI uses those sets even when the current peer majority differs or the scan covers a single device.
+Use `--consistency-policy` to check selected captures of one platform against approved settings. You can author the JSON file directly or export it from VS Code. The **Current expected settings only** option saves the current expectations, including imported settings you kept. **Fill settings without an expectation from this platform’s majorities** also fills settings with their strict majority where available. It omits settings without either a current expectation or a strict majority. Both workflows save the same JSON format with fixed expected sets. The CLI uses those sets even when the current peer majority differs or the scan covers a single device.
 
 Save the policy outside the capture directory and restrict access to it. It can contain internal addresses, hostnames and ACL names. This policy requires both NTP servers and expects no explicit syslog destination.
 
@@ -580,14 +593,20 @@ Save the policy outside the capture directory and restrict access to it. It can 
 }
 ```
 
-Use at least one of `ntp`, `dns`, `syslog`, `aaa` and `managementAcl` in `expected`. Values must use the normalized strings shown in the consistency report. Each array matches the exact set, regardless of order. An empty array expects no explicit setting. Omit a setting to leave it outside the policy.
+A version 1 policy uses one `vendor` from the platform table and at least one supported setting in `expected`. All six platforms support `ntp`, `dns`, `syslog` and `aaa`. Cisco IOS and IOS XE also support `managementAcl`, which can be the only setting in that policy. Existing Cisco IOS and IOS XE version 1 policies continue to work. Values must use the normalized strings shown in the consistency report. Each array matches the exact set, regardless of order. An empty array expects no explicit setting. Omit a setting to leave it outside the policy.
 
 ```bash
 sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f human
 sentriflow -D ./access --glob access-03.cfg -v cisco-ios --consistency-policy ./access-policy.json -f json
 ```
 
-The policy applies to every group in the selected scope. Run separate scans with separate policies for sites or roles with different expectations. With `--inventory`, include every expected capture in the scan scope and account for any unexpected capture. If you enable freshness checks, every inventoried capture must be fresh. Both consistency modes require `-D` and human or JSON output.
+For an EOS policy in a mixed fleet, set `vendor` to `arista-eos`, use values from the EOS report group, such as `ntp.example vrf Mgmt`, and let the CLI detect the platform for each capture.
+
+```bash
+sentriflow -D ./fleet --consistency-policy ./eos-policy.json -f human
+```
+
+The policy applies to every peer group for its declared platform. Other supported platforms retain their advisory comparisons. Run a separate invocation for each policy when enforcing settings for several platforms or sites. An absent policy platform, excluded captures, discovery errors or unassessed requested settings for the policy platform cause incomplete coverage. With `--inventory`, include all expected captures, account for unexpected captures and keep capture timestamps current when the freshness check is enabled. Both consistency modes require `-D` and human or JSON output.
 
 JSON adds `consistencyPolicy` with `expected`, `status`, `mismatches` and `unassessed`. The report includes device IDs, observed settings and source lines when available. The rule gate and policy gate run independently. Use `--fail-on never` to report rule findings while enforcing the consistency policy. For CI, see [GitHub Actions](/integrations/github-actions/#enforce-configuration-consistency).
 

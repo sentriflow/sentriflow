@@ -1,5 +1,8 @@
 import * as vscode from 'vscode';
-import { consistencyLabels, type ConsistencyCheck, type ConsistencyReport, type ConsistencyVtyIssue } from '@sentriflow/core';
+import {
+  consistencyLabels, consistencyVendors, isConsistencyVendor,
+  type ConsistencyCheck, type ConsistencyReport, type ConsistencyVtyIssue,
+} from '@sentriflow/core';
 
 export interface ReviewItem extends vscode.TreeItem {
   children?: () => ReviewItem[];
@@ -81,7 +84,11 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
     }, tooltip);
   }
 
-  const roots = report.groups.flatMap(group => group.checks.map(setting));
+  const roots = report.groups.length > 1
+    ? report.groups.map(group => branch(
+      isConsistencyVendor(group.vendor) ? consistencyVendors[group.vendor] : group.vendor,
+      group.devices + (group.devices === 1 ? ' device' : ' devices'), () => group.checks.map(setting)))
+    : report.groups.flatMap(group => group.checks.map(setting));
   if (report.excluded.length) {
     roots.push(branch('Excluded captures', String(report.excluded.length), () =>
       report.excluded.map(({ deviceId, reason }) => ({ label: deviceId, description: reason, tooltip: reason }))));

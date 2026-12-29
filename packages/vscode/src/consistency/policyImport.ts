@@ -4,8 +4,8 @@ import { lstat, open } from 'node:fs/promises';
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import {
-  consistencyLabels, ConsistencyPolicyError, MAX_CONFIG_SIZE, parseConsistencyPolicy, sameConsistencyValues,
-  type ConsistencyDimension, type ConsistencyPolicy,
+  consistencyLabels, consistencyVendors, ConsistencyPolicyError, MAX_CONFIG_SIZE, parseConsistencyPolicy, sameConsistencyValues,
+  type ConsistencyDimension, type ConsistencyPolicy, type ConsistencyVendor,
 } from '@sentriflow/core';
 import { pickConsistencyScope, sourceLabel } from '../commands/checkConsistency';
 import { canSaveAssessmentReport } from '../commands/assessmentReport';
@@ -15,7 +15,11 @@ type Mode = 'review' | 'selection' | 'window';
 type Expected = ConsistencyPolicy['expected'];
 type PolicyLink = { path: string; digest: string };
 type PolicyImport = { scope: vscode.Uri[]; policy: AttachedPolicy; link: PolicyLink };
-export type AttachedPolicy = { name: string; mode: Mode; expected: Expected };
+export type AttachedPolicy = { name: string; mode: Mode; vendor: ConsistencyVendor; expected: Expected };
+type ImportOptions = {
+  validateVendor?: (vendor: ConsistencyVendor) => void;
+  describeReplacement?: (vendor: ConsistencyVendor) => string | undefined;
+};
 
 const modes: (vscode.QuickPickItem & { mode: Mode })[] = [
   { mode: 'review', label: 'This report only', description: 'Default',
@@ -23,7 +27,7 @@ const modes: (vscode.QuickPickItem & { mode: Mode })[] = [
   { mode: 'selection', label: 'Remember for this exact selection',
     detail: 'Reuse this file for the same files or folders, even after reloading VS Code.' },
   { mode: 'window', label: 'All reviews in this window',
-    detail: 'Use until reload. Saved links take precedence on later scans.' },
+    detail: 'Use for this platform until reload. Saved links take precedence on later scans.' },
 ];
 
 const dimensions = Object.keys(consistencyLabels) as ConsistencyDimension[];
@@ -56,7 +60,7 @@ export function requirePolicyFiles(scope?: readonly vscode.Uri[]): void {
 
 async function load(
   path: unknown, validate: () => void, pinned?: string,
-): Promise<{ link: PolicyLink; expected: Expected }> {
+): Promise<{ link: PolicyLink; policy: ConsistencyPolicy }> {
   validate();
   if (!isLocalFilePath(path) || !path.toLowerCase().endsWith('.json')) {
     throw new ConsistencyPolicyError('Choose a local JSON policy file.');
@@ -92,7 +96,7 @@ async function load(
   const digest = createHash('sha256').update(bytes).digest('hex');
   if (pinned !== undefined && pinned !== digest) throw new ConsistencyPolicyError('Policy file changed.');
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  return { link: { path, digest }, expected: parseConsistencyPolicy(text).expected };
+  return { link: { path, digest }, policy: parseConsistencyPolicy(text) };
 }
 
 export function policyInfo(policy: AttachedPolicy, expected: Expected) {
@@ -103,6 +107,7 @@ export function policyInfo(policy: AttachedPolicy, expected: Expected) {
   };
   return {
     name: policy.name,
+    vendor: policy.vendor,
     scope: modes.find(item => item.mode === policy.mode)!.label,
     modified: !dimensions.every(matches),
     dimensions: dimensions.filter(key => policy.expected[key] !== undefined && matches(key)),
@@ -136,7 +141,7 @@ export class PolicyBindings {
   }
 
   /** Obtain explicit approval without attaching or persisting anything before a successful scan. */
-  async prepareImport(current: vscode.Uri[] | undefined, replacing: boolean): Promise<PolicyImport | undefined> {
+  async prepareImport(current: vscode.Uri[] | undefined, options: ImportOptions = {}): Promise<PolicyImport | undefined> {
     requirePolicyFiles(current);
     const [file] = await vscode.window.showOpenDialog({
       title: 'SentriFlow: Import consistency policy',
@@ -146,7 +151,8 @@ export class PolicyBindings {
     if (!file) return;
     requirePolicyFiles(current);
     if (!isLocalReportFile(file)) throw new ConsistencyPolicyError('Choose a local JSON policy file.');
-    const { link, expected } = await load(file.fsPath, () => requirePolicyFiles(current));
+    const { link, policy: { expected, vendor } } = await load(file.fsPath, () => requirePolicyFiles(current));
+    options.validateVendor?.(vendor);
     const name = displayName(link.path);
     const scope = current ?? await pickConsistencyScope(name);
     if (!scope?.length) return;
@@ -160,11 +166,12 @@ export class PolicyBindings {
     requirePolicyFiles(scope);
     const mode = choice.mode;
     const detail = [
-      name + ' · ' + choice.label, 'Selected configurations — ' + scopeLabel(scope), describe(expected),
+      name + ' · ' + consistencyVendors[vendor] + ' · ' + choice.label,
+      'Selected configurations — ' + scopeLabel(scope), describe(expected),
       choice.detail,
       mode === 'selection' ? 'Store the file path and fingerprint in this workspace, replacing any link for this selection.' : '',
-      mode === 'window' ? 'This replaces any current window default. It can apply to unrelated folders.' : '',
-      replacing ? 'This replaces all current expectations, including unsaved edits.' : '',
+      mode === 'window' ? 'This replaces any current window default and can apply to other folders with this platform.' : '',
+      options.describeReplacement?.(vendor),
       !current && mode === 'review' && this.hasLink(scope) ? 'The saved link for this selection will remain unchanged.' : '',
     ].filter(Boolean).join('\n\n');
     const action = current ? 'Apply policy' : 'Apply and scan';
@@ -172,7 +179,7 @@ export class PolicyBindings {
       'SentriFlow: Apply this consistency policy?', { modal: true, detail }, action);
     if (ok !== action) return;
     requirePolicyFiles(scope);
-    return { scope, link, policy: { name, mode, expected } };
+    return { scope, link, policy: { name, mode, vendor, expected } };
   }
 
   async apply({ scope, link, policy }: PolicyImport): Promise<void> {
@@ -196,9 +203,9 @@ export class PolicyBindings {
       if (typeof link.digest !== 'string' || !/^[0-9a-f]{64}$/.test(link.digest)) {
         throw new ConsistencyPolicyError('Missing file fingerprint.');
       }
-      const { expected } = await load(link.path, () => requirePolicyFiles(scope), link.digest);
+      const { policy: { vendor, expected } } = await load(link.path, () => requirePolicyFiles(scope), link.digest);
       if (!policyFilesAvailable(scope)) return;
-      return { name: displayName(link.path), mode: 'selection', expected };
+      return { name: displayName(link.path), mode: 'selection', vendor, expected };
     } catch {
       if (!policyFilesAvailable(scope)) return;
       // Never broaden a failed selection binding to a window-wide default.
@@ -219,7 +226,7 @@ export class PolicyBindings {
       : policy.mode === 'selection' ? 'Forget the saved link for this exact selection.' : 'Stop using this policy in this report.';
     const choice = await vscode.window.showWarningMessage(
       'SentriFlow: Detach the policy and clear current expectations?',
-      { modal: true, detail: detail + ' The JSON file will stay unchanged.' }, 'Detach policy');
+      { modal: true, detail: consistencyVendors[policy.vendor] + ' · ' + detail }, 'Detach policy');
     if (choice !== 'Detach policy') return false;
     try {
       if (policy.mode === 'selection') await this.saveLink(scope, undefined);

@@ -1,7 +1,7 @@
 import { extname } from 'node:path';
 import * as vscode from 'vscode';
 import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
-import type { ConsistencyPolicy } from '@sentriflow/core';
+import { consistencyVendors, isConsistencyVendor, type ConsistencyPolicy, type ConsistencyVendor } from '@sentriflow/core';
 import { buildFleetReport } from '../../../reports/src/fleet';
 import { ExcelLimitError } from '../../../reports/src/xlsx-ooxml';
 import { renderFleetHtml } from '../../../reports/src/fleet-html';
@@ -29,6 +29,7 @@ class ExportError extends Error {}
 
 type ReportScope = 'complete' | 'security' | 'consistency';
 type ScopeOption = vscode.QuickPickItem & { scope: ReportScope };
+type ExpectationsByVendor = Partial<Record<ConsistencyVendor, ConsistencyPolicy['expected']>>;
 
 export function securityCoverage({ security }: ConsistencySnapshot): string {
   if (!security) return 'Security results unavailable';
@@ -37,13 +38,18 @@ export function securityCoverage({ security }: ConsistencySnapshot): string {
   return (security.input.categoryFiltered ? 'Category filter active' : 'Configured rules') + ' · ' + scanned + ' of ' + files.length + (files.length === 1 ? ' file fully scanned' : ' files fully scanned');
 }
 
-function scopeOptions(snapshot: ConsistencySnapshot, expected: ConsistencyPolicy['expected']): ScopeOption[] {
-  const eligible = snapshot.report.groups.reduce((total, group) => total + group.devices, 0);
-  const count = Object.keys(expected).length;
+function scopeOptions(snapshot: ConsistencySnapshot, expectedByVendor: ExpectationsByVendor): ScopeOption[] {
+  const { groups } = snapshot.report;
+  const eligible = groups.reduce((total, group) => total + group.devices, 0);
+  const platforms = Object.keys(expectedByVendor).filter(isConsistencyVendor)
+    .filter(vendor => Object.keys(expectedByVendor[vendor] ?? {}).length);
+  const count = platforms.reduce((total, vendor) => total + Object.keys(expectedByVendor[vendor] ?? {}).length, 0);
   const peers = eligible + ' eligible ' + (eligible === 1 ? 'device' : 'devices');
-  const policy = count ? count + ' expected ' + (count === 1 ? 'setting' : 'settings') : 'No policy expectations';
+  const coverage = peers + ' in ' + groups.length + (groups.length === 1 ? ' platform group' : ' platform groups');
+  const policy = count ? count + ' expected ' + (count === 1 ? 'setting' : 'settings') +
+    ' · ' + platforms.map(vendor => consistencyVendors[vendor]).join(', ') : 'No policy expectations';
   const consistency: ScopeOption = {
-    scope: 'consistency', label: 'Configuration consistency', description: peers,
+    scope: 'consistency', label: 'Configuration consistency', description: coverage,
     detail: 'Peer differences and evidence gaps · ' + policy + '.',
   };
   if (!snapshot.security) return [consistency];
@@ -53,14 +59,14 @@ function scopeOptions(snapshot: ConsistencySnapshot, expected: ConsistencyPolicy
   };
   const complete: ScopeOption = {
     scope: 'complete', label: 'Complete assessment', description: 'Security and consistency',
-    detail: 'Same saved files · ' + peers + ' · ' + policy + '.',
+    detail: 'Same saved files · ' + coverage + ' · ' + policy + '.',
   };
   // Where no capture qualifies for comparison, lead with the security evidence.
   return eligible ? [complete, security, consistency] : [security, complete, consistency];
 }
 
 function renderReport(
-  snapshot: ConsistencySnapshot, expected: ConsistencyPolicy['expected'],
+  snapshot: ConsistencySnapshot, expectedByVendor: ExpectationsByVendor,
   scope: ReportScope, audience: Audience, excel: boolean,
 ): string | Uint8Array {
   const { report, sources, skipped, generatedAt, security } = snapshot;
@@ -70,7 +76,7 @@ function renderReport(
       if (hostname) hostnames.set(deviceId, hostname);
     }
   }
-  const fleetInput = { report, expected, audience, skipped, hostnames, generatedAt };
+  const fleetInput = { report, expectedByVendor, audience, skipped, hostnames, generatedAt };
   if (scope === 'consistency') {
     const fleet = buildFleetReport(fleetInput);
     return excel ? renderFleetXlsx(fleet) : renderFleetHtml(fleet);
@@ -100,7 +106,7 @@ function renderReport(
 
 export async function saveConsistencyReport(
   snapshot: ConsistencySnapshot,
-  expected: ConsistencyPolicy['expected'],
+  expectedByVendor: ExpectationsByVendor,
   isCurrent: () => boolean,
 ): Promise<void> {
   const validate = (): void => {
@@ -112,7 +118,7 @@ export async function saveConsistencyReport(
 
   try {
     validate();
-    const options = scopeOptions(snapshot, expected);
+    const options = scopeOptions(snapshot, expectedByVendor);
     const scope = await vscode.window.showQuickPick(options, {
       title: 'SentriFlow: Choose report scope',
       placeHolder: snapshot.security
@@ -149,7 +155,7 @@ export async function saveConsistencyReport(
     if (extname(path).toLowerCase() !== `.${format.extension}`) {
       throw new ExportError(`Use the .${format.extension} extension for this report.`);
     }
-    const content = renderReport(snapshot, expected, scope.scope, audience.audience, format.extension === 'xlsx');
+    const content = renderReport(snapshot, expectedByVendor, scope.scope, audience.audience, format.extension === 'xlsx');
     await writeReport(path, content, validate);
     void vscode.window.showInformationMessage(`SentriFlow: ${scope.label} saved as ${format.label} (${audience.label}).`);
   } catch (error) {

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-29
+
+### Added
+
+- Extract NTP, DNS, syslog and AAA endpoint evidence from Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Compare devices by platform within each peer group and evaluate version 1 policies for each supported platform.
+- Distinguish unsupported settings and ambiguous capture scope from an observed empty endpoint set. A policy with no eligible target platform returns an incomplete result.
+
 ## [0.27.0] - 2026-12-29
 
 ### Added
