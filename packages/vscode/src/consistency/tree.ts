@@ -1,0 +1,90 @@
+import * as vscode from 'vscode';
+import { consistencyLabels, type ConsistencyCheck, type ConsistencyReport, type ConsistencyVtyIssue } from '@sentriflow/core';
+
+export interface ReviewItem extends vscode.TreeItem {
+  children?: () => ReviewItem[];
+}
+
+function branch(label: string, description: string, children: () => ReviewItem[],
+  tooltip = [label, description].filter(Boolean).join('\n')): ReviewItem {
+  return { label, description, tooltip, children,
+    collapsibleState: vscode.TreeItemCollapsibleState.Collapsed };
+}
+
+function observedValues(values: string[], separator: string): string {
+  return values.length ? values.join(separator) : 'No value configured';
+}
+
+/** Build just the expanded branches, even when hundreds of devices have the same setting. */
+export function reviewTree(report: ConsistencyReport, prefix: string, revision: number): ReviewItem[] {
+  function capture({ deviceId, lines, reason }: { deviceId: string; lines: number[]; reason?: string },
+    label = deviceId): ReviewItem {
+    function jump(line?: number): vscode.Command {
+      return { title: 'Open configuration', command: prefix + '.openConsistencySource',
+        arguments: [{ revision, deviceId, line }] };
+    }
+    const detail = [lines.length ? 'Line ' + lines.join(', ') : '', reason].filter(Boolean).join(' · ');
+    const item: ReviewItem = lines.length > 1
+      ? branch(label, detail, () => lines.map(line => ({ label: 'Line ' + line, command: jump(line) })))
+      : { label, description: detail, command: jump(lines[0]) };
+    item.tooltip = [label, label === deviceId ? '' : deviceId, detail].filter(Boolean).join('\n');
+    return item;
+  }
+
+  function vtyEvidence(issues: NonNullable<ConsistencyCheck['vtyIssues']>, kind: ConsistencyVtyIssue['kind'],
+    label: string): ReviewItem[] {
+    const devices = new Map<string, typeof issues>();
+    for (const issue of issues) {
+      if (issue.kind !== kind) continue;
+      const deviceIssues = devices.get(issue.deviceId);
+      if (deviceIssues) deviceIssues.push(issue);
+      else devices.set(issue.deviceId, [issue]);
+    }
+    if (!devices.size) return [];
+    return [branch(label + ' (' + devices.size + ')', '', () => Array.from(devices, ([deviceId, deviceIssues]) =>
+      branch(deviceId, '', () => deviceIssues.map(issue => {
+        const range = 'VTY ' + issue.range;
+        const family = issue.family && (issue.family === 'ipv6' ? 'IPv6' : 'IPv4');
+        const reference = issue.acl ? ' · ' + [family, 'ACL', issue.acl].filter(Boolean).join(' ') : '';
+        return capture(issue, range + reference);
+      }))))];
+  }
+
+  function setting(check: ConsistencyCheck): ReviewItem {
+    const name = consistencyLabels[check.dimension];
+    const vtyIssues = check.vtyIssues || [];
+    const vtyDevices = new Set(vtyIssues.map(issue => issue.deviceId));
+    let summary = check.majority ? check.majority.count + '/' + check.compared + ' majority'
+      : check.status === 'insufficient' ? 'Too few peers' : 'No majority';
+    if (check.outliers.length) summary += ' · ' + check.outliers.length + ' outliers';
+    if (check.unassessed.length) summary += ' · ' + check.unassessed.length + ' unassessed';
+    if (vtyDevices.size) summary += ' · VTY issues on ' + vtyDevices.size + (vtyDevices.size === 1 ? ' device' : ' devices');
+    const tooltip = check.majority ? [name, summary, observedValues(check.majority.values, '\n')].join('\n')
+      : [name, summary].join('\n');
+    return branch(name, summary, () => {
+      const items = check.variants.map(({ values, devices }, index) => {
+        const kind = check.majority ? (index === 0 ? 'Majority' : 'Outlier') : 'Variant';
+        const variant = kind + ' (' + devices.length + ')';
+        return branch(variant + ' · ' + observedValues(values, ', '), '', () => devices.map(device => capture(device)),
+          [variant, observedValues(values, '\n')].join('\n'));
+      });
+      if (check.unassessed.length) {
+        items.unshift(branch('Unassessed (' + check.unassessed.length + ')', '', () => check.unassessed.map(device => capture(device))));
+      }
+      if (check.frequencies.length) {
+        items.push(branch('Individual values', String(check.frequencies.length), () =>
+          check.frequencies.map(({ value, count }) => ({ label: value, description: count + '/' + check.compared }))));
+      }
+      items.push(...vtyEvidence(vtyIssues, 'missing', 'Missing inbound ACL'),
+        ...vtyEvidence(vtyIssues, 'undefined', 'Undefined ACL'));
+      return items;
+    }, tooltip);
+  }
+
+  const roots = report.groups.flatMap(group => group.checks.map(setting));
+  if (report.excluded.length) {
+    roots.push(branch('Excluded captures', String(report.excluded.length), () =>
+      report.excluded.map(({ deviceId, reason }) => ({ label: deviceId, description: reason, tooltip: reason }))));
+  }
+  return roots;
+}

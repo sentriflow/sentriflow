@@ -4,7 +4,7 @@
 FROM oven/bun:1 AS build
 WORKDIR /src
 COPY . .
-RUN bun install
+RUN bun install --frozen-lockfile --filter @sentriflow/cli --filter @sentriflow/reports
 RUN cd packages/cli && bun run build
 RUN bun build packages/cli/dist/index.js --compile --outfile /sentriflow
 

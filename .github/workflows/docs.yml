@@ -8,6 +8,8 @@ on:
       - 'packages/core/src/**'
       - 'packages/rules-default/**'
       - 'bun.lock'
+      - 'patches/**'
+      - 'package.json'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 

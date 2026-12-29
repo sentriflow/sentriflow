@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { repoPath } from './repo';
 import type { SiteData } from './types';
 
-export type SnippetName = 'github-actions' | 'gitlab-ci' | 'pre-commit' | 'docker';
+type CiSnippetName = 'github-actions' | 'gitlab-ci' | 'pre-commit' | 'docker';
+export type SnippetName = CiSnippetName | 'github-consistency';
 
 export interface Snippet {
   /** The file name for the panel header, or the fixed label of a terminal block. */
@@ -22,6 +23,7 @@ export interface Snippet {
 /** Where each snippet lives (relative to the repository root) and its fixed file entry, when the fence has no `filename=`. */
 const SOURCES: Record<SnippetName, { path: string; file?: string }> = {
   'github-actions': { path: 'packages/docs/content/integrations/github-actions.mdx' },
+  'github-consistency': { path: 'packages/docs/content/integrations/github-actions.mdx' },
   'gitlab-ci': { path: 'packages/docs/content/integrations/gitlab-ci.mdx' },
   'pre-commit': { path: 'packages/docs/content/integrations/docker-pre-commit.mdx' },
   docker: { path: 'packages/docs/content/integrations/docker-pre-commit.mdx', file: 'Terminal' },
@@ -53,7 +55,7 @@ export function releasedCiVersion({ tag, version }: EngineBuild): string | undef
   return tag === `cli-v${version}` && /^\d+\.\d+\.\d+$/.test(version) ? version : undefined;
 }
 
-export function readCiSnippet(name: SnippetName, engine: EngineBuild): Snippet {
+export function readCiSnippet(name: CiSnippetName, engine: EngineBuild): Snippet {
   const snippet = readSnippet(name);
   const version = releasedCiVersion(engine);
   if (!version) return snippet;

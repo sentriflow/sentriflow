@@ -1,6 +1,10 @@
 // packages/core/src/index.ts
 
 export * from './types/ConfigNode';
+export * from './consistency/types';
+export { analyzeConsistency, formatConsistency, formatConsistencyPolicy } from './consistency/analyze';
+export { extractConsistency } from './consistency/extract';
+export * from './consistency/policy';
 export * from './types/IRule';
 export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
 export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';

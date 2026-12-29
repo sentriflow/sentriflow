@@ -2,5 +2,10 @@
 **/node_modules
 **/dist
 docs
-packages/docs
-packages/vscode
+# The frozen install needs all workspace manifests.
+packages/docs/*
+!packages/docs/package.json
+packages/site/*
+!packages/site/package.json
+packages/vscode/*
+!packages/vscode/package.json

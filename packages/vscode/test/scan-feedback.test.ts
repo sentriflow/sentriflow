@@ -397,6 +397,37 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     ]);
   });
 
+  it('checks Cisco IOS VTY access-class presence and resolves ACL references in full scans', async () => {
+    const name = 'vty-acl.cfg';
+    const config = [
+      'line vty 0 4',
+      ' transport input ssh',
+      'line vty 5 15',
+      ' transport input ssh',
+      ' access-class 20 in',
+    ].join('\n');
+    const doc = makeDoc(name, config);
+    const vtyFindings = () => (diagnostics.get(doc.uri.toString()) ?? []).flatMap((d) => {
+      const { message, range } = d as { message: string; range: { start: { line: number } } };
+      const rule = message.match(/^\[(JSON-CISCO-005|CISCO-REF-001)\]/);
+      return rule ? [`${range.start.line + 1} ${rule[0]}`] : [];
+    }).sort();
+    scopes.user['defaultVendor'] = 'cisco-ios';
+    editors.active = editorOf(doc, { isEmpty: false, start: { line: 0 }, end: { line: 4 } });
+
+    await scanning.cmdScanSelection();
+    expect(vtyFindings()).toEqual(['1 [JSON-CISCO-005]']);
+
+    await scanning.cmdScanFile();
+    expect(vtyFindings()).toEqual(['1 [JSON-CISCO-005]', '5 [CISCO-REF-001]']);
+
+    const updated = makeDoc(name, `${config}\naccess-list 20 permit 192.0.2.0 0.0.0.255`);
+    updated.version = doc.version + 1;
+    editors.active = editorOf(updated);
+    await scanning.cmdScanFile();
+    expect(vtyFindings()).toEqual(['1 [JSON-CISCO-005]']);
+  });
+
   it('with the setting off it only notifies, and Show still opens Problems', async () => {
     scopes.user['revealResultsOnScan'] = false;
     notification.answer = (_text, actions) => (actions.includes('Show') ? 'Show' : undefined);
@@ -1234,7 +1265,30 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
   }
 
   const exportChoice = (items: typeof quickPick.shown) =>
-    items.find(({ label }) => label === 'Internal' || label === 'HTML');
+    items.find(({ label }) => label === 'Security assessment' || label === 'Internal' || label === 'HTML');
+
+  it('requires a deliberate new review and keeps a matching scan limited to discovered files', async () => {
+    const folder = uriOf('/work');
+    const match = makeDoc('selected.cfg', 'hostname example\n');
+    explorer({ [match.uri.path]: match });
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.Directory }) },
+      findFiles: async () => [match.uri],
+    });
+    notification.answer = (_text, actions) => actions.find(action => action === 'Generate Report');
+    quickPick.answer = () => undefined;
+    await scanning.cmdScanBulk(folder as never);
+    await settle();
+    expect(executed).not.toContain('sentriflow.checkConsistency');
+    quickPick.answer = items => items.find(item => item.label === 'Review security and consistency…');
+    await scanning.cmdScanBulk(folder as never, undefined, '**/selected*.cfg');
+    await settle();
+    expect(executed.at(-1)).toBe('sentriflow.checkConsistency');
+    expect(executedArgs.at(-1)).toEqual([undefined, [match.uri]]);
+    await scanning.cmdScanBulk(folder as never);
+    await settle();
+    expect(executedArgs.at(-1)).toEqual([undefined, [folder]]);
+  });
 
   it('exports the finished folder scan from its notification with the original masked findings', async () => {
     const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));

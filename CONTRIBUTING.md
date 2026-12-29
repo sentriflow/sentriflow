@@ -57,9 +57,12 @@ A real device config helps the parser and the rules more than any test we write.
 
 ## Development Setup
 
+Start at the repository root with Bun 1.4.4 or later and Node.js 22 or 24. Use Node.js 24 for the website, as in CI. The frozen install applies the docs patch and installs the release tools.
+
 ```bash
-# Install dependencies
-bun install
+# Install the reviewed dependencies and check all workspaces
+bun install --frozen-lockfile
+bun audit
 
 # Run tests
 bun run test
@@ -70,6 +73,12 @@ bun run type-check
 # Build CLI
 bun run build:cli
 ```
+
+### Dependency updates
+
+Run `bun audit` from the repository root after changing a manifest or the lockfile. CI checks for high and critical advisories across the workspaces, including build tools. Inspect the affected paths with `bun why <package>`. Keep VSCE, Open VSX and Wrangler in their respective workspace manifests so release workflows run the same tools that were audited.
+
+The root overrides cover CSS selector utilities used by SVGO, KaTeX and PostCSS in the docs build, Zod, and minimatch 10 consumers. The version selector leaves ESLint's minimatch 3 API intact. The patch for nextra-theme-docs 4.6.1 validates the theme options after the layout has extracted its children. Keep it until the upstream layout handles that split with current Zod. When updating these packages, try removing the corresponding override or patch, then check the audit, both static production builds, the docs metadata check and VSIX packaging.
 
 ## Code Style
 

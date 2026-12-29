@@ -54,6 +54,8 @@ export interface BuildOptions {
      * draws a new random salt when omitted, so aliases cannot be mapped back through sorted names.
      */
     salt?: string;
+    /** Share the randomised device aliases with a companion report in this same export only. */
+    onDeviceAlias?: (file: InputFile, id: string) => void;
 }
 
 export interface Device {
@@ -348,6 +350,7 @@ export function buildAssessment(input: ReportInput, options: BuildOptions = {}):
         }
 
         const id = `D${index + 1}`;
+        if (audience === 'anonymised') options.onDeviceAlias?.(file, id);
         const freshness = file.freshness ?? (maxAgeHours !== undefined && state !== 'missing' && file.scope !== 'unexpected'
             ? 'unknown'
             : undefined);

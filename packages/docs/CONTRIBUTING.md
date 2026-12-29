@@ -5,7 +5,7 @@ Thank you for your interest in contributing to SentriFlow documentation! This gu
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 22 or later
-- [Bun](https://bun.sh/) (recommended) or npm
+- [Bun](https://bun.sh/) 1.4.4 or later for the workspace lockfile and theme patch
 - Basic knowledge of Markdown and MDX
 
 ## Getting Started
@@ -14,13 +14,14 @@ Thank you for your interest in contributing to SentriFlow documentation! This gu
 
 ```bash
 git clone https://github.com/sentriflow/sentriflow.git
-cd sentriflow/packages/docs
+cd sentriflow
 ```
 
 ### 2. Install Dependencies
 
 ```bash
-bun install
+bun install --frozen-lockfile
+cd packages/docs
 ```
 
 ### 3. Start Development Server
@@ -158,11 +159,12 @@ sentriflow check router.conf --format sarif
 
 ```bash
 bun run build
+bun run check:head
 ```
 
 This generates a static site in the `out/` directory.
 
-The root `package.json` pins `zod` to 4.3.6 through `overrides`: `nextra-theme-docs` 4.6.1 fails to prerender any page with zod 4.4 or later ("expected nonoptional ... at children", shuding/nextra#4989). Drop the override once a fixed `nextra-theme-docs` release is out and `NODE_ENV=production bun run build` passes without it.
+The root workspace applies a Bun patch to `nextra-theme-docs` 4.6.1 for [shuding/nextra#4989](https://github.com/shuding/nextra/issues/4989). The layout extracts its children before validating the remaining theme options. This lets current Zod validate the options without requiring an already extracted field. When upgrading the theme, try removing the patch and verify the static build and metadata checks.
 
 ### Type Checking
 

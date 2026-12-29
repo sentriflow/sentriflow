@@ -106,7 +106,11 @@ sentriflow -f human router.conf
 
 ```
 
-Without `-f human` the CLI prints JSON; `-f sarif` writes SARIF for code scanning. The exit code is 1 when a finding reaches the `--fail-on` severity (default `error`) and 2 on an error.
+Without `-f human` the CLI prints JSON. Use `-f sarif` for rule findings in code scanning. The exit code is 1 when a configured rule gate or explicit consistency policy fails, and 2 on an error or incomplete policy coverage.
+
+## Compare Cisco IOS and IOS XE configurations
+
+Use **Consistency** in the SentriFlow sidebar to compare NTP, DNS, syslog, AAA and inbound VTY ACL references in complete saved captures. Review the evidence, export a report, and use approved settings as a JSON policy in CI. [VS Code workflow](/vscode/consistency/) · [CLI reference](/cli/commands/#check-configuration-consistency)
 
 ## Explore the Documentation
 

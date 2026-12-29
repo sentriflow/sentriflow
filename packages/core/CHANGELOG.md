@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-29
+
+### Added
+
+- Compare IOS and IOS XE `server-private` IP endpoints inside TACACS+ and RADIUS groups. Matching named and global declarations retain their source lines and count once per device.
+- Preserve an unambiguous top-level Cisco IOS or IOS XE hostname as optional display metadata on the consistency profile.
+- Track uncovered VTY ranges and undefined inbound ACL references separately from the observed bindings in Cisco IOS consistency reports.
+- Compare explicit Cisco IOS and IOS XE settings with `extractConsistency`, `analyzeConsistency` and `formatConsistency`. Reports expose observed sets, individual frequencies and reasons with source lines for unassessed settings.
+- Parse and apply fixed expectations with `parseConsistencyPolicy` and `evaluateConsistencyPolicy`. Each selected setting must match the full approved set, even for a single device.
+
+### Changed
+
+- Share order-independent policy matching across the CLI, VS Code and report exports. Compare complete sets and keep an expectation of no values distinct from an unset expectation.
+
+### Fixed
+
+- Use verified IOS global boundaries consistently for hostname, NTP, DNS, logging and AAA. Flag conflicting nested AAA addresses and keep quoted key values out of endpoint evidence.
+- Reject leading or trailing single colons on compressed IPv6 addresses in the shared validator.
+
 ## [0.26.1] - 2026-12-21
 
 ### Changed

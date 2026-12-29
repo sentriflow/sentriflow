@@ -119,6 +119,20 @@ Download `sentriflow-report.json` from the job’s artifacts. `when: always` pre
 
 SentriFlow’s JSON is its own lint result format, not a [GitLab SAST report](https://docs.gitlab.com/user/application_security/detect/security_report_validation/). Keep it under `artifacts:paths`, not `artifacts:reports:sast`. These examples do not publish findings to the GitLab security dashboard or merge request security widget.
 
+## Enforce configuration consistency
+
+Use a full scan of the directory containing the comparable IOS or IOS XE captures. Keep the approved policy outside that directory.
+
+```yaml
+access-switch-consistency:
+  image: node:22
+  script:
+    - npm install -g @sentriflow/cli@0.27.0
+    - sentriflow -D configs/access -v cisco-ios --consistency-policy policies/access.json --fail-on never -f json > sentriflow-consistency.json
+```
+
+The job reports security findings and fails on a policy mismatch or incomplete coverage. Keep the policy and output restricted to the authorised team. See [Enforce approved settings](/cli/commands/#enforce-approved-settings).
+
 ## Scheduled Scanning
 
 To run the basic job in scheduled pipelines, add this entry to its `rules` and create a GitLab schedule for the branch you want to lint:
@@ -129,11 +143,11 @@ To run the basic job in scheduled pipelines, add this entry to its `rules` and c
 
 ## Troubleshooting
 
-- `0`: no finding at or above the `--fail-on` threshold.
-- `1`: a finding reached that threshold. The default is `error`.
-- `2`: the scan encountered an execution error, such as an undetected vendor or a rule source that could not be loaded. Do not treat this as a clean result.
+- `0` if the scan completes and all configured gates pass.
+- `1` if a finding meets the rule gate or an explicit consistency policy detects a mismatch.
+- `2` for a scan error or incomplete policy coverage.
 
-Use `--fail-on never` for a reporting-only job that should still fail on scan errors. See [Exit codes](/cli/commands#exit-codes).
+Use `--fail-on never` for rule reporting without a rule gate. An explicit consistency policy and scan errors still affect the exit code. See [Exit codes](/cli/commands#exit-codes).
 
 ## Next Steps
 

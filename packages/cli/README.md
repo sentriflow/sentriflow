@@ -101,6 +101,7 @@ Under Bun, the last line also names the Bun version, for example `Node.js       
 |--------|-------------|
 | `--report <directory>` | Save [assessment reports](https://docs.sentriflow.com.au/cli/commands/#assessment-reports) to a new location |
 | `--report-format <formats>` | `html` (default), `xlsx` or `html,xlsx` |
+| `--report-scope <scope>` | `complete`, `security` or `consistency`. Applies to saved reports only. |
 | `--report-audience <audience>` | `internal` (default), `executive` or `anonymised`. Only affects report files. |
 | `--report-title <text>` | Custom title for an internal report |
 | `-f, --format <format>` | Output format: `json` (default), `human`, `sarif` |
@@ -172,6 +173,8 @@ A plugin that fails to load stops the run with exit code 2 and a message such as
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) |
 | `--progress` | Show progress during directory scanning |
+| `--consistency` | Compare Cisco IOS and IOS XE peer settings in the directory (human or JSON). |
+| `--consistency-policy <file>` | Enforce an explicit Cisco IOS settings policy and include the advisory comparison (human or JSON). |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Default `1` |
 | `--changed-only [git-ref]` | Scan only files changed since the merge base with `git-ref` (default `origin/HEAD`, else `HEAD`), plus uncommitted and untracked files |
 
@@ -183,6 +186,52 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 
 `--changed-only` needs `git` and `-D`; the normal file selection (extensions, `--glob`, excludes) still applies, deleted files are skipped, and an empty selection writes an empty report and exits 0. It exits 2 outside a git repository, for an unknown ref, or when a shallow clone lacks the history (in GitHub Actions, check out with `fetch-depth: 0`). In CI, always pass the ref (for example `--changed-only origin/main`). The scanned repository's git configuration cannot make these git calls run programs: filter drivers (clean, smudge, process), fsmonitor, textconv, external diff and transports are disabled for them.
 
+#### Find configuration outliers
+
+With SentriFlow CLI 0.27.0, run `sentriflow -D ./access -v cisco-ios --consistency -f human` on complete running configurations from equivalent switches. The report compares NTP, DNS, syslog, AAA endpoints and inbound VTY ACL references. It shows all observed sets, device counts and source lines where available. Calling out a majority requires at least three comparable devices, with more than half in agreement. Verify observed differences against the intended design. The comparison is advisory and leaves exit codes unchanged.
+
+**AAA servers** compares protocol, address and explicit ports. An indented `server-private` under `aaa group server tacacs+` or `aaa group server radius` contributes an endpoint. A global host or named server with the same endpoint contributes another source line and the device still votes once. Group names, keys, group membership and authentication order stay outside the comparison. Preserve indentation in the saved configuration. Ambiguous declarations leave AAA unassessed for that capture.
+
+The **Inbound VTY ACLs** check also lists observed VTY ranges missing an inbound binding and references with no matching ACL definition in the capture. For example, VTY 0–4 can lack a binding while VTY 5–15 references an undefined ACL 20. The same device appears in both lists and votes once for `vty 5-15 ipv4 20`. JSON includes `vtyIssues` on the `managementAcl` check when evidence exists, with `kind` (`missing` or `undefined`), device ID, range, reason and one-based source lines. Unresolved references include the ACL name or number and address family. These observations are advisory. Version 1 policies compare the declared binding set.
+
+Use [inventory peer groups](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency) to separate sites and roles. Internal addresses and identifiers appear in the output. JSON places the evidence in `consistency` alongside the ordinary scan.
+
+#### Enforce approved settings
+
+Export a policy from VS Code using **Current expected settings only** or **Fill settings without an expectation from fleet majorities**. Both workflows save the same JSON format with fixed expected sets. The CLI checks each selected capture against the file, regardless of the current peer majority. You can also write the policy directly.
+
+```json
+{
+  "version": 1,
+  "vendor": "cisco-ios",
+  "expected": { "ntp": ["192.0.2.10"], "syslog": [] }
+}
+```
+
+```bash
+sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f human
+```
+
+Use `--glob access-03.cfg` to select one capture. Each included setting matches its exact normalized set. An empty array expects no explicit setting. JSON puts the policy result in `consistencyPolicy`. A mismatch exits 1 even with `--fail-on never`. Invalid input or incomplete coverage exits 2. Ordinary rule gates apply independently. See the [policy format and coverage details](https://docs.sentriflow.com.au/cli/commands/#enforce-approved-settings).
+
+#### Export fleet consistency reports
+
+Choose the scope of the saved files with `--report-scope`. Use **complete** to include both sections, **security** for rule findings and coverage or **consistency** for fleet analysis alone. Complete and consistency reports require a directory of comparable captures. The consistency-only format uses the standard fleet title and does not accept `--report-title`. Files keep the names `assessment.html` and `assessment.xlsx`.
+
+Without a scope, a scan with `--consistency` or `--consistency-policy` writes a complete report. Other scans write security reports. The scope controls the saved report. Add `--consistency` for peer results on stdout or `--consistency-policy <file>` to enforce expectations, including when saving a security-only report. The regular rule and policy exit codes still apply.
+
+```bash
+sentriflow -D ./access -v cisco-ios --report-scope complete --report reviews/access --report-format html,xlsx
+```
+
+Open **Fleet consistency** in HTML or start with **Fleet Summary** in Excel. Internal and anonymised workbooks also include **Configuration Variants**, **Device Exceptions** and **Coverage Gaps**. Peer outliers differ from a strict majority. Policy mismatches differ from an explicit expected set. Coverage gaps flag evidence to review, including missing settings that may be intentional. Executive reports include fleet summary counts. See the [fleet export guide](https://docs.sentriflow.com.au/cli/commands/#export-fleet-consistency-reports). Use the **+** beside an Excel variant or expand its device list in HTML to see which switches share it, even when there is no majority.
+
+For a combined run, the HTML overview and Excel **Brief** show rule results and fleet counts separately. A switch can appear in several categories, so adding these counts would overstate the number of affected switches.
+
+In internal fleet evidence, **Device** shows the Cisco IOS or IOS XE hostname when the capture has one clear declaration. Otherwise it shows the filename, including the extension. **Source file** keeps the relative path where available. Files with the same hostname still count separately. Inventory scans also show **Inventory ID** separately.
+
+Both consistency modes require a directory scan and human or JSON output. Keep the policy outside the capture directory. Policy JSON and scan output may contain device IDs, internal addresses and ACL names. Only the saved reports use the selected report audience. See the [GitHub Actions JSON workflow](https://docs.sentriflow.com.au/integrations/github-actions/#enforce-configuration-consistency).
+
 ### Security Options
 
 | Option | Description |
@@ -193,11 +242,11 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 
 | Code | Meaning |
 |------|---------|
-| `0` | Scan completed with no failed rule at or above the `--fail-on` severity |
-| `1` | At least one failed rule at or above the `--fail-on` severity (default `error`) |
-| `2` | Error: for example a file that cannot be read, a file whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`, config file entries) or plugin that fails to load, an invalid suppression file, a `--changed-only` git error, or a scan worker that fails during a `--jobs` scan |
+| `0` | The scan completes and passes the configured rule gate and any explicit consistency policy. |
+| `1` | A failed rule meets the configured rule gate and `--fail-on` severity (default `error`), or an explicit consistency policy detects a mismatch. |
+| `2` | Error: for example a file that cannot be read, a file whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`, config file entries) or plugin that fails to load, an invalid suppression file or consistency policy, incomplete policy coverage, a `--changed-only` git error, or a scan worker that fails during a `--jobs` scan |
 
-By default only `error`-level findings exit 1. Use `--fail-on warning` or `--fail-on info` for a stricter threshold, or `--fail-on never` to report findings without exiting 1.
+Use `--fail-on warning` or `--fail-on info` for a stricter rule threshold, or `--fail-on never` to report findings without triggering the rule gate. The explicit consistency policy still applies. Exit code 2 takes precedence over known mismatches.
 
 When SentriFlow detects unresolved Junos configuration groups, it keeps the available findings and exits 2, even with `--fail-on never`. Check the warnings on stderr.
 

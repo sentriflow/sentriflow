@@ -23,6 +23,7 @@ bun add @sentriflow/core
 - **Extensible rule engine**: Define validation rules for best practices or organization-specific policies
 - **Rule helpers**: Vendor-specific helper functions for rule authors (`@sentriflow/core/helpers/<vendor>`)
 - **IP/Subnet Extraction**: Extract and deduplicate IP addresses and CIDR subnets from configurations
+- **Configuration consistency**: Extract NTP, DNS, syslog, AAA and inbound VTY ACL observations from Cisco IOS and IOS XE captures with `extractConsistency`, compare comparable devices with `analyzeConsistency`, and evaluate explicit expected sets with `parseConsistencyPolicy` and `evaluateConsistencyPolicy`. These APIs operate locally on the supplied documents and include source evidence in the result. [Consistency settings and scope](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
 - **Zero runtime dependencies**: Nothing beyond the Node.js/Bun standard library
 - **TypeScript native**: Full type safety with comprehensive type definitions
 

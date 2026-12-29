@@ -13,6 +13,7 @@ import {
   ancestorsOf,
   defineFact,
   documentOf,
+  extractConsistency,
   getVendor,
   isValidVendor,
 } from '../src';
@@ -157,6 +158,23 @@ describe('ConfigDocument', () => {
     engine.run(doc.roots, [rule]);
     engine.run(doc, [rule]);
     expect([...seen]).toEqual([doc]);
+  });
+
+  test('rule evaluation and VTY consistency reuse the same ACL definitions', () => {
+    const doc = ConfigDocument.of(parseIos('line vty 0 4\n access-class 20 in\n!\naccess-list 20 permit any'));
+    new RuleEngine().run(doc, [{
+      id: 'TEST-SYMBOLS',
+      metadata: { level: 'info', obu: 'test', owner: 'test' },
+      check: (_node, context) => {
+        context.getSymbols?.();
+        return [];
+      },
+    }]);
+    expect(doc.computedFacts().get('cisco-ios/symbols')).toBe(1);
+    const profile = extractConsistency(doc, 'cisco-ios');
+    expect(profile?.managementAcl?.values).toEqual(['vty 0-4 ipv4 20']);
+    expect(profile?.vtyIssues).toBeUndefined();
+    expect(doc.computedFacts().get('cisco-ios/symbols')).toBe(1);
   });
 
   test('a second run of one root array reuses its facts', () => {

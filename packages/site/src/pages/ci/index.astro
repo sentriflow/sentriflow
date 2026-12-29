@@ -10,13 +10,14 @@ import { getSiteData } from '../../lib/data';
 import { getCliTranscript } from '../../lib/demo';
 import { ruleLinksShipped } from '../../lib/home';
 import { links } from '../../lib/site';
-import { readCiSnippet, readGithubLogSnippet, releasedCiVersion } from '../../lib/snippets';
+import { readCiSnippet, readGithubLogSnippet, readSnippet, releasedCiVersion } from '../../lib/snippets';
 import { hasLegacyIcmpAdvice, transcriptHtml } from '../../lib/transcript';
 
 const { build } = getSiteData();
 const release = releasedCiVersion(build);
 const github = readCiSnippet('github-actions', build);
 const githubLog = readGithubLogSnippet(build);
+const consistency = readSnippet('github-consistency');
 const gitlab = readCiSnippet('gitlab-ci', build);
 const preCommit = readCiSnippet('pre-commit', build);
 const docker = readCiSnippet('docker', build);
@@ -43,7 +44,7 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
   {release
     ? <p>The examples use SentriFlow <code>v{release}</code>, the engine release used by this site.</p>
     : <p>This site shows results from a development engine. The setup examples use published versions and may produce different results.</p>}
-  <p class="jump">Jump to: <a href="#github-actions">GitHub Actions</a> <span aria-hidden="true">&middot;</span> <a href="#gitlab-ci">GitLab CI</a> <span aria-hidden="true">&middot;</span> <a href="#pre-commit">pre-commit</a> <span aria-hidden="true">&middot;</span> <a href="#docker">Docker, or any other CI</a></p>
+  <p class="jump">Jump to: <a href="#github-actions">GitHub Actions</a> <span aria-hidden="true">&middot;</span> <a href="#consistency">Configuration consistency</a> <span aria-hidden="true">&middot;</span> <a href="#gitlab-ci">GitLab CI</a> <span aria-hidden="true">&middot;</span> <a href="#pre-commit">pre-commit</a> <span aria-hidden="true">&middot;</span> <a href="#docker">Docker, or any other CI</a></p>
 
   <h2 id="github-actions">GitHub Actions</h2>
   <p>This workflow uploads SARIF to GitHub Code Scanning. Uploads work on public repositories. Private and internal repositories need GitHub Code Security enabled.</p>
@@ -60,6 +61,12 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
   <p>To report findings and still pass the check, add <code>fail-on: never</code> under <code>with</code>. Scan errors still fail the check.</p>
   <p class="more-link"><a class="more ext" href={links.docsCi}>All inputs, in the docs</a></p>
 
+  <h2 id="consistency">Enforce configuration consistency</h2>
+  <p>Check a directory of Cisco IOS or IOS XE captures against a reviewed JSON policy. This workflow uses CLI 0.27.0 and returns exit code 1 for a policy mismatch even with <code>fail-on: never</code>. An invalid policy or incomplete coverage returns 2.</p>
+  <AnnotatedConfig {...panel(consistency)} lineNumbers={false} />
+  <p>Keep the policy, captures and job logs within the authorised team. The Action prints JSON that can include internal addresses and device identifiers.</p>
+  <p class="more-link"><a class="more ext" href={links.docsConsistencyCi}>Full workflow and policy options</a></p>
+
   <h2 id="gitlab-ci">GitLab CI</h2>
   <AnnotatedConfig {...panel(gitlab)} lineNumbers={false} />
   <p class="more-link"><a class="more ext" href={links.docsGitlab}>More in the docs</a></p>
@@ -72,7 +79,7 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
   <h2 id="docker">Docker, or any other CI</h2>
   <p>Any CI that can run a container can run the CLI image. Mount the directory you want to check at <code>/work</code>.</p>
   <div class="term"><div class="term-head has-copy"><span>{docker.file}</span><button type="button" class="copy-btn" data-copy={docker.text} aria-live="polite" hidden>Copy</button></div><pre tabindex="0" aria-label="Docker command"><span class="p"></span>{docker.text}</pre></div>
-  <p><strong>Exit codes:</strong> <code>0</code> no finding at or above <code>--fail-on</code> (default: <code>error</code>) &middot; <code>1</code> a finding at or above it &middot; <code>2</code> an error, for example a file whose platform cannot be detected.</p>
+  <p><strong>Exit codes:</strong> <code>0</code> all configured gates pass &middot; <code>1</code> a failed rule gate or explicit consistency policy &middot; <code>2</code> an error or incomplete policy coverage.</p>
   <p class="more-link"><a class="more ext" href={links.docsPreCommit}>Docker and the other options, in the docs</a></p>
 
   <h2 id="output">What the output looks like</h2>

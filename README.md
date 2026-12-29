@@ -19,7 +19,9 @@ SentriFlow is an open-source validation tool for network device configurations. 
   </picture>
 </a>
 
-**Assessment reports.** In VS Code, right-click files or folders and choose **SentriFlow: Scan Files or Folders**, then **Generate Report**. In the CLI, add `--report reviews/run-01 --report-format html,xlsx` to a scan. Both produce an offline review and an editable Excel action register. [Choose a report audience](https://docs.sentriflow.com.au/cli/commands/#assessment-reports).
+**Compare Cisco IOS and IOS XE configurations.** Review differences in NTP, DNS, syslog, AAA and inbound VTY ACL references across comparable devices. Open **Consistency** in the SentriFlow sidebar in VS Code 0.20.0, or run `sentriflow -D ./access -v cisco-ios --consistency -f human` with CLI 0.27.0. Export an HTML or Excel review and save approved settings as JSON to enforce in CI. [VS Code workflow](https://docs.sentriflow.com.au/vscode/consistency/) · [CLI reference](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
+
+**Assessment reports.** In VS Code, right-click files or folders and choose **SentriFlow: Scan Files or Folders**, then **Generate Report** to export the security results or open a new security and consistency review of saved captures. In the CLI, add `--report reviews/run-01 --report-format html,xlsx` to a scan. Both produce an offline review and an editable Excel action register. [Choose a report audience](https://docs.sentriflow.com.au/cli/commands/#assessment-reports).
 
 **Example:** Given this Cisco IOS configuration with security gaps:
 
@@ -97,7 +99,7 @@ sentriflow -v cisco-ios switch.conf
 sentriflow -f sarif router.conf
 ```
 
-**Exit codes:** `0` when no failed rule reaches the `--fail-on` severity (default `error`), `1` when one does, `2` on an error (for example a file whose vendor cannot be detected, or a rule source or plugin that fails to load). See [exit codes](https://docs.sentriflow.com.au/cli/commands#exit-codes).
+**Exit codes:** `0` when the scan completes and passes the configured gates, `1` when the rule gate or an explicit consistency policy fails, and `2` on an error or incomplete policy coverage. The rule gate defaults to `--fail-on error` and runs independently of the policy. See [exit codes](https://docs.sentriflow.com.au/cli/commands#exit-codes).
 
 **VS Code Extension:** Search "SentriFlow" in the marketplace for real-time validation as you edit.
 
@@ -258,14 +260,15 @@ A rule pack is a JS or TS module (`.js`, `.ts`, `.mjs`, `.cjs`) that exports rul
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) v1.0+ (or Node.js 22+)
+- [Bun](https://bun.sh/) 1.4.4 or later for the workspace install and tests
+- [Node.js](https://nodejs.org/) 22 for the CLI and extension builds, or 24 for the whole workspace including the website
 
 ### Setup
 
 ```bash
 git clone https://github.com/sentriflow/sentriflow.git
 cd sentriflow
-bun install
+bun install --frozen-lockfile
 ```
 
 ### Commands

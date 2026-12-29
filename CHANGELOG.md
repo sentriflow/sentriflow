@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-29
+
+### Added
+
+- Compare NTP, DNS, syslog, AAA servers and inbound VTY ACLs across saved Cisco IOS and IOS XE configurations. Inspect majorities, exceptions and gaps, then save explicit expectations as a JSON policy for CLI and CI checks. Peer differences alone never fail a build.
+- Export security findings and consistency results together or separately in HTML and Excel. In VS Code 0.20.0, start from the Consistency view, a saved policy or a completed Explorer scan.
+
+### Fixed
+
+- Reject invalid compressed IPv6 addresses with a stray leading or trailing colon in the shared address validator.
+
+### Security
+
+- Update the dependencies used to build the CLI, extension, docs and website. Lock the extension packaging and publishing tools and the Cloudflare deployment CLI. CI checks the workspace lockfile for high and critical advisories.
+
 ## [0.26.1] - 2026-12-21
 
 ### Fixed

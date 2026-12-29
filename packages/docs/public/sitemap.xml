@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://docs.sentriflow.com.au/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
@@ -44,7 +44,7 @@
   </url>
   <url>
     <loc>https://docs.sentriflow.com.au/cli/commands/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -68,7 +68,7 @@
   </url>
   <url>
     <loc>https://docs.sentriflow.com.au/contributing/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -110,7 +110,7 @@
   </url>
   <url>
     <loc>https://docs.sentriflow.com.au/integrations/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -128,13 +128,13 @@
   </url>
   <url>
     <loc>https://docs.sentriflow.com.au/integrations/github-actions/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://docs.sentriflow.com.au/integrations/gitlab-ci/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -145,8 +145,14 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://docs.sentriflow.com.au/vscode/consistency/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://docs.sentriflow.com.au/vscode/features/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>

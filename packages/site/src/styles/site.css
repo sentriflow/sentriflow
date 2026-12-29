@@ -258,6 +258,11 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .checks p { color: var(--muted); margin-block: var(--s2) var(--s3); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
 @media (min-width: 60rem) { .split { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: start; } }
+.fleet-example table { width: 100%; font-size: 0.875rem; }
+.fleet-example :is(th, td) { padding: var(--s2); }
+.fleet-example tbody tr:last-child { background: var(--bg-subtle); }
+.fleet-example thead th { white-space: normal; }
+.fleet-example code { white-space: nowrap; }
 .vscode-demo { align-items: center; margin-top: var(--s6); padding-top: var(--s6); border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
 .vscode-demo:hover .btn { background: var(--accent-hover); }
 .vscode-preview { aspect-ratio: 960 / 352; border-radius: var(--radius-lg); overflow: hidden; background: var(--term); }

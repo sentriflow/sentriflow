@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-29
+
+### Added
+
+- Compare IOS and IOS XE `server-private` IP endpoints inside TACACS+ and RADIUS groups. Matching named and global declarations retain their source lines and count once per device.
+- Choose the content of saved reports with `--report-scope complete|security|consistency`. Existing scan output and policy gates remain independent of the selected scope.
+- Show fleet counts alongside rule results on the combined HTML overview and Excel Brief. Internal fleet evidence separates device hostnames or filenames, source paths and inventory IDs.
+- Add fleet consistency to HTML and Excel assessments when a directory scan uses `--consistency` or `--consistency-policy`. See peer agreement, policy matches and coverage gaps in the chosen report audience.
+- Show missing inbound VTY bindings and undefined ACL references by device and range in human and JSON consistency reports, including switches with partial coverage.
+- Use `-D <directory> --consistency` to compare Cisco IOS and IOS XE peer settings in human or JSON output. The report shows every observed set, device frequencies, source lines and reasons for unassessed settings. Optional inventory `peerGroup` labels separate sites or roles. The advisory comparison leaves rule gates unchanged.
+- Use `--consistency-policy <file>` to enforce explicit Cisco IOS expected sets, including policies exported from the VS Code **Current expected settings only** and **Fill settings without an expectation from fleet majorities** workflows. Enforcement checks the saved sets independently of peer majorities and existing rule gates.
+
 ## [0.26.1] - 2026-12-21
 
 ### Fixed

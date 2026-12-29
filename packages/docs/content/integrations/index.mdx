@@ -36,9 +36,9 @@ SentriFlow uses standard exit codes for CI/CD integration:
 
 | Code | Meaning |
 |------|---------|
-| `0` | No rule failures at or above `--fail-on` severity (default `error`) |
-| `1` | Rule failures at or above `--fail-on` severity (default `error`) |
-| `2` | Error: a file that cannot be read or whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`) or plugin that fails to load, an invalid suppression file, and so on. See [Exit Codes](/cli/commands#exit-codes) |
+| `0` | The scan completes and passes the configured rule gate and any explicit consistency policy. |
+| `1` | A finding meets the configured rule gate and `--fail-on` severity (default `error`), or an explicit consistency policy detects a mismatch. |
+| `2` | Error: incomplete policy coverage, a file that cannot be read or whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`) or plugin that fails to load, an invalid suppression file, and so on. See [Exit Codes](/cli/commands#exit-codes) |
 
 <Callout type="warning">
 Upgrading a pipeline to a new release can add findings: 0.8.0 adds FortiGate, Juniper and PAN-OS rules, reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Run the new version once and review its findings before you upgrade CI. SARIF fingerprints also change once in 0.8.0 (see [SARIF Output](/cli/sarif)).

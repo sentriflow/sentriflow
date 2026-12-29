@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { ABOUT_PLACEHOLDER, CI_PAGE, FRAMEWORKS_PUBLISHED, PLAYGROUND, REVIEWED_FRAMEWORKS, SHARE_CONFIG, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
 import { findingMessage } from '../src/lib/finding-message';
 import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
-import { readCiSnippet, readGithubLogSnippet, releasedCiVersion, type SnippetName } from '../src/lib/snippets';
+import { readCiSnippet, readGithubLogSnippet, readSnippet, releasedCiVersion } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { expectCoverageLinks } from './rule-coverage';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
@@ -2301,10 +2301,12 @@ describe('CI page (Task 9)', () => {
   const html = read('ci/index.html');
   const text = decode(html);
   const release = releasedCiVersion(DATA.build);
-  const SNIPPETS: SnippetName[] = ['github-actions', 'gitlab-ci', 'pre-commit', 'docker'];
+  const SNIPPETS = ['github-actions', 'github-consistency', 'gitlab-ci', 'pre-commit', 'docker'] as const;
 
   test.each([...SNIPPETS, 'github-job-log'] as const)('the %s snippet is displayed and copied with the same release pins', (name) => {
-    const snippet = name === 'github-job-log' ? readGithubLogSnippet(DATA.build) : readCiSnippet(name, DATA.build);
+    const snippet = name === 'github-job-log' ? readGithubLogSnippet(DATA.build)
+      : name === 'github-consistency' ? readSnippet(name)
+        : readCiSnippet(name, DATA.build);
     expect(snippet.text.length).toBeGreaterThan(0);
     const unescape = (v: string): string => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     // An attribute value may contain ">", so match its closing quote.
@@ -2338,11 +2340,12 @@ describe('CI page (Task 9)', () => {
     expect(decode(read('guides/automating-network-compliance/index.html'))).toContain(step);
   });
 
-  test('one H1, four method H2s each reached by a jump link, in the designed order', () => {
+  test('one H1 and a jump link to each setup section in order', () => {
     expect((html.match(/<h1[\s>]/g) ?? []).length).toBe(1);
     const h2 = [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]]);
     expect(h2).toEqual([
       ['github-actions', 'GitHub Actions'],
+      ['consistency', 'Enforce configuration consistency'],
       ['gitlab-ci', 'GitLab CI'],
       ['pre-commit', 'pre-commit'],
       ['docker', 'Docker, or any other CI'],
@@ -2350,7 +2353,7 @@ describe('CI page (Task 9)', () => {
       ['accepting', 'Accepting a finding'],
     ]);
     const jump = between(html, /<p class="jump">/, '</p>');
-    expect([...jump.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['#github-actions', '#gitlab-ci', '#pre-commit', '#docker']);
+    expect([...jump.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['#github-actions', '#consistency', '#gitlab-ci', '#pre-commit', '#docker']);
   });
 
   test('"What the output looks like" is the home page transcript, character for character', () => {
@@ -2369,11 +2372,12 @@ describe('CI page (Task 9)', () => {
   test('the notes and the exit codes line are present; the docs links use the docs host', () => {
     expect(text).toContain('Private and internal repositories need GitHub Code Security enabled.');
     expect(text).toContain('add fail-on: never under with. Scan errors still fail the check.');
-    expect(text).toContain('Exit codes: 0 no finding at or above --fail-on');
+    expect(text).toContain('Exit codes: 0 all configured gates pass');
     const article = between(html, /<article class="prose">/, '</article>');
     const docs = [...article.matchAll(/href="(https:\/\/docs\.sentriflow\.com\.au[^"]*)"/g)].map((m) => m[1]);
     expect(docs).toEqual([
       'https://docs.sentriflow.com.au/integrations/github-actions/',
+      'https://docs.sentriflow.com.au/integrations/github-actions/#enforce-configuration-consistency',
       'https://docs.sentriflow.com.au/integrations/gitlab-ci/',
       'https://docs.sentriflow.com.au/integrations/docker-pre-commit/',
       'https://docs.sentriflow.com.au/integrations/docker-pre-commit/',

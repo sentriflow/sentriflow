@@ -5,6 +5,7 @@ declare const __VERSION__: string;
 import type { ScanProvenance } from './provenance';
 import type {
   ConfigDocument,
+  ConsistencyProfile,
   ConfigNode,
   ParseWarning,
   RuleResult,
@@ -87,6 +88,9 @@ export interface SarifOptions {
  * Results for a single file in multi-file scanning.
  */
 export interface FileResults {
+  /** Internal evidence transferred from the directory scanner only on explicit opt-in. */
+  consistencyProfile?: ConsistencyProfile;
+  consistencyExclusion?: string;
   partial?: true;
   filePath: string;
   results: RuleResult[];

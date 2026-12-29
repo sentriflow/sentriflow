@@ -116,6 +116,10 @@ export function isValidIPv6(ip: string): boolean {
   // Strip zone ID if present (e.g., fe80::1%eth0)
   const addr = stripZoneId(ip);
 
+  // A colon at the edge of an IPv6 address must be part of a compression marker.
+  if ((addr.startsWith(':') && !addr.startsWith('::')) ||
+      (addr.endsWith(':') && !addr.endsWith('::'))) return false;
+
   // Must have at least one colon
   if (!addr.includes(':')) return false;
 

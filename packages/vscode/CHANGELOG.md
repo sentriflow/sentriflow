@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0]
+
+### Added
+
+- Compare IOS and IOS XE `server-private` IP endpoints inside TACACS+ and RADIUS groups. Matching named and global declarations retain their source lines and count once per device.
+- Export a complete assessment, security results or configuration consistency from one saved-file review. Combined exports share the scan timestamp, current policy choices and device aliases.
+- Display the captured hostname or filename in internal fleet evidence and retain the source path separately, even when hostnames repeat.
+- Use the chart icon for **Export Report (HTML or Excel)…** and the braces icon for **Export Consistency Policy (JSON)…**. Choose internal, anonymised or executive detail when exporting a report.
+- Open the exact VTY header missing an inbound ACL or the command referencing an undefined ACL from the consistency report and tree.
+- Start a consistency check or import a saved JSON policy from the Command Palette or the Consistency welcome view. A fresh import asks for the policy file first, then an explicit folder or file selection. **Apply and scan** applies it to this report or remembers it for the exact selection after finding eligible peers. An open review also offers a window-wide default.
+- See the majority DNS addresses and other observed values next to the approved sets. Distinguish an intentional requirement for no inbound VTY ACL from an unselected expectation.
+- Review Cisco IOS and IOS XE configurations from Explorer in a searchable consistency report and a persistent tree. Inspect every variant, individual frequencies and unassessed settings, then open the source lines.
+- Choose expected settings and export a JSON policy for the CLI. Use your selections alone or fill remaining settings from strict majorities.
+
+### Changed
+
+- Apply the Explorer scan's enabled rules, category filter, overrides and workspace suppressions when assessing saved files. From **Generate Report**, export the completed security scan or start a fresh combined review.
+- Use the same local file checks for JSON policies and assessment reports. Export creates a new file and refuses to overwrite an existing destination.
+
 ## [0.19.3]
 
 ### Fixed

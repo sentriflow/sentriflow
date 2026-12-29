@@ -9,6 +9,7 @@
 // the main thread replays them in input order.
 
 import { readFile } from 'fs/promises';
+import { isUtf8 } from 'node:buffer';
 import { statSync } from 'fs';
 import { basename } from 'path';
 import {
@@ -18,6 +19,7 @@ import {
   getVendor,
   getAvailableVendors,
   extractIPSummary,
+  extractConsistency,
   filterIPSummary,
   scan,
 } from '@sentriflow/core';
@@ -55,7 +57,7 @@ export function detectVendorForFile(
   label: string,
   quiet: boolean,
   explainVendor = false,
-): { vendor: VendorSchema | null; reason: string } {
+): { vendor: VendorSchema | null; reason: string; lowConfidence: boolean } {
   const explanation = explainVendor ? explainVendorDetection(content) : undefined;
   const detection = explanation?.selection ?? detectVendorWithConfidence(content);
   if (!detection.vendor) {
@@ -70,7 +72,7 @@ export function detectVendorForFile(
     );
   }
   if (explanation) console.error(formatVendorExplanation(label, explanation));
-  return { vendor: detection.vendor, reason: detection.reason };
+  return { vendor: detection.vendor, reason: detection.reason, lowConfidence: detection.confidence === 'low' };
 }
 
 /** Filters an IP summary down to the addresses kept by --filter-special-ips. */
@@ -146,6 +148,7 @@ export interface ScanSettings {
   filterSpecialIps: boolean;
   /** Check result types before quiet mode or worker transfer filters them. */
   checkPassedValues?: boolean;
+  consistency?: boolean;
   /** SEC-011: allowed base directories (undefined with --allow-external). */
   allowedBaseDirs?: string[];
   /**
@@ -222,15 +225,20 @@ export async function scanOneFile(
       }
     }
 
-    const content = await readFile(filePath, 'utf-8');
+    // Keep the rule scan's normal UTF-8 decoding even if an invalid capture
+    // can't be used to establish a peer majority.
+    const capture = settings.consistency ? await readFile(filePath) : await readFile(filePath, 'utf-8');
+    const content = typeof capture === 'string' ? capture : capture.toString('utf8');
 
     // Resolve vendor per file
     let vendor: VendorSchema | null;
     let skipReason = '';
+    let lowConfidence = false;
     if (settings.vendor === 'auto') {
       const detected = detectVendorForFile(content, filePath, settings.quiet, settings.explainVendor);
       vendor = detected.vendor;
       skipReason = detected.reason;
+      lowConfidence = detected.lowConfidence;
     } else {
       vendor = getVendor(settings.vendor);
     }
@@ -246,6 +254,22 @@ export async function scanOneFile(
     const platform = { id: vendor.id, name: vendor.name };
     if (skippedScan) {
       return { fileResult: { filePath, results: [], vendor: platform, ...skippedScan }, undetected: false };
+    }
+    const partial = partialScanInfo(warnings);
+    const consistency: Pick<FileResults, 'consistencyProfile' | 'consistencyExclusion'> = {};
+    if (settings.consistency && document && !partial) {
+      if (typeof capture !== 'string' && (!isUtf8(capture) || capture.includes(0))) {
+        consistency.consistencyExclusion = 'capture is not valid UTF-8 configuration text';
+      } else if (lowConfidence) {
+        consistency.consistencyExclusion = 'low vendor confidence';
+      } else {
+        // An advisory extraction failure must never discard the ordinary scan results.
+        try {
+          consistency.consistencyProfile = extractConsistency(document, vendor.id);
+        } catch {
+          consistency.consistencyExclusion = 'could not extract settings';
+        }
+      }
     }
     const invalidPassedValue = settings.checkPassedValues ? hasInvalidPassedValue(kept, suppressed) : undefined;
     let results = kept;
@@ -269,7 +293,8 @@ export async function scanOneFile(
         results,
         vendor: platform,
         ipSummary: fileIpSummary,
-        ...partialScanInfo(warnings),
+        ...partial,
+        ...consistency,
         suppressed,
         ...(invalidPassedValue !== undefined && { invalidPassedValue }),
         // masked where the document is (this thread or a worker), so the text never leaves it

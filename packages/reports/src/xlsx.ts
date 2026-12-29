@@ -1,8 +1,10 @@
+import { fleetOverviewNote, type FleetSource, type FleetException, type FleetGap, type FleetReport } from './fleet';
 import type { Action, Assessment, Device, Finding, Level } from './model';
-import { serializeWorkbook } from './xlsx-ooxml';
+import { ExcelLimitError, serializeWorkbook } from './xlsx-ooxml';
 import type { Cell, Row, Sheet } from './xlsx-ooxml';
 
 const rowsPerSheet = 20_000;
+const maxWorksheetRows = 1_048_576;
 const headerRow = 5;
 const firstDataRow = headerRow + 1;
 const categoryNotice = 'Findings limited to the selected rule category.';
@@ -49,6 +51,8 @@ interface TableOptions<T> {
   row: (item: T) => Row['cells'];
   empty: string;
   statusColumn?: string;
+  singleSheet?: boolean;
+  freezeColumns?: number;
 }
 
 interface CoverageMetric {
@@ -88,21 +92,25 @@ function* introduction(
 }
 
 function table<T>(options: TableOptions<T>, tabs: readonly string[]): Sheet[] {
-  const { name, subtitle, columns, items, row, empty, statusColumn } = options;
-  const pages = Math.max(1, Math.ceil(items.length / rowsPerSheet));
+  const { name, subtitle, columns, items, row, empty, statusColumn, singleSheet, freezeColumns } = options;
+  const pageSize = singleSheet ? maxWorksheetRows - headerRow : rowsPerSheet;
+  const pages = Math.max(1, Math.ceil(items.length / pageSize));
+  if (singleSheet && pages > 1) {
+    throw new ExcelLimitError(`The ${name} sheet exceeds the Excel limit of ${pageSize.toLocaleString('en-US')} data rows.`);
+  }
   const sheets: Sheet[] = [];
   for (let page = 0; page < pages; page++) {
     const sheetName = pageName(name, page);
-    const start = page * rowsPerSheet;
-    const end = Math.min(start + rowsPerSheet, items.length);
+    const start = page * pageSize;
+    const end = Math.min(start + pageSize, items.length);
     const description = pages > 1 ? `${subtitle} Page ${page + 1} of ${pages}.` : subtitle;
     function* rows(): Iterable<Row> {
       yield* introduction(sheetName, description, columns.length, tabs, sheetName,
         page > 0 ? pageName(name, page - 1) : undefined,
         page + 1 < pages ? pageName(name, page + 1) : undefined);
       yield { cells: columns.map(({ label }) => label), style: 'header', height: 30 };
-      for (const [index, item] of items.slice(start, end).entries()) {
-        yield { cells: row(item), style: index % 2 === 0 ? 'body' : 'stripe' };
+      for (let index = start; index < end; index++) {
+        yield { cells: row(items[index]!), style: (index - start) % 2 === 0 ? 'body' : 'stripe' };
       }
       if (end === start) yield wholeRow(empty, columns.length, 'subtitle');
     }
@@ -112,6 +120,8 @@ function table<T>(options: TableOptions<T>, tabs: readonly string[]): Sheet[] {
       rows: rows(),
       tabColor: normalTab,
       freezeRows: headerRow,
+      freezeColumns,
+      strictText: singleSheet,
       filter: { first: headerRow, last: headerRow + end - start },
       statusValidation: statusColumn && end > start
         ? { column: statusColumn, first: firstDataRow, last: headerRow + end - start }
@@ -173,6 +183,7 @@ function brief(
   report: Assessment,
   tabs: readonly string[],
   locations: ReadonlyMap<string, NonNullable<Cell['destination']>>,
+  fleet?: FleetReport,
 ): Sheet {
   const { summary: s } = report;
   const unit = report.inventory ? 'inputs' : 'files';
@@ -200,6 +211,24 @@ function brief(
       `${s.included} of ${s.total} ${unit} met the inclusion requirements. Use Coverage to review excluded evidence.`,
       widths.length, 'subtitle',
     );
+    if (fleet) {
+      yield { cells: [], height: 8 };
+      yield {
+        cells: [{ value: 'Fleet consistency', span: 4 }, { ...jump('View Fleet Summary', fleetSummaryName), span: 2, style: 'link' }],
+        style: 'section', height: 26,
+      };
+      yield {
+        cells: ['Distinct eligible devices', count(fleet.devices), 'Peer outlier devices', count(fleet.outlierDevices),
+          'Eligible devices with evidence gaps', count(fleet.gapDevices)],
+        style: 'stripe',
+      };
+      const policyStyle = fleet.policyStatus === 'Incomplete' || fleet.policyStatus === 'Mismatch' ? 'attention' : 'count';
+      yield {
+        cells: ['Policy comparison', { value: fleet.policyStatus, span: 2, style: policyStyle },
+          ...(fleet.expectedSettings ? [{ value: 'Devices with policy mismatches', span: 2 }, count(fleet.mismatchDevices)] : [])],
+      };
+      yield wholeRow(fleetOverviewNote(fleet), widths.length, 'subtitle');
+    }
     yield { cells: [], height: 8 };
     yield wholeRow('Priority actions from included evidence', widths.length, 'section', 26);
     yield { cells: ['Action', 'Severity', 'Findings', 'Affected', 'Next step', 'Verify'], style: 'header', height: 28 };
@@ -362,17 +391,194 @@ function method(report: Assessment, tabs: readonly string[]): Sheet {
   return { name: 'Method', widths, rows: rows(), tabColor: normalTab, freezeRows: 3 };
 }
 
-export function renderXlsx(report: Assessment): Uint8Array {
+const fleetSummaryName = 'Fleet Summary';
+const fleetDetailNames = ['Configuration Variants', 'Device Exceptions', 'Coverage Gaps'] as const;
+const peerGroupColumn = { label: 'Peer group', width: 26 };
+const settingColumn = { label: 'Setting', width: 25 };
+const observedColumn = { label: 'Observed setting', width: 44 };
+const majorityColumn = { label: 'Majority setting', width: 44 };
+const expectedColumn = { label: 'Expected setting', width: 44 };
+const deviceColumn = { label: 'Device', width: 28 };
+const fileColumn = { label: 'Source file', width: 38 };
+const lineColumn = { label: 'Source lines', width: 23 };
+const peerStatusColumn = { label: 'Peer status', width: 23 };
+const policyStatusColumn = { label: 'Policy status', width: 24 };
+
+function rate(numerator: number | undefined, denominator: number): Cell {
+  return { value: numerator === undefined || denominator === 0 ? undefined : numerator / denominator, style: 'rate' };
+}
+
+function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
+  const detailed = fleet.audience !== 'executive';
+  const columns = [
+    peerGroupColumn, settingColumn,
+    { label: 'Eligible devices', width: 20 }, { label: 'Comparable', width: 19 },
+    { label: 'Unassessed', width: 19 }, peerStatusColumn, { label: 'Majority devices', width: 21 },
+    { label: 'Majority share', width: 20 }, { label: 'Peer outliers', width: 19 }, { label: 'Policy matches', width: 21 },
+    { label: 'Policy mismatches', width: 23 }, { label: 'Policy match rate', width: 23 }, { label: 'Devices with gaps', width: 23 },
+    ...(detailed ? [majorityColumn, expectedColumn] : []),
+  ];
+  const widths = columns.map(({ width }) => width);
+  const count = (value: number | string): Cell => ({ value, style: 'count' });
+  const summaryHeaderRow = 10;
+  if (fleet.summary.length > maxWorksheetRows - summaryHeaderRow) {
+    throw new ExcelLimitError(`The ${fleetSummaryName} sheet exceeds the Excel row limit.`);
+  }
+
+  function* rows(): Iterable<Row> {
+    yield* introduction(fleetSummaryName, `Configuration consistency · ${fleet.audience} · ${fleet.generatedAt}`,
+      widths.length, tabs, fleetSummaryName);
+    yield wholeRow('Compare at least three peers. Rates use comparable devices. An absent setting may be intentional. Verify observed differences against the intended design before changing configuration.',
+      widths.length, 'subtitle');
+    yield {
+      cells: ['Peer groups', count(fleet.groups), 'Eligible devices', count(fleet.devices), 'Excluded captures', count(fleet.excluded),
+        'Skipped captures', count(fleet.skipped)],
+      style: 'stripe',
+    };
+    yield {
+      cells: ['Discovery warnings', count(fleet.discoveryWarnings), 'Expected settings', count(fleet.expectedSettings),
+        'Policy result', count(fleet.policyStatus)],
+    };
+    yield {
+      cells: ['Peer outlier devices', count(fleet.outlierDevices), 'Policy mismatch devices',
+        count(fleet.expectedSettings === 0 ? '—' : fleet.mismatchDevices),
+        'Eligible devices with gaps', count(fleet.gapDevices)],
+      style: 'stripe',
+    };
+    yield wholeRow('Agreement by peer group and setting', widths.length, 'section', 26);
+    yield { cells: columns.map(({ label }) => label), style: 'header', height: 30 };
+    for (const [index, item] of fleet.summary.entries()) {
+      yield {
+        cells: [item.group, item.setting, item.devices, item.compared, item.unassessed, item.status,
+          item.majorityCount, rate(item.majorityCount, item.compared), item.outliers, item.matches, item.mismatches,
+          rate(item.matches, item.compared), item.gapDevices,
+          ...(detailed ? [item.majority, item.expected] : [])],
+        style: index % 2 === 0 ? 'body' : 'stripe',
+      };
+    }
+    if (!fleet.summary.length) {
+      yield wholeRow('No eligible peer groups were available for comparison.', widths.length, 'subtitle');
+    }
+  }
+
+  return {
+    name: fleetSummaryName, widths, rows: rows(), tabColor: briefTab,
+    freezeRows: summaryHeaderRow, freezeColumns: 2, strictText: true,
+    filter: { first: summaryHeaderRow, last: summaryHeaderRow + fleet.summary.length },
+  };
+}
+
+function sourceLines(lines: string): string | number | undefined {
+  if (!lines) return undefined;
+  const single = Number(lines);
+  return /^\d+$/.test(lines) && Number.isSafeInteger(single) ? single : lines;
+}
+
+function evidenceColumns(fleet: FleetReport): Column[] {
+  if (fleet.audience !== 'internal') return [deviceColumn, lineColumn];
+  return [deviceColumn, fileColumn, lineColumn, ...(fleet.hasInventory ? [{ label: 'Inventory ID', width: 28 }] : [])];
+}
+
+function evidenceCells(item: FleetSource, fleet: FleetReport): Row['cells'] {
+  if (fleet.audience !== 'internal') return [item.device, sourceLines(item.lines)];
+  return [item.device, item.file, sourceLines(item.lines), ...(fleet.hasInventory ? [item.inventoryId] : [])];
+}
+
+function fleetVariants(fleet: FleetReport, tabs: readonly string[]): Sheet {
+  const [name] = fleetDetailNames;
+  const columns = [peerGroupColumn, settingColumn, { label: 'Variant', width: 24 }, { label: 'Devices', width: 19 },
+    { label: 'Comparable', width: 19 }, { label: 'Variant share', width: 20 }, peerStatusColumn,
+    policyStatusColumn, observedColumn, expectedColumn, ...evidenceColumns(fleet)];
+  const members = fleet.variants.reduce((total, variant) => total + (variant.members?.length ?? 0), 0);
+  const lastRow = headerRow + fleet.variants.length + members;
+  if (lastRow > maxWorksheetRows) throw new ExcelLimitError(`The ${name} sheet exceeds the Excel row limit.`);
+  const subtitle = members > 0
+    ? 'Select + beside a variant to see its devices and source lines. Device counts use comparable observations.'
+    : 'Every observed configuration variant within each peer group and setting. Device counts use comparable observations.';
+
+  function* rows(): Iterable<Row> {
+    yield* introduction(name, subtitle, columns.length, tabs, name);
+    yield { cells: columns.map(({ label }) => label), style: 'header', height: 30 };
+    for (const [index, item] of fleet.variants.entries()) {
+      const identity = [item.group, item.setting, item.variant];
+      yield {
+        cells: [...identity, item.count, item.compared, rate(item.count, item.compared), item.peerStatus, item.policyStatus,
+          item.observed, item.expected],
+        style: index % 2 === 0 ? 'body' : 'stripe',
+        outline: item.members?.length ? 'collapsed' : undefined,
+      };
+      for (const member of item.members ?? []) {
+        yield {
+          cells: [...identity, undefined, undefined, undefined, undefined, undefined, item.observed, undefined,
+            ...evidenceCells(member, fleet)],
+          style: 'subtitle',
+          outline: 'detail',
+        };
+      }
+    }
+    if (!fleet.variants.length) yield wholeRow('No comparable observations were available.', columns.length, 'subtitle');
+  }
+
+  return {
+    name, widths: columns.map(({ width }) => width), rows: rows(), tabColor: normalTab,
+    freezeRows: headerRow, freezeColumns: 2, strictText: true, outlineAbove: members > 0,
+    filter: { first: headerRow, last: lastRow },
+  };
+}
+
+function fleetSheets(fleet: FleetReport, assessment = false): Sheet[] {
+  const detailed = fleet.audience !== 'executive';
+  const tabs = [fleetSummaryName, ...(detailed ? fleetDetailNames : []), ...(assessment ? ['Brief'] : [])];
+  const summary = fleetSummary(fleet, tabs);
+  if (!detailed) return [summary];
+  const [, exceptionsName, gapsName] = fleetDetailNames;
+
+  return [
+    summary,
+    fleetVariants(fleet, tabs),
+    ...table<FleetException>({
+      name: exceptionsName,
+      subtitle: 'Devices with a peer outlier or a policy mismatch. Review both statuses when evaluating a difference.',
+      columns: [peerGroupColumn, settingColumn, ...evidenceColumns(fleet), peerStatusColumn, policyStatusColumn,
+        observedColumn, majorityColumn, expectedColumn],
+      items: fleet.exceptions,
+      row: (item) => [item.group, item.setting, ...evidenceCells(item, fleet), item.peerStatus, item.policyStatus,
+        item.observed, item.majority, item.expected],
+      empty: 'No peer outliers or policy mismatches were recorded.',
+      singleSheet: true,
+      freezeColumns: 3,
+    }, tabs),
+    ...table<FleetGap>({
+      name: gapsName,
+      subtitle: 'Excluded captures, unassessed settings and evidence gaps. Fleet Summary includes skipped capture totals.',
+      columns: [peerGroupColumn, settingColumn, ...evidenceColumns(fleet), { label: 'Gap', width: 27 }, { label: 'Reason', width: 62 }],
+      items: fleet.gaps,
+      row: (item) => [item.group, item.setting, ...evidenceCells(item, fleet), item.kind, item.reason],
+      empty: 'No device-level coverage gaps were recorded.',
+      singleSheet: true,
+      freezeColumns: 3,
+    }, tabs),
+  ];
+}
+
+export function renderFleetXlsx(fleet: FleetReport): Uint8Array {
+  return serializeWorkbook(fleetSheets(fleet));
+}
+
+export function renderXlsx(report: Assessment, fleet?: FleetReport): Uint8Array {
+  if (fleet && fleet.audience !== report.audience) throw new Error('The assessment and fleet workbook audiences must match.');
   const details = report.audience !== 'executive';
   const tabs = ['Brief', 'Actions', ...(details ? ['Findings'] : []), 'Coverage', 'Method'];
+  const briefTabs = fleet ? [...tabs, fleetSummaryName] : tabs;
   const actionLocations = new Map(report.actions.map((action, index) => [
     action.id, { sheet: pageName('Actions', Math.floor(index / rowsPerSheet)), cell: `A${firstDataRow + index % rowsPerSheet}` },
   ]));
   return serializeWorkbook([
-    brief(report, tabs, actionLocations),
+    brief(report, briefTabs, actionLocations, fleet),
     ...actions(report, tabs),
     ...(details ? findings(report, tabs, actionLocations) : []),
     ...coverage(report, tabs),
     method(report, tabs),
+    ...(fleet ? fleetSheets(fleet, true) : []),
   ]);
 }
