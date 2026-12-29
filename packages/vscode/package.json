@@ -2,7 +2,7 @@
   "name": "sentriflow-vscode",
   "displayName": "SentriFlow — Network Config Linter",
   "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -167,12 +167,14 @@
       },
       {
         "command": "sentriflow.scan",
-        "title": "SentriFlow: Scan Configuration",
+        "category": "SentriFlow",
+        "title": "Scan Configuration",
         "icon": "$(search)"
       },
       {
         "command": "sentriflow.scanSelection",
-        "title": "SentriFlow: Scan Selected Text",
+        "category": "SentriFlow",
+        "title": "Scan Selected Text",
         "icon": "$(selection)"
       },
       {
@@ -182,15 +184,18 @@
       },
       {
         "command": "sentriflow.sanitiseConfig",
-        "title": "SentriFlow: Sanitise Configuration Copy…"
+        "category": "SentriFlow",
+        "title": "Sanitise Configuration Copy…"
       },
       {
         "command": "sentriflow.sanitiseFolder",
-        "title": "SentriFlow: Sanitise Folder Copies…"
+        "category": "SentriFlow",
+        "title": "Sanitise Folder Copies…"
       },
       {
         "command": "sentriflow.checkConsistency",
-        "title": "SentriFlow: Check Configuration Consistency"
+        "category": "SentriFlow",
+        "title": "Check Configuration Consistency"
       },
       {
         "command": "sentriflow.compareConfiguration",
@@ -209,7 +214,8 @@
       },
       {
         "command": "sentriflow.selectVendor",
-        "title": "SentriFlow: Select Vendor",
+        "category": "SentriFlow",
+        "title": "Select Vendor",
         "icon": "$(server)"
       },
       {
@@ -344,11 +350,13 @@
       },
       {
         "command": "sentriflow.scanMatchingFiles",
-        "title": "SentriFlow: Scan Matching Files…"
+        "category": "SentriFlow",
+        "title": "Scan Matching Files…"
       },
       {
         "command": "sentriflow.scanBulk",
-        "title": "SentriFlow: Scan Files or Folders",
+        "category": "SentriFlow",
+        "title": "Scan Files or Folders",
         "icon": "$(search)"
       },
       {
@@ -389,7 +397,8 @@
       },
       {
         "command": "sentriflow.suppressInExplorer",
-        "title": "SentriFlow: Suppress..."
+        "category": "SentriFlow",
+        "title": "Suppress Findings…"
       },
       {
         "command": "sentriflow.removeSuppression",
@@ -416,59 +425,83 @@
         "icon": "$(circle-slash)"
       }
     ],
+    "submenus": [
+      {
+        "id": "sentriflow.editor",
+        "label": "SentriFlow"
+      },
+      {
+        "id": "sentriflow.explorer",
+        "label": "SentriFlow"
+      }
+    ],
     "menus": {
       "editor/context": [
         {
-          "command": "sentriflow.scan",
+          "submenu": "sentriflow.editor",
           "group": "1_sentriflow@1",
+          "when": "editorTextFocus || editorHasSelection"
+        }
+      ],
+      "sentriflow.editor": [
+        {
+          "command": "sentriflow.scan",
+          "group": "1_scan@1",
           "when": "editorTextFocus"
         },
         {
           "command": "sentriflow.scanSelection",
-          "group": "1_sentriflow@2",
+          "group": "1_scan@2",
           "when": "editorHasSelection"
         },
         {
           "command": "sentriflow.selectVendor",
-          "group": "1_sentriflow@3",
+          "group": "2_manage@1",
           "when": "editorTextFocus"
         },
         {
           "command": "sentriflow.sanitiseConfig",
-          "group": "1_sentriflow@4",
+          "group": "2_manage@2",
           "when": "editorTextFocus"
         }
       ],
       "explorer/context": [
         {
+          "submenu": "sentriflow.explorer",
+          "group": "1_sentriflow@1",
+          "when": "explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote"
+        }
+      ],
+      "sentriflow.explorer": [
+        {
           "command": "sentriflow.scanBulk",
-          "group": "navigation",
+          "group": "1_scan@1",
           "when": "explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote"
         },
         {
+          "command": "sentriflow.scanMatchingFiles",
+          "group": "1_scan@2",
+          "when": "explorerResourceIsFolder && !listMultiSelection"
+        },
+        {
           "command": "sentriflow.checkConsistency",
-          "group": "navigation@4",
+          "group": "1_scan@3",
           "when": "resourceScheme == file || resourceScheme == vscode-remote"
         },
         {
-          "command": "sentriflow.scanMatchingFiles",
-          "group": "navigation@2",
-          "when": "explorerResourceIsFolder"
-        },
-        {
-          "command": "sentriflow.suppressInExplorer",
-          "group": "navigation@9",
-          "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|xml|sros|vrp|exos|voss)$/"
-        },
-        {
           "command": "sentriflow.sanitiseConfig",
-          "group": "navigation@3",
-          "when": "!explorerResourceIsFolder && resourceScheme == file"
+          "group": "2_manage@2",
+          "when": "!explorerResourceIsFolder && resourceScheme == file && !listMultiSelection"
         },
         {
           "command": "sentriflow.sanitiseFolder",
-          "group": "navigation@3",
-          "when": "explorerResourceIsFolder && resourceScheme == file"
+          "group": "2_manage@2",
+          "when": "explorerResourceIsFolder && resourceScheme == file && !listMultiSelection"
+        },
+        {
+          "command": "sentriflow.suppressInExplorer",
+          "group": "2_manage@3",
+          "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|rsc|vyos|panos|xml|sros|vrp|exos|voss)$/"
         }
       ],
       "commandPalette": [
@@ -1008,7 +1041,7 @@
           {
             "id": "suppressPaths",
             "title": "Suppress findings for a file or folder",
-            "description": "Right-click a configuration file, a folder or the workspace root in the Explorer and choose \"SentriFlow: Suppress...\". Pick the rules, or All rules, and give a reason. The entries go to `.sentriflow-suppressions.json`, which the CLI reads too (All rules from CLI 0.15.0).\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
+            "description": "Right-click a configuration file, a folder or the workspace root in the Explorer and choose \"SentriFlow → Suppress Findings…\". Pick the rules, or All rules, and give a reason. The entries go to `.sentriflow-suppressions.json`, which the CLI reads too (All rules from CLI 0.15.0).\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
             "media": {
               "markdown": "walkthrough/suppress-paths.md"
             },

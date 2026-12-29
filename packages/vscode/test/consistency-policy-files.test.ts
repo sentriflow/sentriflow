@@ -70,20 +70,20 @@ test.each([
   if (environment === 'remote host') patch(fake.env, 'remoteName', 'ssh-remote');
   if (environment === 'remote configuration') selection = [uri(selection[0]!.path, 'server')];
   patch(fake.window, 'showOpenDialog', async () => { throw new Error('Unexpected file picker'); });
-  await expect(bindings.prepareImport(selection, false)).rejects.toThrow(/trusted local workspace/);
+  await expect(bindings.prepareImport(selection)).rejects.toThrow(/trusted local workspace/);
 });
 
 test('rejects a remote authority, UNC path and final symlink before showing policy choices', async () => {
   const { bindings } = setup();
   for (const file of [uri(policyPath, 'server'), uri('//server/share/policy.json'), uri('\\\\server\\share\\policy.json')]) {
     patch(fake.window, 'showOpenDialog', async () => [file]);
-    await expect(bindings.prepareImport(selection, false)).rejects.toThrow(/local JSON policy file/);
+    await expect(bindings.prepareImport(selection)).rejects.toThrow(/local JSON policy file/);
   }
 
   const symlink = join(directory, 'alias.json');
   symlinkSync(policyPath, symlink);
   patch(fake.window, 'showOpenDialog', async () => [uri(symlink)]);
-  await expect(bindings.prepareImport(selection, false)).rejects.toThrow(/regular JSON file/);
+  await expect(bindings.prepareImport(selection)).rejects.toThrow(/regular JSON file/);
   expect(quickPick.shown).toEqual([]);
 });
 
@@ -93,11 +93,11 @@ test('rechecks the environment after the picker and approval and rechecks the ap
     patch(fake.env, 'remoteName', 'ssh-remote');
     return [uri(policyPath)];
   });
-  await expect(bindings.prepareImport(selection, false)).rejects.toThrow(/trusted local workspace/);
+  await expect(bindings.prepareImport(selection)).rejects.toThrow(/trusted local workspace/);
 
   patch(fake.env, 'remoteName', undefined);
   patch(fake.window, 'showOpenDialog', async () => [uri(policyPath)]);
-  const request = await bindings.prepareImport(selection, false);
+  const request = await bindings.prepareImport(selection);
   expect(request?.policy.name).toBe('policy.json');
   patch(fake.workspace, 'isTrusted', false);
   await expect(bindings.apply(request!)).rejects.toThrow(/trusted local workspace/);
@@ -110,12 +110,12 @@ test('rechecks the environment after the picker and approval and rechecks the ap
     patch(fake.workspace, 'isTrusted', false);
     return 'Apply policy';
   });
-  await expect(bindings.prepareImport(selection, false)).rejects.toThrow(/trusted local workspace/);
+  await expect(bindings.prepareImport(selection)).rejects.toThrow(/trusted local workspace/);
 });
 
 test('skips saved links outside a trusted local scope and rejects an unsafe persisted path', async () => {
   const { bindings, links } = setup();
-  await bindings.apply((await bindings.prepareImport(selection, false))!);
+  await bindings.apply((await bindings.prepareImport(selection))!);
   expect(await bindings.resolve(selection)).toMatchObject({ mode: 'selection', expected: { ntp: ['192.0.2.10'] } });
   const [key, link] = [...links][0]!;
   links.set(key, { ...(link as object), path: '//server/private/policy.json' });
@@ -131,7 +131,7 @@ test('skips saved links outside a trusted local scope and rejects an unsafe pers
 
 test('restores the prior binding if trust changes while storage is updating', async () => {
   const { bindings, links, storage } = setup();
-  const request = (await bindings.prepareImport(selection, false))!;
+  const request = (await bindings.prepareImport(selection))!;
   const update = storage.update;
   patch(storage, 'update', async (key: string, value: unknown) => {
     await update(key, value);
@@ -144,7 +144,7 @@ test('restores the prior binding if trust changes while storage is updating', as
 test('cancelling policy approval leaves the selection link untouched', async () => {
   const { bindings, links } = setup();
   notification.answer = () => undefined;
-  expect(await bindings.prepareImport(selection, false)).toBeUndefined();
+  expect(await bindings.prepareImport(selection)).toBeUndefined();
   expect(links.size).toBe(0);
 });
 

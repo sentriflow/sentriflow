@@ -97,3 +97,24 @@ test('rejects an empty policy supplied directly to the evaluator', () => {
   const report = analyzeConsistency([peer('a', 1)]);
   expect(() => evaluateConsistencyPolicy(report, { ...policy, expected: {} })).toThrow(ConsistencyPolicyError);
 });
+
+test('platform policies reject unrelated settings and cannot pass without matching peers', () => {
+  const parse = (vendor: string, expected: unknown) => parseConsistencyPolicy(JSON.stringify({ version: 1, vendor, expected }));
+  for (const vendor of ['cisco-nxos', 'arista-eos', 'juniper-junos', 'fortinet-fortigate', 'mikrotik-routeros']) {
+    expect(() => parse(vendor, { managementAcl: [] })).toThrow(ConsistencyPolicyError);
+    const policy = parse(vendor, { aaa: ['radius aaa.example vrf mgmt'] });
+    const result = evaluateConsistencyPolicy(analyzeConsistency([]), policy);
+    expect(result.status).toBe('incomplete');
+    expect(result.unassessed[0]?.reason).toContain('no eligible');
+  }
+  for (const vendor of ['cisco-ios', 'constructor', '__proto__', 'unknown']) {
+    expect(() => parse(vendor, { aaa: ['radius aaa.example vrf mgmt'] })).toThrow(ConsistencyPolicyError);
+  }
+});
+
+test('a recognised peer group outside policy scope is advisory, while an unrecognised one remains incomplete', () => {
+  const compare = (vendor: string) => evaluateConsistencyPolicy(
+    analyzeConsistency([peer('expected', 1), { ...peer('other', 2), vendor }]), policy);
+  expect(compare('juniper-junos').status).toBe('pass');
+  expect(compare('other-os').status).toBe('incomplete');
+});

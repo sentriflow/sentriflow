@@ -95,8 +95,8 @@ const jsonLd = [
 
 <section class="section" id="configuration-consistency" aria-labelledby="consistency-h"><div class="wrap">
   <div class="section-head">
-    <h2 id="consistency-h">Find differences across your switch fleet</h2>
-    <p class="lede">Compare NTP, DNS, syslog, AAA and inbound VTY ACL references across saved Cisco IOS and IOS XE configurations.</p>
+    <h2 id="consistency-h">Find differences across device configurations</h2>
+    <p class="lede">Compare declared NTP, DNS, syslog and AAA endpoints within each supported platform. Cisco IOS and IOS XE reviews also include inbound VTY ACLs.</p>
   </div>
   <div class="split">
     <div class="file fleet-example">
@@ -112,7 +112,7 @@ const jsonLd = [
     </div>
     <div class="way">
       <h3>Review the evidence locally</h3>
-      <p>Open <strong>Consistency</strong> in the SentriFlow sidebar. Inspect each observed set, follow evidence to the source and export an HTML or Excel report. Save approved settings as a JSON policy to enforce in CI.</p>
+      <p>Open <strong>Consistency</strong> in the SentriFlow sidebar. Inspect each observed set, follow evidence to the source and export an HTML or Excel report. Save approved settings for a platform as a JSON policy to enforce in CI.</p>
       <div class="hero-cta">
         <a class="btn btn-primary" href={links.docsConsistency}>VS Code walkthrough</a>
         <a class="btn btn-quiet" href={links.docsConsistencyCli}>CLI guide</a>

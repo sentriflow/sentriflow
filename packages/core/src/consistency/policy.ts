@@ -1,10 +1,11 @@
-import { consistencyLabels, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport } from './types';
+import { consistencyLabels, consistencyDimensions, consistencyVendors, isConsistencyVendor, type ConsistencyVendor, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport } from './types';
 import { lastSupportedVty } from './vty-issues';
-import { aaaEndpoint, compactVtyBindings, host, identifier, ipAddress, numberIn } from './extract';
+import { canonicalAaa, canonicalEndpoint, identifier, numberIn } from './endpoints';
+import { compactVtyBindings } from './extract';
 
 export interface ConsistencyPolicy {
   version: 1;
-  vendor: 'cisco-ios';
+  vendor: ConsistencyVendor;
   /** Each array is an exact set. An empty array expects no explicit setting. */
   expected: Partial<Record<ConsistencyDimension, string[]>>;
 }
@@ -59,33 +60,6 @@ function rejectDuplicateKeys(json: string): void {
   }
 }
 
-function canonicalEndpoint(dimension: 'ntp' | 'dns' | 'syslog', value: string): string | undefined {
-  const [endpoint, ...args] = value.split(' ');
-  const address = (dimension === 'dns' ? ipAddress : host)(endpoint!);
-  if (!address) return undefined;
-  if (dimension === 'syslog' && (address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0')) return undefined;
-  const normalized = [address];
-  if (dimension === 'syslog' && (args[0] === 'tcp' || args[0] === 'udp')) {
-    const transport = args.shift()!;
-    if (transport === 'tcp' || numberIn(args[0], 1, 65535) && Number(args[0]) !== 514) {
-      normalized.push(transport);
-    }
-    if (numberIn(args[0], 1, 65535)) {
-      const port = Number(args.shift());
-      if (transport === 'tcp' || port !== 514) normalized.push(String(port));
-    }
-  }
-  if (args.length === 2 && args[0] === 'vrf' && identifier.test(args[1]!)) normalized.push(...args.splice(0, 2));
-  return args.length ? undefined : normalized.join(' ');
-}
-
-function canonicalAaa(value: string): string | undefined {
-  const [protocol, endpoint, ...options] = value.split(' ');
-  const address = endpoint && host(endpoint);
-  if (!address || (protocol !== 'radius' && protocol !== 'tacacs+')) return undefined;
-  return aaaEndpoint(protocol, address, options, false)?.[0];
-}
-
 function canonicalVty(values: string[]): string[] | undefined {
   const bindings = new Map<string, string>();
   for (const value of values) {
@@ -103,13 +77,13 @@ function canonicalVty(values: string[]): string[] | undefined {
   return compactVtyBindings(bindings).sort();
 }
 
-function canonicalConsistencyValues(dimension: ConsistencyDimension, values: string[]): string[] | undefined {
+function canonicalConsistencyValues(vendor: ConsistencyVendor, dimension: ConsistencyDimension, values: string[]): string[] | undefined {
   if (dimension === 'managementAcl') return canonicalVty(values);
-  const canonical = values.map((value) => dimension === 'aaa' ? canonicalAaa(value) : canonicalEndpoint(dimension, value));
+  const canonical = values.map((value) => dimension === 'aaa' ? canonicalAaa(value, vendor !== 'cisco-ios') : canonicalEndpoint(dimension, value));
   return canonical.every((value): value is string => value !== undefined) ? canonical.sort() : undefined;
 }
 
-/** Parse the declarative Cisco IOS policy format. Error messages never contain policy values. */
+/** Parse the declarative platform policy format. Error messages never contain policy values. */
 export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
   const source = json.replace(/^\uFEFF/, '');
   let policy: unknown;
@@ -123,11 +97,16 @@ export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
     throw new ConsistencyPolicyError('Policy supports only version, vendor and expected keys');
   }
   if (policy.version !== 1) throw new ConsistencyPolicyError('Policy version must be 1');
-  if (policy.vendor !== 'cisco-ios') throw new ConsistencyPolicyError('Policy vendor must be cisco-ios');
+  if (typeof policy.vendor !== 'string' || !isConsistencyVendor(policy.vendor)) {
+    throw new ConsistencyPolicyError('Policy vendor must be a supported consistency platform');
+  }
+  const vendor = policy.vendor;
   if (!isRecord(policy.expected)) throw new ConsistencyPolicyError('Policy expected must be an object');
   const dimensions = dimensionsOf(policy.expected);
-  if (dimensions.length !== Object.keys(policy.expected).length || dimensions.length === 0) {
-    throw new ConsistencyPolicyError('Policy expected must specify at least one of ntp, dns, syslog, aaa or managementAcl');
+  const supported = consistencyDimensions(vendor);
+  if (!dimensions.length || dimensions.length !== Object.keys(policy.expected).length ||
+      dimensions.some(key => !supported.includes(key))) {
+    throw new ConsistencyPolicyError('Policy expected must specify settings supported by this platform: ' + supported.join(', '));
   }
   const expected: ConsistencyPolicy['expected'] = {};
   for (const dimension of dimensions) {
@@ -140,14 +119,14 @@ export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
     if (sorted.length !== values.length) {
       throw new ConsistencyPolicyError(`Policy expected.${dimension} must not contain duplicate values`);
     }
-    const canonical = canonicalConsistencyValues(dimension, sorted);
+    const canonical = canonicalConsistencyValues(vendor, dimension, sorted);
     if (!canonical || canonical.length !== sorted.length || sorted.some((value, index) => value !== canonical[index])) {
       throw new ConsistencyPolicyError(`Policy expected.${dimension} must use normalized values from the consistency report`);
     }
     expected[dimension] = sorted;
   }
   rejectDuplicateKeys(source);
-  return { version: 1, vendor: 'cisco-ios', expected };
+  return { version: 1, vendor, expected };
 }
 
 export function consistencySetKey(values: readonly string[]): string {
@@ -181,11 +160,16 @@ export function evaluateConsistencyPolicy(report: ConsistencyReport, policy: Con
   const dimensions = dimensionsOf(policy.expected);
   if (!dimensions.length) throw new ConsistencyPolicyError('Specify at least one expected setting');
   if (!report.groups.some(({ vendor, devices }) => vendor === policy.vendor && devices > 0)) {
-    unassessed.push({ reason: 'no eligible Cisco IOS captures', lines: [] });
+    const name = policy.vendor === 'cisco-ios' ? 'Cisco IOS' : consistencyVendors[policy.vendor];
+    unassessed.push({ reason: `no eligible ${name} captures`, lines: [] });
   }
   for (const { group, vendor, checks } of report.groups) {
+    // Other supported platforms are separate peer groups. Unknown or excluded inputs
+    // are still reported above so a missing capture cannot silently pass the gate.
     if (vendor !== policy.vendor) {
-      unassessed.push({ group, reason: 'group platform is outside the policy scope', lines: [] });
+      if (!isConsistencyVendor(vendor)) {
+        unassessed.push({ group, reason: 'group platform is unsupported', lines: [] });
+      }
       continue;
     }
     for (const dimension of dimensions) {

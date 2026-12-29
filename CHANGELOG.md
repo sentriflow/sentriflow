@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-29
+
+### Added
+
+- Compare explicit NTP, DNS, syslog and AAA endpoints on Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS alongside Cisco IOS and IOS XE. Mixed scans compare devices within each platform and version 1 policies enforce one platform’s settings.
+- Group Explorer and editor context commands under a SentriFlow submenu.
+- Review each platform separately in VS Code 0.21.0 and export all groups together in HTML or Excel. Inbound VTY ACL comparison remains specific to Cisco IOS and IOS XE.
+
 ## [0.27.0] - 2026-12-29
 
 ### Added

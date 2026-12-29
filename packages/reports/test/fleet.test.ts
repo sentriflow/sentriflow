@@ -181,3 +181,28 @@ test('exclusions and absent hostnames use the basename without dropping the rela
     device: 'unreadable.txt', file: 'west/unreadable.txt',
   });
 });
+
+test('mixed reports keep expectations per platform and account for a missing policy platform', () => {
+  const mixed = analyzeConsistency([peer('ios', true), { ...peer('eos', false), vendor: 'arista-eos' }]);
+  const expectedByVendor = { 'cisco-ios': { ntp: ['192.0.2.11'] }, 'arista-eos': { ntp: ['192.0.2.22'] } };
+  const full = buildFleetReport({ report: mixed, audience: 'internal', expectedByVendor });
+  expect(full).toMatchObject({ devices: 2, groups: 2, policyStatus: 'Matches', expectedSettings: 2, mismatchDevices: 0 });
+  expect(full.summary).toHaveLength(9);
+  expect(full.summary.filter(row => row.matches === 1)).toHaveLength(2);
+  for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+    const result = buildFleetReport({ report: mixed, audience,
+      expectedByVendor: { 'juniper-junos': { dns: ['203.0.113.53'] } } });
+    expect(result.policyStatus).toBe('Incomplete');
+    expect(result.summary.at(-1)).toMatchObject({ devices: 0, compared: 0, matches: 0, mismatches: 0 });
+    expect(result.summary.at(-1)?.expected).toBeTruthy();
+    if (audience !== 'internal') expect(JSON.stringify(result)).not.toMatch(/203\.0\.113|juniper|cisco|arista/);
+  }
+});
+
+test('an unknown group supplied to the reporting API cannot silently pass a platform policy', () => {
+  const mixed = analyzeConsistency([peer('ios', true), { ...peer('other', false), vendor: 'unknown-os' }]);
+  const result = buildFleetReport({ report: mixed, audience: 'internal',
+    expectedByVendor: { 'cisco-ios': { ntp: ['192.0.2.11'] } } });
+  expect(result.policyStatus).toBe('Incomplete');
+  expect(result.mismatchDevices).toBe(0);
+});

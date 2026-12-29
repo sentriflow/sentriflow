@@ -33,6 +33,7 @@ export function consistencyHtml(nonce: string): string {
   .actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex-shrink: 0; }
   .intro { margin-top: 8px; }
   .scope, .policy-binding { overflow-wrap: anywhere; }
+  .platform-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; margin-top: 14px; }
   .policy-binding { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; margin-top: 16px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 6px; }
   .policy-binding > div { flex: 1 1 240px; min-width: 0; }
   .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 24px 0; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--border); }
@@ -127,7 +128,6 @@ export function consistencyHtml(nonce: string): string {
       <p class="kicker">SentriFlow</p>
       <h1>Configuration consistency</h1>
       <p class="intro scope" id="scope">Loading review scope…</p>
-      <p class="subtle scope" id="peer-group" hidden></p>
     </div>
     <div class="actions">
       <button id="refresh" type="button" disabled>Refresh captures</button>
@@ -142,9 +142,17 @@ export function consistencyHtml(nonce: string): string {
       </button>
     </div>
   </header>
-  <p class="intro subtle" id="loading" role="status">Loading peer group…</p>
+  <p class="intro subtle" id="loading" role="status">Loading peer groups…</p>
   <div id="content" hidden>
     <p class="intro subtle scope" id="snapshot-info"></p>
+    <div class="platform-bar">
+      <p id="platform-count" class="subtle" role="status"></p>
+      <div id="platform-picker" hidden>
+        <label class="sr-only" for="platform">Platform group</label>
+        <select id="platform"></select>
+      </div>
+      <p id="peer-group" hidden></p>
+    </div>
     <p class="intro" id="local-only" hidden>Open a trusted local workspace to import policies or save files.</p>
     <div id="attached-policy" class="policy-binding" hidden>
       <div aria-live="polite">
@@ -206,7 +214,7 @@ export function consistencyHtml(nonce: string): string {
   <fieldset>
     <legend>Include expected settings from</legend>
     <label><input type="radio" name="export-mode" id="selected-mode" value="selected" checked> Current expected settings only</label>
-    <label><input type="radio" name="export-mode" id="merged-mode" value="merged"> Fill settings without an expectation from fleet majorities</label>
+    <label><input type="radio" name="export-mode" id="merged-mode" value="merged"> Fill settings without an expectation from this platform’s majorities</label>
   </fieldset>
   <div id="export-preview" aria-live="polite"></div>
   <div class="actions dialog-actions">
@@ -252,7 +260,6 @@ export function consistencyHtml(nonce: string): string {
     const family = issue.family && (issue.family === 'ipv6' ? 'IPv6' : 'IPv4');
     return range + ' · ' + [family, 'ACL', issue.acl].filter(Boolean).join(' ');
   }
-  const vendorNames = { 'cisco-ios': 'Cisco IOS', ios: 'Cisco IOS' };
   const absenceNames = {
     ntp: 'NTP server',
     dns: 'DNS server',
@@ -268,7 +275,7 @@ export function consistencyHtml(nonce: string): string {
   const pages = new Map();
 
   function send(type, fields = {}) {
-    if (state) vscode.postMessage({ type, revision: state.revision, ...fields });
+    if (state) vscode.postMessage({ type, revision: state.revision, expectationsRevision: state.expectationsRevision, ...fields });
   }
 
   function absenceLabel(dimension, expected) {
@@ -294,7 +301,33 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function expectationSource(dimension) {
-    return state.policy?.dimensions.includes(dimension) ? 'Imported' : 'Engineer';
+    return state.policy?.vendor === state.activeVendor && state.policy.dimensions.includes(dimension) ? 'Imported' : 'Engineer';
+  }
+
+  function activeGroup() {
+    return state?.report.groups.find(group => group.vendor === state.activeVendor);
+  }
+
+  function renderPlatforms() {
+    const { activeVendor, report, retainedVendors, vendors } = state;
+    const options = [
+      ...report.groups.map(group => ({ vendor: group.vendor, devices: group.devices })),
+      ...retainedVendors.map(vendor => ({ vendor, devices: 0 })),
+    ];
+    const picker = byId('platform');
+    const focused = document.activeElement === picker;
+    picker.replaceChildren(...options.map(({ vendor, devices }) => {
+      const option = node('option', vendors[vendor] + ' · ' +
+        (devices ? plural(devices, 'device') : 'No eligible captures'));
+      option.value = vendor;
+      return option;
+    }));
+    picker.value = activeVendor || '';
+    byId('platform-count').textContent = plural(report.groups.length, 'platform group');
+    byId('platform-picker').hidden = options.length < 2;
+    byId('peer-group').hidden = !activeVendor || options.length > 1;
+    byId('peer-group').textContent = activeVendor ? vendors[activeVendor] : '';
+    if (focused && options.length > 1) picker.focus();
   }
 
   function narrowLabel(text) {
@@ -314,7 +347,7 @@ export function consistencyHtml(nonce: string): string {
 
   function render() {
     const { report, expected, labels, skipped, scopeLabel, policy: attachment } = state;
-    const group = report.groups[0];
+    const group = activeGroup();
     const checks = group ? group.checks : [];
     if (!checks.some((check) => check.dimension === active)) {
       active = checks.find((check) => check.status === 'outliers' || check.status === 'no-majority' || check.vtyIssues?.length)?.dimension || checks[0]?.dimension;
@@ -325,17 +358,17 @@ export function consistencyHtml(nonce: string): string {
     byId('scope').textContent = 'Scope · ' + (scopeLabel || 'Explorer selection');
     byId('snapshot-info').textContent = state.generatedAt
       ? 'Saved files · ' + new Date(state.generatedAt).toLocaleString() + ' · ' + state.securityCoverage : '';
-    byId('peer-group').hidden = !group;
-    byId('peer-group').textContent = group ? (vendorNames[group.vendor] || group.vendor) : '';
+    renderPlatforms();
     byId('attached-policy').hidden = !attachment;
     byId('policy-name').textContent = attachment?.name || '';
-    byId('policy-scope').textContent = attachment ? 'Binding · ' + attachment.scope +
-      ' · ' + (attachment.modified ? 'Edited' : 'As imported') : '';
+    byId('policy-scope').textContent = attachment ? state.vendors[attachment.vendor] + ' · ' + attachment.scope +
+      ' · ' + (attachment.modified ? 'Edited' : 'As imported') +
+      (report.groups.some(group => group.vendor === attachment.vendor) ? '' : ' · No eligible captures') : '';
     byId('refresh').disabled = false;
     const local = state.policyFilesAvailable === true;
     const required = 'Open a trusted local workspace to import policies or save files.';
-    byId('import').disabled = !local || !inGroup;
-    byId('import').title = !local ? required : inGroup ? 'Apply expected settings from a JSON file' : 'Choose eligible captures first';
+    byId('import').disabled = !local || !report.groups.length;
+    byId('import').title = !local ? required : report.groups.length ? 'Apply expected settings to a matching platform' : 'Choose eligible captures first';
     byId('detach').disabled = state.canDetachPolicy === false;
     byId('export-report').disabled = !local;
     byId('export-report').title = local ? 'Export this review as HTML or Excel' : required;
@@ -344,7 +377,7 @@ export function consistencyHtml(nonce: string): string {
     byId('local-only').hidden = local;
     const facts = byId('facts');
     facts.replaceChildren();
-    addFact(facts, inGroup, 'Devices in peer group');
+    addFact(facts, inGroup, 'Devices in this platform');
     addFact(facts, report.excluded.length, 'Excluded captures');
     addFact(facts, skipped, 'Skipped by filename');
     const withDifferences = checks.filter(check => state.policyMatches[check.dimension]?.mismatches).length;
@@ -418,7 +451,7 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function selectedCheck() {
-    return state?.report.groups[0]?.checks.find((check) => check.dimension === active);
+    return activeGroup()?.checks.find((check) => check.dimension === active);
   }
 
   function panel(label, note, setting, source, action) {
@@ -435,13 +468,25 @@ export function consistencyHtml(nonce: string): string {
     return wrapper;
   }
 
+  function expectationPanel(label, dimension, note) {
+    const clear = button('Clear expectation', () => send('remove', { dimension }), 'text-button');
+    clear.setAttribute('aria-label', 'Clear expectation for ' + state.labels[dimension]);
+    return panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension), clear);
+  }
+
   function renderDetail(check) {
     const heading = byId('detail-heading');
     heading.replaceChildren();
     byId('detail-filters').hidden = !check;
     if (!check) {
-      heading.append(node('h2', 'No comparable peer group'));
+      const vendor = state.activeVendor && state.vendors[state.activeVendor];
+      heading.append(node('h2', vendor ? 'No eligible ' + vendor + ' captures' : 'No comparable peer group'));
+      for (const dimension of state.dimensions) {
+        if (state.expected[dimension] === undefined) continue;
+        heading.append(expectationPanel(state.labels[dimension], dimension, 'No comparable devices'));
+      }
       const guidance = [];
+      if (vendor && state.report.groups.length) guidance.push('Choose another platform group to see its evidence.');
       if (state.report.excluded.length) guidance.push('Review Excluded captures for details about this selection.');
       if (state.skipped) guidance.push('Folder discovery skipped unrecognised filenames. Run Check Configuration Consistency and choose Select files… to include them directly.');
       if (!guidance.length) guidance.push('No captures found. Run Check Configuration Consistency and choose a different folder or select saved files.');
@@ -473,11 +518,8 @@ export function consistencyHtml(nonce: string): string {
     if (expected === undefined) {
       heading.append(panel('Expected setting', 'No expectation', node('span', 'Choose an observed variant below.', 'subtle')));
     } else {
-      const clear = button('Clear expectation', () => send('remove', { dimension: check.dimension }), 'text-button');
-      clear.setAttribute('aria-label', 'Clear expectation for ' + state.labels[check.dimension]);
       const note = check.compared ? ratio(comparison.matches, check.compared) + ' comparable devices match' : 'No comparable devices';
-      heading.append(panel('Expected setting', note, valuesBlock(check.dimension, expected, true),
-        expectationSource(check.dimension), clear));
+      heading.append(expectationPanel('Expected setting', check.dimension, note));
     }
     const filter = byId('status');
     byId('vty-status-options').hidden = check.dimension !== 'managementAcl';
@@ -722,13 +764,15 @@ export function consistencyHtml(nonce: string): string {
 
   function renderExportPreview() {
     const mode = exportMode();
-    const { expected, labels, report } = state;
-    const checks = report.groups[0]?.checks || [];
+    const { expected, dimensions, labels, activeVendor, vendors } = state;
+    const checks = activeGroup()?.checks || [];
+    byId('export-description').textContent = 'Review the expected settings for ' + vendors[activeVendor] + ' before saving a policy file.';
     const preview = byId('export-preview');
     preview.replaceChildren();
     const omitted = [];
     let count = 0;
-    for (const [dimension, label] of Object.entries(labels)) {
+    for (const dimension of dimensions) {
+      const label = labels[dimension];
       const selectedValues = expected[dimension];
       const check = checks.find((item) => item.dimension === dimension);
       const values = selectedValues ?? (mode === 'merged' ? check?.majority?.values : undefined);
@@ -756,6 +800,12 @@ export function consistencyHtml(nonce: string): string {
 
   byId('query').addEventListener('input', renderActiveResults);
   byId('status').addEventListener('change', renderActiveResults);
+  byId('platform').addEventListener('change', event => {
+    const vendor = event.target.value;
+    // A cancelled refresh can discard the request. Keep the label paired with the displayed evidence.
+    event.target.value = state.activeVendor;
+    send('selectPlatform', { vendor });
+  });
   byId('excluded-query').addEventListener('input', renderExcluded);
   byId('details-tab').addEventListener('click', () => { showingExcluded = false; render(); });
   byId('excluded-tab').addEventListener('click', () => { showingExcluded = true; render(); });
@@ -788,19 +838,20 @@ export function consistencyHtml(nonce: string): string {
     if (!payload || payload.type !== 'report' || (state && (payload.revision < state.revision ||
       (payload.revision === state.revision && payload.expectationsRevision < state.expectationsRevision)))) return;
     const newReview = state && payload.scopeChanged && payload.revision !== state.revision;
+    const platformChanged = state && payload.activeVendor !== state.activeVendor;
     const attachmentChanged = state && (state.policy?.name !== payload.policy?.name ||
-      state.policy?.scope !== payload.policy?.scope);
+      state.policy?.scope !== payload.policy?.scope || state.policy?.vendor !== payload.policy?.vendor);
     if (state && (!payload.policyFilesAvailable || payload.revision !== state.revision || payload.expectationsRevision !== state.expectationsRevision)) {
       byId('export-dialog').close();
     }
-    if (newReview) {
+    if (newReview || platformChanged) {
       active = undefined;
       showingExcluded = false;
       expanded.clear();
       pages.clear();
       byId('query').value = '';
       byId('status').value = 'all';
-      byId('excluded-query').value = '';
+      if (newReview) byId('excluded-query').value = '';
     }
     state = payload;
     render();

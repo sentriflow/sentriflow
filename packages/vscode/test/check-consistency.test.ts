@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { fake, messages, notification, quickPick, resetFake, type PickItem } from './fake-vscode';
 import type { ExtensionState } from '../src/state/context';
 
-import type { ConsistencyDimension, ConsistencyReport } from '@sentriflow/core';
+import type { ConsistencyDimension, ConsistencyReport, ConsistencyVendor } from '@sentriflow/core';
 import type { ReviewItem } from '../src/consistency/tree';
 
 const { registerConsistency } = await import('../src/consistency/review');
@@ -22,9 +22,11 @@ interface ReportMessage {
   scopeChanged: boolean;
   scopeLabel: string;
   preview: boolean;
+  activeVendor?: ConsistencyVendor;
+  retainedVendors: ConsistencyVendor[];
   expected: Partial<Record<ConsistencyDimension, string[]>>;
   policyMatches?: Partial<Record<ConsistencyDimension, { matches: number; mismatches: number; variantMatches: boolean[] }>>;
-  policy?: { name: string; scope: string; modified: boolean; dimensions: string[] };
+  policy?: { name: string; vendor: ConsistencyVendor; scope: string; modified: boolean; dimensions: string[] };
 }
 const { SuppressionManager } = await import('../src/services/suppressionManager');
 const { disposeState, getState, initState, isStateInitialized } = await import('../src/state/context');
@@ -52,6 +54,13 @@ const ios = (host: string | undefined, server: string) => [
   '!',
   `ntp server ${server}`,
   'end',
+].join('\n');
+
+const eos = (host: string, server: string) => [
+  `! device: ${host} (DCS-7050SX3-48YC8, EOS-4.28.2F)`,
+  `hostname ${host}`,
+  `ntp server ${server}`,
+  '!',
 ].join('\n');
 
 function uri(path: string): Uri {
@@ -96,6 +105,14 @@ function setup({ cancelOnRead = false, failOnRead = false, editSource = false, a
     [siblingAlpha.path, ios('alpha', '192.0.2.10')],
   ]);
   for (const [path, text] of captures) writeFileSync(path, text);
+  const additional: Uri[] = [];
+  function addCapture(name: string, text: string): Uri {
+    const file = uri(join(folder.path, name));
+    captures.set(file.path, text);
+    writeFileSync(file.path, text);
+    additional.push(file);
+    return file;
+  }
   if (aliasedFolder) symlinkSync(folder.path, aliasFolder, 'junction');
   const token = { isCancellationRequested: false };
   patch(fake.Uri, 'file', uri);
@@ -116,7 +133,7 @@ function setup({ cancelOnRead = false, failOnRead = false, editSource = false, a
     },
   });
   patch(fake.workspace, 'findFiles', async ({ base }: { base: Uri }) =>
-    base.path === sibling.path ? [siblingAlpha] : [alpha, beta, gamma, empty, missed]);
+    base.path === sibling.path ? [siblingAlpha] : [alpha, beta, gamma, empty, missed, ...additional]);
   patch(fake.window, 'withProgress', async (_: unknown, run: (progress: unknown, token: unknown) => unknown) =>
     await run({ report() {} }, token));
   patch(fake.workspace, 'openTextDocument', async (file: typeof alpha) => ({
@@ -205,9 +222,9 @@ function setup({ cancelOnRead = false, failOnRead = false, editSource = false, a
     if (panels && !updates.length) await receive({ type: 'ready' });
     return report();
   };
-  const policyFile = (expected: ReportMessage['expected'], name = 'imported.json') => {
+  const policyFile = (expected: ReportMessage['expected'], name = 'imported.json', vendor: ConsistencyVendor = 'cisco-ios') => {
     const file = uri(join(root, name));
-    writeFileSync(file.path, JSON.stringify({ version: 1, vendor: 'cisco-ios', expected }));
+    writeFileSync(file.path, JSON.stringify({ version: 1, vendor, expected }));
     return file;
   };
   const acceptImport = (mode: 'review' | 'selection' | 'window' = 'review') => {
@@ -226,7 +243,7 @@ function setup({ cancelOnRead = false, failOnRead = false, editSource = false, a
     pickTarget(target, mode);
     notification.answer = (_text, actions) => actions.find(value => value === 'Apply and scan');
   };
-  return { root, folder, sibling, alpha, beta, gamma, empty, alias, captures, token, save, open, prompts, policyFile,
+  return { root, folder, sibling, alpha, beta, gamma, empty, alias, captures, addCapture, token, save, open, prompts, policyFile,
     picks, pickTarget, startImport,
     acceptImport, workspaceData, activate, command, action, scan, report, updates,
     roots: async () => await provider.getChildren(),
@@ -279,6 +296,116 @@ describe('configuration consistency Explorer review', () => {
     expect(output.join('\n')).toContain('peers/empty.cfg');
     expect(output.join('\n')).toContain('Skipped 1 file with unrecognized configuration names');
     expect(shown).toEqual([]);
+  });
+
+  it('compares each platform independently and keeps separate choices and evidence when switching', async () => {
+    const { root, addCapture, scan, report, action, roots, save } = setup();
+    addCapture('eos-a.cfg', eos('eos-a', '198.51.100.10'));
+    addCapture('eos-b.cfg', eos('eos-b', '198.51.100.10'));
+    addCapture('eos-c.cfg', eos('eos-c', '198.51.100.20'));
+    const initial = await scan();
+    expect(initial.report.groups.map(group => [group.vendor, group.devices])).toEqual([['arista-eos', 3], ['cisco-ios', 3]]);
+    expect(initial.activeVendor).toBe('arista-eos');
+    expect(initial.report.groups[0]?.checks.map(check => check.dimension)).toEqual(['ntp', 'dns', 'syslog', 'aaa']);
+    const items = await roots();
+    expect(items?.map(item => item.label)).toEqual(['Arista EOS', 'Cisco IOS / IOS XE', 'Excluded captures']);
+    const ntp = items?.[0]?.children?.().find(item => item.label === 'NTP servers');
+    const source = ntp?.children?.()[1]?.children?.()[0]?.command?.arguments?.[0];
+    expect(source).toEqual({ deviceId: 'peers/eos-c.cfg', line: 3, revision: initial.revision });
+    await action('open', source);
+    expect(shown).toEqual([2]);
+
+    await action('choose', { dimension: 'ntp', variant: 1 });
+    const eosRevision = report().expectationsRevision;
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    expect(report().expected).toEqual({});
+    await action('choose', { dimension: 'ntp', variant: 1, expectationsRevision: eosRevision });
+    expect(report().expected).toEqual({});
+    await action('choose', { dimension: 'ntp', variant: 0 });
+    await action('selectPlatform', { vendor: 'fortinet-fortigate' });
+    expect(report().activeVendor).toBe('cisco-ios');
+    await action('refresh');
+    expect(report().activeVendor).toBe('cisco-ios');
+    expect(report().expected).toEqual({ ntp: ['192.0.2.10'] });
+
+    await action('selectPlatform', { vendor: 'arista-eos' });
+    expect(report().expected).toEqual({ ntp: ['198.51.100.20'] });
+    save.target = uri(join(root, 'eos.json'));
+    await action('export', { mode: 'merged', expectationsRevision: eosRevision });
+    expect(save.calls).toBe(0);
+    await action('export', { mode: 'merged' });
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8'))).toEqual({
+      version: 1, vendor: 'arista-eos', expected: { ntp: ['198.51.100.20'], dns: [], syslog: [], aaa: [] },
+    });
+  });
+
+  it('finds all six eligible platforms in one folder and keeps unsupported captures out of peer groups', async () => {
+    const { addCapture, scan } = setup();
+    addCapture('arista.cfg', eos('arista', '198.51.100.10'));
+    addCapture('nxos.cfg', 'hostname nxos\nfeature interface-vlan\nfeature bgp\nntp server 203.0.113.10\n');
+    addCapture('junos.conf', 'version 22.4R3.1;\nsystem {\n host-name junos;\n ntp {\n  server 203.0.113.11;\n }\n}\n');
+    addCapture('forti.conf', [
+      'config system global', ' set hostname forti', 'end',
+      'config system ntp', ' set type custom', ' config ntpserver', '  edit 1',
+      '   set server 203.0.113.12', '  next', ' end', 'end',
+    ].join('\n'));
+    addCapture('routeros.rsc', [
+      '/system identity', 'set name=routeros', '/ip dns', 'set servers=203.0.113.13',
+      '/system ntp client', 'set enabled=yes', '/system ntp client servers', 'add address=203.0.113.14',
+    ].join('\n'));
+    addCapture('vyos.conf', 'set system host-name vyos\nset interfaces ethernet eth0 address 203.0.113.15/24\nset service ssh port 22\n');
+    const { report } = await scan();
+    expect(report.groups.map(group => group.vendor)).toEqual([
+      'arista-eos', 'cisco-ios', 'cisco-nxos', 'fortinet-fortigate', 'juniper-junos', 'mikrotik-routeros',
+    ]);
+    const ntp = report.groups.map(group => group.checks.find(check => check.dimension === 'ntp')?.variants[0]?.values);
+    expect(ntp).toEqual([
+      ['198.51.100.10'], ['192.0.2.10'], ['203.0.113.10'], ['203.0.113.12'], ['203.0.113.11'], ['203.0.113.14'],
+    ]);
+    expect(report.excluded).toContainEqual({
+      deviceId: 'peers/vyos.conf', reason: 'Platform is not supported for consistency checks.',
+    });
+  });
+
+  it('resumes a policy for its platform and keeps its choices when that platform disappears', async () => {
+    const { addCapture, scan, report, action, open, policyFile, acceptImport, workspaceData, activate, captures } = setup();
+    const arista = addCapture('arista.cfg', eos('arista', '198.51.100.10'));
+    await scan();
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    await action('choose', { dimension: 'ntp', variant: 1 });
+    open.selection = [policyFile({ ntp: ['198.51.100.10'] }, 'eos-policy.json', 'arista-eos')];
+    acceptImport('selection');
+    await action('import');
+    expect(report()).toMatchObject({ activeVendor: 'arista-eos', policy: { vendor: 'arista-eos' },
+      policyMatches: { ntp: { matches: 1, mismatches: 0 } } });
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    expect(report().expected).toEqual({ ntp: ['192.0.2.20'] });
+
+    open.selection = [policyFile({ ntp: ['203.0.113.10'] }, 'nxos-policy.json', 'cisco-nxos')];
+    await action('import');
+    expect(messages.at(-1)?.text).toContain('No eligible Cisco NX-OS configurations');
+    expect(workspaceData.size).toBe(1);
+    expect(report().policy?.name).toBe('eos-policy.json');
+
+    activate();
+    expect(await scan()).toMatchObject({ activeVendor: 'arista-eos', policy: { vendor: 'arista-eos' } });
+    captures.set(arista.path, '');
+    await action('refresh');
+    expect(report()).toMatchObject({ activeVendor: 'arista-eos', retainedVendors: ['arista-eos'],
+      expected: { ntp: ['198.51.100.10'] }, policyMatches: {} });
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    expect(report().expected).toEqual({});
+    expect(report().policyMatches?.ntp).toBeUndefined();
+
+    activate();
+    expect((await scan()).policy).toBeUndefined();
+    await action('choose', { dimension: 'ntp', variant: 1 });
+    captures.set(arista.path, eos('arista', '198.51.100.10'));
+    await action('refresh');
+    expect(report()).toMatchObject({ activeVendor: 'cisco-ios', expected: { ntp: ['192.0.2.20'] },
+      policy: { vendor: 'arista-eos' } });
+    await action('selectPlatform', { vendor: 'arista-eos' });
+    expect(report().policyMatches?.ntp?.matches).toBe(1);
   });
 
   it('excludes a capture reached through a local directory alias', async () => {
@@ -526,7 +653,7 @@ describe('configuration consistency Explorer review', () => {
     expect(report().report).toEqual(analysis);
     expect(report().expected).toEqual(expected);
     expect(report().policy).toEqual({
-      name: 'imported.json', scope: 'This report only', modified: false, dimensions: ['ntp', 'managementAcl'],
+      name: 'imported.json', vendor: 'cisco-ios', scope: 'This report only', modified: false, dimensions: ['ntp', 'managementAcl'],
     });
     expect(JSON.stringify(report())).not.toContain(file.fsPath);
     expect(workspaceData.size).toBe(0);
@@ -685,6 +812,27 @@ describe('configuration consistency Explorer review', () => {
     expect(open.calls).toHaveLength(1);
   });
 
+  it('restores the selection policy after a different platform window fallback, preserving manual edits', async () => {
+    const { folder, addCapture, scan, report, action, open, policyFile, acceptImport } = setup();
+    addCapture('eos-a.cfg', eos('eos-a', '198.51.100.10'));
+    await scan(folder);
+    open.selection = [policyFile({ ntp: ['192.0.2.20'] }, 'selection.json')];
+    acceptImport('selection');
+    await action('import');
+    open.selection = [policyFile({ ntp: ['198.51.100.10'] }, 'fallback.json', 'arista-eos')];
+    acceptImport('window');
+    await action('import');
+    expect(report().policy?.name).toBe('fallback.json');
+    await action('refresh');
+    expect(report().policy?.name).toBe('selection.json');
+    expect(report().expected).toEqual({});
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    expect(report().expected).toEqual({ ntp: ['192.0.2.20'] });
+    await action('choose', { dimension: 'ntp', variant: 0 });
+    await action('refresh');
+    expect(report().expected).toEqual({ ntp: ['192.0.2.10'] });
+  });
+
   it('gives remembered selections precedence over the window fallback and detaches each on confirmation', async () => {
     const { folder, sibling, alpha, scan, report, command, action, open, prompts, policyFile, acceptImport } = setup();
     const remembered = { ntp: ['192.0.2.20'] };
@@ -718,6 +866,8 @@ describe('configuration consistency Explorer review', () => {
     expect(prompts.at(-1)).toMatchObject({ options: { modal: true }, action: 'Detach policy' });
     expect(report().expected).toEqual({});
     expect(report().policy).toBeUndefined();
+    await action('refresh');
+    expect(report().policy).toBeUndefined();
 
     expect((await scan(alpha)).expected).toEqual(fallback);
     expect((await scan(folder)).expected).toEqual(fallback);
@@ -739,6 +889,39 @@ describe('configuration consistency Explorer review', () => {
     activate();
     expect((await scan(alpha)).expected).toEqual({});
     expect(report().policy).toBeUndefined();
+  });
+
+  it.each(['no', 'existing'] as const)('refreshes a window policy when matching captures appear with %s manual choices on that platform', async manual => {
+    const { folder, scan, report, action, open, policyFile, acceptImport, addCapture, captures, workspaceData } = setup();
+    const original = addCapture('original.cfg', eos('original', '198.51.100.10'));
+    await scan(original);
+    open.selection = [policyFile({ ntp: ['198.51.100.10'] }, 'fallback.json', 'arista-eos')];
+    acceptImport('window');
+    await action('import');
+    captures.set(original.path, '');
+    expect((await scan(folder)).policy).toBeUndefined();
+    expect(workspaceData.size).toBe(0);
+
+    await action('choose', { dimension: 'ntp', variant: 0 });
+    addCapture('new-arista.cfg', eos('new-arista', '198.51.100.20'));
+    if (manual === 'existing') {
+      patch(fake.workspace, 'isTrusted', false);
+      await action('refresh');
+      await action('selectPlatform', { vendor: 'arista-eos' });
+      await action('choose', { dimension: 'ntp', variant: 0 });
+      patch(fake.workspace, 'isTrusted', true);
+      await action('selectPlatform', { vendor: 'cisco-ios' });
+    }
+    await action('refresh');
+    expect(report()).toMatchObject({ activeVendor: 'cisco-ios', expected: { ntp: ['192.0.2.10'] } });
+    await action('selectPlatform', { vendor: 'arista-eos' });
+    if (manual === 'existing') {
+      expect(report().policy).toBeUndefined();
+      expect(report().expected).toEqual({ ntp: ['198.51.100.20'] });
+    } else {
+      expect(report()).toMatchObject({ policy: { vendor: 'arista-eos', name: 'fallback.json' },
+        expected: { ntp: ['198.51.100.10'] }, policyMatches: { ntp: { mismatches: 1 } } });
+    }
   });
 
   it('treats edits as review changes without mutating a remembered baseline', async () => {
@@ -803,7 +986,7 @@ describe('configuration consistency Explorer review', () => {
     await command('importConsistencyPolicy');
     await action('import');
     expect(open.calls).toHaveLength(0);
-    expect(messages.at(-1)?.text).toContain('No eligible IOS configurations');
+    expect(messages.at(-1)?.text).toContain('No eligible configurations');
     expect(workspaceData.size).toBe(0);
     expect(report().policy).toBeUndefined();
   });
@@ -818,6 +1001,32 @@ describe('configuration consistency Explorer review', () => {
     expect(report().expected).toEqual({ ntp: ['192.0.2.20'] });
     await action('export', { mode: 'merged' });
     expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual({ ntp: ['192.0.2.20'] });
+  });
+
+  it('clears retained choices and returns to an available platform after removing the last one', async () => {
+    const { addCapture, scan, action, report, captures } = setup();
+    const arista = addCapture('arista.cfg', eos('arista', '198.51.100.10'));
+    await scan();
+    await action('choose', { dimension: 'ntp', variant: 0 });
+    await action('choose', { dimension: 'dns', variant: 0 });
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    await action('choose', { dimension: 'ntp', variant: 1 });
+    captures.set(arista.path, '');
+    await action('refresh');
+    await action('selectPlatform', { vendor: 'arista-eos' });
+    expect(report()).toMatchObject({
+      activeVendor: 'arista-eos', retainedVendors: ['arista-eos'], expected: { ntp: ['198.51.100.10'], dns: [] },
+    });
+    const { expectationsRevision } = report();
+    await action('remove', { dimension: 'aaa' });
+    await action('remove', { dimension: '__proto__' });
+    expect(report().expectationsRevision).toBe(expectationsRevision);
+    await action('remove', { dimension: 'dns' });
+    expect(report()).toMatchObject({ activeVendor: 'arista-eos', expected: { ntp: ['198.51.100.10'] } });
+    await action('remove', { dimension: 'ntp' });
+    expect(report()).toMatchObject({
+      activeVendor: 'cisco-ios', retainedVendors: [], expected: { ntp: ['192.0.2.20'] },
+    });
   });
 
   it('discards a stale policy preview after a settings change in the same snapshot', async () => {
@@ -847,6 +1056,27 @@ describe('configuration consistency report export', () => {
   function selectReport(audience = 'internal', extension = 'html', scope = 'consistency'): void {
     quickPick.answer = items => items.find(item => item.scope === scope || item.audience === audience || item.extension === extension);
   }
+
+  it('exports evidence for every platform with expectations scoped to the corresponding captures', async () => {
+    const { root, addCapture, scan, action, open, acceptImport, policyFile, save } = setup();
+    addCapture('arista.cfg', eos('arista', '198.51.100.10'));
+    await scan();
+    open.selection = [policyFile({ ntp: ['198.51.100.10'] }, 'arista-policy.json', 'arista-eos')];
+    acceptImport();
+    await action('import');
+    await action('selectPlatform', { vendor: 'cisco-ios' });
+    await action('choose', { dimension: 'ntp', variant: 0 });
+
+    selectReport();
+    save.target = uri(join(root, 'multi-platform.html'));
+    await action('exportReport');
+
+    const html = readFileSync(save.target.path, 'utf8');
+    expect(html).toContain('arista.cfg');
+    expect(html).toContain('alpha.cfg');
+    expect(html).toContain('1 / 1 (100%) match<span class="fleet-value">198.51.100.10</span>');
+    expect(html).toContain('2 / 3 (66.7%) match · 1 mismatch<span class="fleet-value">192.0.2.10</span>');
+  });
 
   it('compares grouped and global TACACS+ servers with both source lines and no shared keys', async () => {
     const { root, alpha, beta, gamma, captures, scan, action, save, updates } = setup();

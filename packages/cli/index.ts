@@ -360,8 +360,8 @@ program
   .option('--explain-vendor', 'Show vendor auto-detection evidence on stderr')
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
-  .option('--consistency', 'Compare Cisco IOS peer settings in a directory (advisory, human or JSON)')
-  .option('--consistency-policy <file>', 'Enforce an explicit Cisco IOS settings policy (implies --consistency)')
+  .option('--consistency', 'Compare peer settings by platform in a directory (advisory, human or JSON)')
+  .option('--consistency-policy <file>', 'Enforce a policy for one platform (implies --consistency)')
   .option('--inventory <path>', 'Report directory scan coverage against a JSON device inventory (JSON or human output)')
   .option('--inventory-max-age-hours <hours>', 'Report captures older than this many hours (with --inventory)')
   .option(

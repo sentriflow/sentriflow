@@ -293,7 +293,8 @@ function reportForScan(request: ReportRequest, scan: ReportScan):
     report: { ...scan.consistency, excluded }, paths, deviceAliases, hostnames, inventoryIds,
     audience: request.audience, generatedAt,
     discoveryWarnings: scan.discoveryWarnings,
-    expected: scan.policyResult?.expected, policyStatus: scan.policyResult?.status,
+    expectedByVendor: scan.policyResult ? { [scan.policyResult.vendor]: scan.policyResult.expected } : undefined,
+    policyStatus: scan.policyResult?.status,
   });
   return assessment === undefined ? { fleet } : { assessment, fleet };
 }
