@@ -46,7 +46,7 @@ const claims = [
   {
     title: 'It says what it does not do',
     link: { href: '/compare/', label: 'Where it fits' },
-    text: "The linter checks each device file. The consistency review compares selected settings across saved IOS and IOS XE captures. SentriFlow leaves network modelling, routing simulation and compliance certification to other tools.",
+    text: "The linter checks each device file. The consistency review compares declared settings across saved captures on six platforms, with peer groups for sites, roles or inventory membership. SentriFlow leaves network modelling, routing simulation and compliance certification to other tools.",
   },
 ];
 const ciHref = CI_PAGE ? '/ci/' : links.docsCi;
@@ -96,7 +96,7 @@ const jsonLd = [
 <section class="section" id="configuration-consistency" aria-labelledby="consistency-h"><div class="wrap">
   <div class="section-head">
     <h2 id="consistency-h">Find differences across device configurations</h2>
-    <p class="lede">Compare declared NTP, DNS, syslog and AAA endpoints within each supported platform. Cisco IOS and IOS XE reviews also include inbound VTY ACLs.</p>
+    <p class="lede">Compare declared endpoints and management settings within peer groups on each supported platform. Review differences in notices, SSH, AAA methods, session timeouts and SNMP security. Cisco IOS and IOS XE also include inbound VTY ACLs.</p>
   </div>
   <div class="split">
     <div class="file fleet-example">
@@ -112,7 +112,7 @@ const jsonLd = [
     </div>
     <div class="way">
       <h3>Review the evidence locally</h3>
-      <p>Open <strong>Consistency</strong> in the SentriFlow sidebar. Inspect each observed set, follow evidence to the source and export an HTML or Excel report. Save approved settings for a platform as a JSON policy to enforce in CI.</p>
+      <p>Open <strong>Consistency</strong> in the SentriFlow sidebar. Inspect each observed set and follow evidence to the source. In a trusted local workspace, compare notice variants side by side. Export an HTML or Excel report or save platform defaults and peer-group overrides as a JSON policy to enforce in CI.</p>
       <div class="hero-cta">
         <a class="btn btn-primary" href={links.docsConsistency}>VS Code walkthrough</a>
         <a class="btn btn-quiet" href={links.docsConsistencyCli}>CLI guide</a>

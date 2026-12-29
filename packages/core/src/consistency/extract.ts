@@ -2,7 +2,9 @@ import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { consistencyDimensions, isConsistencyVendor, type ConsistencyDimension, type ConsistencyProfile } from './types';
 import { aaaEndpoint, host, identifier, ipAddress, numberIn } from './endpoints';
+import type { NoticeObserver } from './notices';
 import { FleetEvidence } from './evidence';
+import { extractSwitchAccess } from './switch-access';
 import { extractSwitch } from './switches';
 import { extractRouterOS } from './routeros';
 import { extractJunos } from './junos';
@@ -313,10 +315,10 @@ function configuredHostname(document: ConfigDocument): string | undefined {
 }
 
 /** Project explicit settings from a parsed capture using its own platform semantics. */
-export function extractConsistency(document: ConfigDocument, vendorId: string): ConsistencyProfile | undefined {
+export function extractConsistency(document: ConfigDocument, vendorId: string, observeNotice?: NoticeObserver): ConsistencyProfile | undefined {
   if (!isConsistencyVendor(vendorId) || (document.vendor && document.vendor.id !== vendorId)) return undefined;
   const dimensions = consistencyDimensions(vendorId);
-  const evidence = new FleetEvidence(vendorId);
+  const evidence = new FleetEvidence(vendorId, observeNotice);
   const first = document.firstStatement();
   const coverageReason = first?.source === 'snippet' || document.startLine
     ? 'Capture is a snippet or starts after the first configuration line.'
@@ -334,6 +336,9 @@ export function extractConsistency(document: ConfigDocument, vendorId: string): 
     const lines = [...warningLines].sort((a, b) => a - b);
     for (const dimension of dimensions) evidence.record(dimension, coverageReason, lines);
     return evidence.finish();
+  }
+  if (vendorId === 'cisco-ios' || vendorId === 'arista-eos' || vendorId === 'cisco-nxos') {
+    if (extractSwitchAccess(document, evidence)) return evidence.finish();
   }
   switch (vendorId) {
     case 'cisco-ios': return extractIos(document, evidence);

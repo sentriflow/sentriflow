@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-29
+
+### Added
+
+- Group peers from capture paths, configured hostnames or explicit inventory metadata. Parse and evaluate version 2 policies with platform defaults, group overrides and per-group notice modes.
+- Extract platform-specific management notices, banner display modes, SSH settings, AAA methods, session timeouts and SNMP security. Report explicit declarations and one-based evidence without exporting notice text, credentials or SNMP identities.
+- Compare exact notice fingerprints or templates that allow the configured hostname, selected field values or both to vary. Version 1 policy evaluation reads the selected mode from the approved fingerprint.
+
 ## [0.28.0] - 2026-12-29
 
 ### Added

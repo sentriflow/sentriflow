@@ -1,5 +1,6 @@
+import { displayConsistencyValue } from './notices';
 import type { ConsistencyPolicyResult } from './policy';
-import { consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor } from './types';
+import { implicitAccessSetting, consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor, isNoticeDimension, type NoticeMode, type NoticeModes, type NoticePreferences } from './types';
 import type {
   ConsistencyCheck, ConsistencyDevice, ConsistencyDimension, ConsistencyGroup,
   ConsistencyProfile, ConsistencyReport,
@@ -14,7 +15,7 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function checkSetting(peers: Peer[], dimension: ConsistencyDimension): ConsistencyCheck {
+function checkSetting(peers: Peer[], dimension: ConsistencyDimension, mode?: NoticeMode): ConsistencyCheck {
   const unknown: string[] = [];
   const unassessed: ConsistencyCheck['unassessed'] = [];
   const vtyIssues: NonNullable<ConsistencyCheck['vtyIssues']> = [];
@@ -37,7 +38,13 @@ function checkSetting(peers: Peer[], dimension: ConsistencyDimension): Consisten
       });
       continue;
     }
-    const values = [...new Set(observation.values)].sort();
+    const noticeKey = mode && observation.noticeKeys?.[mode];
+    if (mode && mode !== 'exact' && observation.values.length && !noticeKey) {
+      unknown.push(deviceId);
+      unassessed.push({ deviceId, reason: 'The selected notice comparison is unavailable.', lines: observation.lines });
+      continue;
+    }
+    const values = noticeKey ? [noticeKey] : [...new Set(observation.values)].sort();
     const key = JSON.stringify(values);
     const variant = votes.get(key) ?? { values, devices: [] };
     variant.devices.push({ deviceId, lines: sortedLines(observation.lines) });
@@ -52,7 +59,7 @@ function checkSetting(peers: Peer[], dimension: ConsistencyDimension): Consisten
     .map(([value, count]) => ({ value, count }));
   const compared = peers.length - unknown.length;
   const base = {
-    dimension, compared, unknown, variants, frequencies, unassessed,
+    dimension, ...(mode ? { noticeMode: mode } : {}), compared, unknown, variants, frequencies, unassessed,
     ...(vtyIssues.length ? { vtyIssues } : {}),
   };
   if (compared < 3) return { ...base, status: 'insufficient', outliers: [] };
@@ -76,7 +83,7 @@ function sortedLines(lines: number[]): number[] {
 }
 
 /** Caller supplies a unique ID for each distinct capture and an optional peer group. */
-export function analyzeConsistency(devices: readonly ConsistencyDevice[]): ConsistencyReport {
+export function analyzeConsistency(devices: readonly ConsistencyDevice[], preferences: NoticePreferences | ((vendor: string, group: string) => NoticeModes | undefined) = {}): ConsistencyReport {
   const buckets = new Map<string, { group: string; vendor: string; peers: Peer[] }>();
   const excluded: ConsistencyReport['excluded'] = [];
   const seen = new Set<string>();
@@ -101,10 +108,16 @@ export function analyzeConsistency(devices: readonly ConsistencyDevice[]): Consi
   }
   const groups: ConsistencyGroup[] = [];
   for (const { vendor, group, peers } of buckets.values()) {
+    const modes = typeof preferences === 'function' ? preferences(vendor, group) :
+      isConsistencyVendor(vendor) ? preferences[vendor] : undefined;
     peers.sort((a, b) => compare(a.deviceId, b.deviceId));
     groups.push({
       vendor, group, devices: peers.length,
-      checks: consistencyDimensions(vendor).map((key) => checkSetting(peers, key)),
+      // Older library callers can still supply endpoint-only profiles.
+      checks: consistencyDimensions(vendor)
+        .filter(key => peers.some(peer => peer.profile[key] !== undefined))
+        .map(key => checkSetting(peers, key, isNoticeDimension(key) ?
+          modes?.[key] ?? 'exact' : undefined)),
     });
   }
   groups.sort((a, b) => compare(a.group, b.group) || compare(a.vendor, b.vendor));
@@ -118,8 +131,8 @@ function label(value: string): string {
     '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
-function setting(values: string[]): string {
-  return values.length ? values.map(label).join(', ') : 'no explicit setting';
+function setting(values: string[], dimension: ConsistencyDimension): string {
+  return values.length ? values.map(value => label(displayConsistencyValue(dimension, value))).join(', ') : 'no explicit setting';
 }
 
 function sourceLines(lines: number[]): string {
@@ -135,13 +148,14 @@ export function formatConsistency({ groups, excluded }: ConsistencyReport): stri
   if (!groups.length) lines.push('No eligible peers.');
   for (const { group, vendor, devices, checks } of groups) {
     lines.push('', `Group ${label(group)} · ${label(vendor)} · ${devices} eligible`);
-    for (const { dimension, compared, majority, outliers, variants, frequencies, unassessed, vtyIssues } of checks) {
+    for (const check of checks) {
+      const { dimension, compared, majority, outliers, variants, frequencies, unassessed, vtyIssues } = check;
       const name = consistencyLabels[dimension];
       if (majority) {
         const status = outliers.length
           ? `${outliers.length} outlier${outliers.length === 1 ? '' : 's'}`
           : vtyIssues?.length ? 'identical bindings' : 'consistent';
-        lines.push(`  ${name}: majority, ${majority.count}/${compared} agree (${status}) — ${setting(majority.values)}`);
+        lines.push(`  ${name}: majority, ${majority.count}/${compared} agree (${status}) — ${setting(majority.values, dimension)}`);
       } else {
         const reason = compared < 3 ? 'insufficient evidence' : 'no majority';
         lines.push(`  ${name}: ${reason} (${compared} comparable)`);
@@ -158,15 +172,15 @@ export function formatConsistency({ groups, excluded }: ConsistencyReport): stri
           }
         }
       }
-      for (const variant of variants) {
-        lines.push(`    Variant ${variant.devices.length}/${compared} — ${setting(variant.values)}`);
+      for (const variant of implicitAccessSetting(check) ? [] : variants) {
+        lines.push(`    Variant ${variant.devices.length}/${compared} — ${setting(variant.values, dimension)}`);
         for (const peer of variant.devices) {
-          lines.push(`      ${label(peer.deviceId)}${sourceLines(peer.lines)} — ${setting(variant.values)}`);
+          lines.push(`      ${label(peer.deviceId)}${sourceLines(peer.lines)} — ${setting(variant.values, dimension)}`);
         }
       }
       if (frequencies.length) {
         lines.push('    Individual setting frequencies among comparable peers');
-        for (const { value, count } of frequencies) lines.push(`      ${label(value)} — ${count}/${compared}`);
+        for (const { value, count } of frequencies) lines.push(`      ${label(displayConsistencyValue(dimension, value))} — ${count}/${compared}`);
       }
       for (const { deviceId, reason, lines: source } of unassessed) {
         lines.push(`    Could not interpret ${label(deviceId)}${sourceLines(source)} — ${label(reason)}`);
@@ -183,10 +197,10 @@ export function formatConsistency({ groups, excluded }: ConsistencyReport): stri
 export function formatConsistencyPolicy(result: ConsistencyPolicyResult): string {
   const lines = [`Configuration consistency policy · ${result.status} · ${isConsistencyVendor(result.vendor) ? consistencyVendors[result.vendor] : label(result.vendor)}`];
   for (const [dimension, expected] of Object.entries(result.expected)) {
-    lines.push(`  Expected ${consistencyLabels[dimension as ConsistencyDimension]} — ${setting(expected)}`);
+    lines.push(`  Expected ${consistencyLabels[dimension as ConsistencyDimension]} — ${setting(expected, dimension as ConsistencyDimension)}`);
   }
   for (const { group, deviceId, dimension, actual, lines: source } of result.mismatches) {
-    lines.push(`  Mismatch in ${label(group)} · ${label(deviceId)}${sourceLines(source)} · ${consistencyLabels[dimension]} — observed ${setting(actual)}`);
+    lines.push(`  Mismatch in ${label(group)} · ${label(deviceId)}${sourceLines(source)} · ${consistencyLabels[dimension]} — observed ${setting(actual, dimension)}`);
   }
   for (const { group, deviceId, dimension, reason, lines: source } of result.unassessed) {
     const details = [

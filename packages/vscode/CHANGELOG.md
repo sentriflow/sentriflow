@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0]
+
+### Added
+
+- Preview peer membership before applying a grouping method. Review platform defaults and peer-group overrides, then import or export the full grouping and expectations as a version 2 policy.
+- Review declared management notices, SSH, AAA methods, session timeouts and SNMP security where supported. Open notice variants side by side in a trusted local workspace and approve an exact or template-based fingerprint with **Set as expected**.
+- Keep new management settings with only empty observations out of policies filled from fleet majorities. Explicit expectations of absence remain available.
+
 ## [0.21.0]
 
 ### Added

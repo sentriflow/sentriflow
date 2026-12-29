@@ -437,3 +437,35 @@ test.skipIf(process.platform === 'win32')('joins fleet evidence to its canonical
   expect(anonymised).toContain(`<li>${linkedDevice}<span class="meta">Source line 5</span></li>`);
   expect(anonymised).not.toMatch(/<li>F\d+|Linked-edge|Direct-edge|outside-linked-fleet|edge\.cfg/);
 }, 30000);
+
+test('publishes a restricted fleet report for an incomplete version 2 policy', () => {
+  const folder = join(root, 'peer-policy-captures');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'peer-hidden.cfg'), 'version 17.9\nhostname private-campus-01\nntp server 192.0.2.32\nend\n');
+  writeFileSync(join(root, 'peer-report-inventory.json'), JSON.stringify({ devices: [
+    { path: 'peer-hidden.cfg', deviceId: 'private-inventory-id', site: 'private-campus' },
+  ] }));
+  writeFileSync(join(root, 'peer-report-policy.json'), JSON.stringify({
+    version: 2, grouping: { by: 'site' }, platforms: {
+      'cisco-ios': { expected: { ntp: [] }, groups: {
+        'private-campus': { ntp: ['192.0.2.32'] },
+        'private-absent': { ntp: ['192.0.2.99'] },
+      } },
+    },
+  }));
+  const result = run([
+    '-D', 'peer-policy-captures', '-v', 'cisco-ios', '--quiet', '--fail-on', 'never',
+    '--inventory', 'peer-report-inventory.json', '--consistency-policy', 'peer-report-policy.json',
+    '--report', 'peer-policy-report', '--report-scope', 'consistency', '--report-audience', 'anonymised',
+  ]);
+  expect(result.code).toBe(2);
+  expect(JSON.parse(result.stdout).consistencyPolicy).toMatchObject({
+    status: 'incomplete', mismatches: [],
+    unassessed: [{ vendor: 'cisco-ios', group: 'private-absent' }],
+  });
+  const report = html('peer-policy-report');
+  expect(report).toContain('Grouped by site');
+  expect(report).toContain('Group override');
+  expect(report).toContain('No eligible group');
+  expect(report).not.toMatch(/private-campus|private-absent|peer-hidden|private-inventory-id|192\.0\.2/);
+}, 30000);

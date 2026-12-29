@@ -1,4 +1,8 @@
 import { expect, test } from 'bun:test';
+import { strFromU8, unzipSync } from 'fflate/browser';
+import { analyzePeerPolicy, parsePeerPolicy } from '../../core/src/consistency/peer-policy';
+import { renderFleetHtml } from '../src/fleet-html';
+import { renderFleetXlsx } from '../src/xlsx';
 import { analyzeConsistency } from '../../core/src/consistency/analyze';
 import { compareConsistencyCheck, evaluateConsistencyPolicy } from '../../core/src/consistency/policy';
 import type { ConsistencyDevice, ConsistencyProfile } from '../../core/src/consistency/types';
@@ -205,4 +209,91 @@ test('an unknown group supplied to the reporting API cannot silently pass a plat
     expectedByVendor: { 'cisco-ios': { ntp: ['192.0.2.11'] } } });
   expect(result.policyStatus).toBe('Incomplete');
   expect(result.mismatchDevices).toBe(0);
+});
+
+test('all-absent access controls stay in the summary without duplicating gaps until required', () => {
+  const peers = ['a', 'b', 'c'].map(id => peer(id, true));
+  for (const device of peers) device.profile!.loginBanner = { values: [], lines: [] };
+  const report = analyzeConsistency(peers);
+  const advisory = buildFleetReport({ report, audience: 'internal' });
+  expect(advisory.summary.find(item => item.setting === 'Login banner')).toMatchObject({ compared: 3, gapDevices: 0 });
+  const enforced = buildFleetReport({ report, audience: 'internal', expected: { loginBanner: ['sha256:' + 'a'.repeat(64)] } });
+  expect(enforced.summary.find(item => item.setting === 'Login banner')).toMatchObject({ mismatches: 3, gapDevices: 3 });
+  expect(JSON.stringify(enforced)).not.toContain('a'.repeat(64));
+});
+
+test('reports effective group expectations and absent scope without leaking restricted evidence', () => {
+  const peers = [
+    peer('PRIVATE-DEVICE-a', true, 'PRIVATE-EAST'),
+    peer('PRIVATE-DEVICE-b', false, 'PRIVATE-WEST'),
+    peer('PRIVATE-DEVICE-c', true, 'PRIVATE-WEST'),
+    { ...peer('PRIVATE-DEVICE-d', true, 'PRIVATE-WEST'), excluded: 'PRIVATE-STALE-CAPTURE' },
+  ];
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 2, grouping: { by: 'inventory' },
+    platforms: {
+      'cisco-ios': {
+        expected: { ntp: ['192.0.2.11'], dns: [] },
+        groups: {
+          'PRIVATE-WEST': { ntp: [] },
+          'PRIVATE-ABSENT': { ntp: ['192.0.2.99'] },
+        },
+      },
+    },
+  }));
+  const report = analyzePeerPolicy(peers, policy);
+  const workbookText = (fleet: ReturnType<typeof buildFleetReport>) =>
+    Object.entries(unzipSync(renderFleetXlsx(fleet))).filter(([path]) => path.endsWith('.xml'))
+      .map(([, xml]) => strFromU8(xml)).join(' ');
+  for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+    const fleet = buildFleetReport({ report, peerPolicy: policy, audience });
+    expect(fleet).toMatchObject({
+      groups: 2, grouping: 'Inventory', devices: 3, excluded: 1, expectedSettings: 6,
+      policyStatus: 'Incomplete', mismatchDevices: 2,
+    });
+    const ntp = fleet.summary.filter(row => row.setting === 'NTP servers');
+    expect(ntp).toEqual(expect.arrayContaining([
+      expect.objectContaining({ matches: 1, mismatches: 0, expectationSource: 'Platform default' }),
+      expect.objectContaining({ matches: 0, mismatches: 2, expectationSource: 'Group override', expected: 'No explicit setting' }),
+      expect.objectContaining({ devices: 0, compared: 0, expectationSource: 'Group override', status: 'Insufficient evidence' }),
+    ]));
+    const html = renderFleetHtml(fleet);
+    const xml = workbookText(fleet);
+    for (const artifact of [html, xml]) {
+      expect(artifact).toContain('Grouped by');
+      expect(artifact).toContain('Group override');
+      expect(artifact).toContain('Incomplete');
+      if (audience === 'internal') {
+        expect(artifact).toContain('PRIVATE-ABSENT');
+        expect(artifact).toContain('192.0.2.99');
+      } else {
+        expect(artifact).not.toMatch(/PRIVATE-|192\.0\.2|SENSITIVE/);
+        expect(artifact).toContain('No eligible group');
+      }
+    }
+  }
+});
+
+test('version 2 treats discovery warnings as incomplete even when observed checks match', () => {
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 2, grouping: { by: 'platform' }, platforms: { 'cisco-ios': { expected: { ntp: ['192.0.2.11'] } } },
+  }));
+  const report = analyzePeerPolicy([peer('a', true), peer('b', true)], policy);
+  const fleet = buildFleetReport({ report, peerPolicy: policy, audience: 'internal', discoveryWarnings: 1 });
+  expect(fleet).toMatchObject({ policyStatus: 'Incomplete', discoveryWarnings: 1, mismatchDevices: 0 });
+  expect(fleet.summary.find(row => row.setting === 'NTP servers')).toMatchObject({ matches: 2, mismatches: 0 });
+});
+
+test('shows requested settings when a comparison is unavailable in an eligible group', () => {
+  const full = analyzeConsistency([peer('a', true), peer('b', true)]);
+  const report = {
+    ...full,
+    groups: full.groups.map(group => ({ ...group, checks: group.checks.filter(check => check.dimension !== 'ntp') })),
+  };
+  const fleet = buildFleetReport({ report, audience: 'internal', expected: { ntp: ['192.0.2.11'] } });
+  expect(fleet).toMatchObject({ policyStatus: 'Incomplete', gapDevices: 2 });
+  expect(fleet.summary.find(row => row.setting === 'NTP servers')).toMatchObject({
+    devices: 2, compared: 0, unassessed: 2, status: 'Insufficient evidence', expected: '192.0.2.11', gapDevices: 2,
+  });
+  expect(fleet.gaps.filter(gap => gap.setting === 'NTP servers').map(gap => gap.kind)).toEqual(['Unassessed', 'Unassessed']);
 });

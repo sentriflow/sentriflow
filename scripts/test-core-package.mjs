@@ -1,7 +1,7 @@
 // Exercise the actual npm tarball outside workspace resolution, including every public helper.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -40,7 +40,12 @@ try {
       else assert.ok(Object.keys(await import(specifier)).length, specifier);
     }
   `], { cwd: consumer, stdio: 'inherit' });
-  console.log('Verified all core exports on', process.version);
+  // Published type entries reference source files. Check consumer imports without workspace devDependencies.
+  writeFileSync(join(consumer, 'example.ts'), "import { extractConsistency, noticeKeysFor } from '@sentriflow/core'; void [extractConsistency, noticeKeysFor];");
+  execFileSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck',
+    '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'esnext', 'example.ts'],
+    { cwd: consumer, stdio: 'inherit' });
+  console.log('Verified core types and all exports on', process.version);
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }

@@ -13,7 +13,7 @@ export class SentriflowError extends Error {
     super(message);
     this.name = 'SentriflowError';
     // Maintains proper stack trace for where error was thrown (V8 only)
-    if (Error.captureStackTrace) {
+    if ('captureStackTrace' in Error && typeof Error.captureStackTrace === 'function') {
       Error.captureStackTrace(this, this.constructor);
     }
   }

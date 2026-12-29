@@ -1,4 +1,4 @@
-import { RuleEngine } from '@sentriflow/core';
+import { consistencyDimensions, RuleEngine } from '@sentriflow/core';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -279,6 +279,71 @@ afterEach(() => {
 });
 
 describe('configuration consistency Explorer review', () => {
+  it('regroups notices locally, exports fingerprints and restores the policy mode after import', async () => {
+    const { scan, captures, alpha, beta, gamma, action, report, save, open, acceptImport, command, updates } = setup();
+    for (const [host, file] of [['alpha', alpha], ['beta', beta], ['gamma', gamma]] as const) {
+      const text = captures.get(file.path)!.replace('\nend', '\nbanner login ^C\nPrivate text for ' + host +
+        '\nSite: ' + (host === 'gamma' ? 'East' : 'West') + '\n^C\nend');
+      captures.set(file.path, text);
+      writeFileSync(file.path, text);
+    }
+    await scan();
+    const dimension = 'loginBanner';
+    const check = () => report().report.groups[0]!.checks.find(check => check.dimension === dimension)!;
+    expect(check().variants).toHaveLength(3);
+    const initial = report().expectationsRevision;
+    await action('setNoticeMode', { dimension, mode: 'wildcard' });
+    await action('setNoticeMode', { dimension: 'ntp', mode: 'hostname' });
+    expect(report().expectationsRevision).toBe(initial);
+    await action('setNoticeMode', { dimension, mode: 'hostname' });
+    expect(check().majority?.count).toBe(2);
+    await action('choose', { dimension, variant: 1, expectationsRevision: initial });
+    expect(report().expected).toEqual({});
+    await action('setNoticeMode', { dimension, mode: 'hostname+fields' });
+    expect(check().majority?.count).toBe(3);
+    await action('choose', { dimension, variant: 0 });
+    await action('setNoticeMode', { dimension, mode: 'exact' });
+    expect(check().noticeMode).toBe('hostname+fields');
+    expect(report().expected.loginBanner?.[0]).toMatch(/^sha256\+hostname\+fields:[a-f0-9]{64}$/);
+    await action('export', { mode: 'selected' });
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual(report().expected);
+    await action('remove', { dimension });
+    await action('setNoticeMode', { dimension, mode: 'exact' });
+    expect(check().variants).toHaveLength(3);
+    open.selection = [save.target];
+    acceptImport();
+    await command('importConsistencyPolicy');
+    expect(check().noticeMode).toBe('hostname+fields');
+    expect(report().policyMatches?.loginBanner?.matches).toBe(3);
+    expect(JSON.stringify([updates, output])).not.toContain('Private text');
+    notification.answer = (_text, choices) => choices.find(item => item === 'Detach policy');
+    await action('detach');
+    expect(check().variants).toHaveLength(3);
+  });
+
+  it('refuses stale, untrusted and out-of-range local notice requests', async () => {
+    const { scan, action, alpha, captures } = setup({ editSource: true });
+    const text = captures.get(alpha.path)!.replace('\nend', '\nbanner login #Private warning#\nend');
+    captures.set(alpha.path, text);
+    writeFileSync(alpha.path, text);
+    await scan();
+    const opened: string[] = [];
+    patch(fake.workspace, 'openTextDocument', async (file: Uri) => {
+      opened.push(file.path);
+      return { getText: () => text + '\n' };
+    });
+    const fields = { dimension: 'loginBanner', variant: 1 };
+    await action('viewNotice', { ...fields, variant: -1 });
+    await action('compareNotice', { ...fields, base: 1 });
+    await action('viewNotice', { ...fields, revision: -1 });
+    expect(opened).toEqual([]);
+    await action('viewNotice', fields);
+    expect(opened).toEqual([alpha.path]);
+    patch(fake.workspace, 'isTrusted', false);
+    await action('viewNotice', fields);
+    expect(opened).toHaveLength(1);
+  });
+
   it('checks a selected folder and counts an overlapping file only once', async () => {
     const { folder, alpha, scan, roots } = setup();
     const payload = await scan(folder, [folder, alpha, alpha]);
@@ -306,7 +371,7 @@ describe('configuration consistency Explorer review', () => {
     const initial = await scan();
     expect(initial.report.groups.map(group => [group.vendor, group.devices])).toEqual([['arista-eos', 3], ['cisco-ios', 3]]);
     expect(initial.activeVendor).toBe('arista-eos');
-    expect(initial.report.groups[0]?.checks.map(check => check.dimension)).toEqual(['ntp', 'dns', 'syslog', 'aaa']);
+    expect(initial.report.groups[0]?.checks.map(check => check.dimension)).toEqual(consistencyDimensions(initial.report.groups[0]!.vendor));
     const items = await roots();
     expect(items?.map(item => item.label)).toEqual(['Arista EOS', 'Cisco IOS / IOS XE', 'Excluded captures']);
     const ntp = items?.[0]?.children?.().find(item => item.label === 'NTP servers');
@@ -1455,5 +1520,145 @@ describe('configuration consistency report export', () => {
     await action('exportReport');
     expect(existsSync(save.target.path)).toBe(false);
     expect(messages.at(-1)?.text).toContain('.html extension');
+  });
+});
+
+describe('peer grouping and scoped policy review', () => {
+  const membership = [
+    { path: 'alpha.cfg', peerGroup: 'East' }, { path: 'beta.cfg', peerGroup: 'East' },
+    { path: 'gamma.cfg', peerGroup: 'West' },
+  ];
+  async function inventoryReview() {
+    const fixture = setup();
+    await fixture.scan();
+    const file = uri(join(fixture.root, 'inventory.json'));
+    writeFileSync(file.path, JSON.stringify({ devices: membership }));
+    fixture.open.selection = [file];
+    await fixture.action('loadInventory', { by: 'inventory', requestId: 10 });
+    expect(fixture.report()).toMatchObject({ type: 'groupPreview', canApply: true, hasInventory: true });
+    await fixture.action('applyGroups', { requestId: 10 });
+    return fixture;
+  }
+
+  it('previews saved-capture membership, isolates overrides and restores platform defaults without a second scan', async () => {
+    const { report, action, save, roots } = await inventoryReview();
+    expect(report().report.groups.map(item => [item.group, item.devices])).toEqual([['East', 2], ['West', 1]]);
+    expect(report().report.excluded.map(item => item.deviceId)).toEqual(['peers/empty.cfg']);
+    expect((await roots())?.map(item => item.label)).toEqual(['Cisco IOS / IOS XE · East', 'Cisco IOS / IOS XE · West', 'Excluded captures']);
+    const original = report().expectationsRevision;
+    await action('expectationScope', { scopeMode: 'platform' });
+    await action('choose', { dimension: 'ntp', variant: 0, scopeMode: 'platform' });
+    expect(report().expected.ntp).toEqual(['192.0.2.10']);
+    await action('selectGroup', { group: 'West' });
+    expect(report().policyMatches?.ntp?.mismatches).toBe(1);
+    await action('choose', { dimension: 'ntp', variant: 0, scopeMode: 'platform' });
+    await action('choose', { dimension: 'ntp', variant: 0, scopeMode: 'group', expectationsRevision: original });
+    expect(report().expected.ntp).toEqual(['192.0.2.10']);
+    await action('choose', { dimension: 'ntp', variant: 0, scopeMode: 'group' });
+    expect(report()).toMatchObject({ overridden: ['ntp'], expected: { ntp: ['192.0.2.20'] } });
+    await action('selectGroup', { group: 'East' });
+    expect(report()).toMatchObject({ inherited: ['ntp'], expected: { ntp: ['192.0.2.10'] } });
+    expect(reached).toHaveLength(4);
+    await action('previewPeerExport', { requestId: 14, mode: 'merged' });
+    await action('export', { requestId: 13, mode: 'merged' });
+    expect(save.calls).toBe(0);
+    await action('export', { requestId: 14, mode: 'merged' });
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8'))).toEqual({
+      version: 2, grouping: { by: 'inventory', members: membership },
+      platforms: { 'cisco-ios': { expected: { ntp: ['192.0.2.10'] }, groups: { West: { ntp: ['192.0.2.20'] } } } },
+    });
+    await action('selectGroup', { group: 'West' });
+    await action('remove', { dimension: 'ntp', scopeMode: 'group' });
+    expect(report()).toMatchObject({ overridden: [], inherited: ['ntp'], expected: { ntp: ['192.0.2.10'] } });
+    output.length = 0;
+    await action('refresh');
+    expect(output.join('\n')).toContain('West');
+    expect(output.join('\n')).toContain('East');
+    expect(output.join('\n')).not.toContain('Explorer selection');
+  });
+
+  it('applies only a fresh preview, requires trust and preserves embedded membership on platform grouping', async () => {
+    const { action, report, save, open } = await inventoryReview();
+    const state = report();
+    await action('previewGroups', { by: 'directory', requestId: 20 });
+    await action('previewGroups', { by: 'platform', requestId: 21 });
+    await action('applyGroups', { requestId: 20 });
+    expect(report()).toMatchObject({ type: 'groupPreview', requestId: 21 });
+    await action('applyGroups', { requestId: 21 });
+    expect(report()).toMatchObject({ peerMode: true, grouping: { by: 'platform' } });
+    await action('previewPeerExport', { requestId: 22, mode: 'selected' });
+    await action('export', { requestId: 22, mode: 'selected' });
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8'))).toEqual({
+      version: 2, grouping: { by: 'platform', members: membership }, platforms: {},
+    });
+    await action('previewGroups', { by: 'platform', clearInventory: true, requestId: 23 });
+    const before = open.calls.length;
+    patch(fake.workspace, 'isTrusted', false);
+    await action('applyGroups', { requestId: 23 });
+    await action('loadInventory', { by: 'inventory', requestId: 24 });
+    expect(open.calls).toHaveLength(before);
+    expect(report()).toMatchObject({ type: 'groupPreview', canApply: false });
+    expect(report().revision).toBe(state.revision + 1);
+  });
+
+  it('imports v2 for an exact selection, preserves restrictive directory membership and detaches on request', async () => {
+    const { scan, report, activate, command, open, root, action, workspaceData } = setup();
+    await scan();
+    const file = uri(join(root, 'grouped.json'));
+    const grouping = { by: 'directory', members: membership.slice(0, 2) };
+    const platforms = { 'cisco-ios': { expected: { ntp: ['192.0.2.20'] }, groups: { '.': { ntp: ['192.0.2.10'] } } } };
+    writeFileSync(file.path, JSON.stringify({ version: 2, grouping, platforms }));
+    open.selection = [file];
+    quickPick.answer = items => items.find(item => item.mode === 'selection');
+    notification.answer = (_text, choices) => choices.find(item => ['Apply policy', 'Apply groups', 'Detach policy'].includes(item));
+    await command('importConsistencyPolicy');
+    expect(workspaceData.size).toBe(1);
+    expect(report()).toMatchObject({ activeGroup: '.', peerFile: { modified: false }, overridden: ['ntp'] });
+    expect(report().policyMatches?.ntp?.matches).toBe(2);
+    await action('previewGroups', { by: 'directory', requestId: 11 });
+    expect(report()).toMatchObject({ hasInventory: true, hasOverrides: false });
+    await action('applyGroups', { requestId: 11 });
+    expect(report().report.groups[0]?.devices).toBe(2);
+    activate();
+    await scan();
+    expect(report().policyMatches?.ntp?.matches).toBe(2);
+    await action('detach');
+    expect(workspaceData.size).toBe(0);
+    expect(report()).toMatchObject({ peerMode: false, expected: {} });
+    expect(report().report.groups[0]?.devices).toBe(3);
+  });
+
+  it('retains a loaded inventory while editing an invalid pattern and removes it only explicitly', async () => {
+    const { action, scan, open, root, report } = setup();
+    await scan();
+    const file = uri(join(root, 'inventory.json'));
+    writeFileSync(file.path, JSON.stringify({ devices: membership.slice(0, 2) }));
+    open.selection = [file];
+    await action('loadInventory', { by: 'inventory', requestId: 1 });
+    await action('previewGroups', { by: 'hostname', patterns: [{ pattern: '', group: '' }], requestId: 2 });
+    expect(report()).toMatchObject({ canApply: false, hasInventory: true });
+    await action('previewGroups', { by: 'hostname', patterns: [{ pattern: '*', group: 'Lab' }], requestId: 3 });
+    await action('applyGroups', { requestId: 3 });
+    expect(report().report.groups[0]?.devices).toBe(2);
+    await action('previewGroups', { by: 'hostname', clearInventory: true, requestId: 4 });
+    await action('applyGroups', { requestId: 4 });
+    expect(report().report.groups[0]?.devices).toBe(3);
+  });
+
+  it('will not apply a changed or invalid preview, or permit a forged group to receive a vote', async () => {
+    const { action, report, scan } = setup();
+    await scan();
+    await action('previewGroups', { by: 'hostname', requestId: 1, patterns: [{ pattern: 'a*', group: 'A' }, { pattern: '*', group: 'All' }] });
+    expect(report()).toMatchObject({ type: 'groupPreview', canApply: true });
+    await action('previewGroups', { by: 'hostname', requestId: 2, patterns: [{ pattern: '[^x]', group: 'A' }] });
+    await action('applyGroups', { requestId: 1 });
+    expect(report()).toMatchObject({ type: 'groupPreview', canApply: false });
+    await action('previewGroups', { by: 'hostname', requestId: 3, patterns: [{ pattern: 'a*', group: 'A' }, { pattern: '*', group: 'All' }] });
+    await action('applyGroups', { requestId: 3 });
+    expect(report().report.groups).toHaveLength(1);
+    expect(report().report.groups[0]?.devices).toBe(2);
+    expect(report().report.excluded.some(row => row.deviceId.endsWith('alpha.cfg'))).toBe(true);
+    await action('selectGroup', { group: '__proto__' });
+    expect(report()).toMatchObject({ activeGroup: 'All' });
   });
 });

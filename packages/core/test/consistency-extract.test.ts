@@ -39,7 +39,7 @@ describe('IOS consistency evidence', () => {
       ' ipv6 access-class VTY6 out',
     );
 
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       hostname: 'sample-router',
       ntp: { values: ['time.example vrf Mgmt'], lines: [2, 3] },
       dns: { values: ['192.0.2.53 vrf Mgmt', '2001:db8:0:0:0:0:0:53 vrf Mgmt'], lines: [4] },
@@ -145,7 +145,7 @@ describe('IOS consistency evidence', () => {
       'line vty 0 4',
       ' access-class VTY out',
     );
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       ntp: empty, dns: empty, syslog: empty, aaa: empty, managementAcl: empty,
       vtyIssues: [{ kind: 'missing', range: '0-4', reason: 'VTY 0–4 has no inbound access-class.', lines: [16] }],
     });
@@ -164,7 +164,7 @@ describe('IOS consistency evidence', () => {
       'aaa group server radius RAD',
       ' server-private 192.0.2.4 auth-port 65536 key synthetic-private-secret',
     );
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       ntp: null, dns: null, syslog: null, aaa: null, managementAcl: null,
       issues: {
         ntp: { reason: 'Ambiguous placement of the setting.', lines: [2] },
@@ -221,7 +221,7 @@ describe('IOS consistency evidence', () => {
     const settings = ['hostname Switch-01', 'ntp server 192.0.2.10', 'ip name-server 192.0.2.11',
       'logging host 192.0.2.12', 'tacacs-server host 192.0.2.13'];
 
-    expect(profile(...group, 'snmp-server view EXAMPLE iso included', '!', ...settings)).toEqual({
+    expect(profile(...group, 'snmp-server view EXAMPLE iso included', '!', ...settings)).toMatchObject({
       hostname: 'Switch-01',
       ntp: { values: ['192.0.2.10'], lines: [7] },
       dns: { values: ['192.0.2.11'], lines: [8] },

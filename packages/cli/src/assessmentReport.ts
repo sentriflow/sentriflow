@@ -1,7 +1,8 @@
+import type { PolicyResult } from './consistency';
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
-import { RuleSet, type ConsistencyPolicyResult, type ConsistencyReport, type IRule } from '@sentriflow/core';
+import { RuleSet, type GroupingMethod, type ConsistencyReport, type IRule } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { isFailedEvaluation } from '../../reports/src/evaluation';
 import { renderFleetHtml } from '../../reports/src/fleet-html';
@@ -109,7 +110,8 @@ interface ReportScan {
   maxAgeHours?: number;
   discoveryWarnings?: number;
   consistency?: ConsistencyReport;
-  policyResult?: ConsistencyPolicyResult;
+  policyResult?: PolicyResult;
+  groupBy?: GroupingMethod;
 }
 
 const builtIns = new Set(allRules);
@@ -293,7 +295,9 @@ function reportForScan(request: ReportRequest, scan: ReportScan):
     report: { ...scan.consistency, excluded }, paths, deviceAliases, hostnames, inventoryIds,
     audience: request.audience, generatedAt,
     discoveryWarnings: scan.discoveryWarnings,
-    expectedByVendor: scan.policyResult ? { [scan.policyResult.vendor]: scan.policyResult.expected } : undefined,
+    expectedByVendor: scan.policyResult?.version === 1 ? { [scan.policyResult.vendor]: scan.policyResult.expected } : undefined,
+    peerPolicy: scan.policyResult?.version === 2 ? scan.policyResult : undefined,
+    groupBy: scan.groupBy,
     policyStatus: scan.policyResult?.status,
   });
   return assessment === undefined ? { fleet } : { assessment, fleet };

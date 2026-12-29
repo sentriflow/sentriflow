@@ -1,4 +1,6 @@
-import { consistencyLabels, consistencyDimensions, consistencyVendors, isConsistencyVendor, type ConsistencyVendor, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport } from './types';
+import { consistencyLabels, consistencyDimensions, consistencyVendors, isConsistencyVendor, isEndpointDimension, isNoticeDimension, type ConsistencyVendor, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport } from './types';
+import { noticeModeFor } from './notices';
+import { validAccessValue } from './access-policy';
 import { lastSupportedVty } from './vty-issues';
 import { canonicalAaa, canonicalEndpoint, identifier, numberIn } from './endpoints';
 import { compactVtyBindings } from './extract';
@@ -37,7 +39,7 @@ export interface ConsistencyPolicyResult extends ConsistencyPolicy {
   unassessed: ConsistencyPolicyUnassessed[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -46,7 +48,7 @@ function dimensionsOf(expected: Record<string, unknown>): ConsistencyDimension[]
 }
 
 /** Check object keys after JSON syntax validation, because JSON.parse discards duplicate keys. */
-function rejectDuplicateKeys(json: string): void {
+export function rejectDuplicateKeys(json: string): void {
   const keys: Set<string>[] = [];
   for (const [token, name] of json.matchAll(/("(?:\\[\s\S]|[^"\\])*")\s*:|"(?:\\[\s\S]|[^"\\])*"|[{}]/g)) {
     if (token === '{') keys.push(new Set());
@@ -79,19 +81,30 @@ function canonicalVty(values: string[]): string[] | undefined {
 
 function canonicalConsistencyValues(vendor: ConsistencyVendor, dimension: ConsistencyDimension, values: string[]): string[] | undefined {
   if (dimension === 'managementAcl') return canonicalVty(values);
+  if (isNoticeDimension(dimension)) {
+    return values.length <= 1 && values.every(value => noticeModeFor(value)) ? values : undefined;
+  }
+  if (!isEndpointDimension(dimension)) return values.every(value => validAccessValue(vendor, dimension, value)) ? values : undefined;
   const canonical = values.map((value) => dimension === 'aaa' ? canonicalAaa(value, vendor !== 'cisco-ios') : canonicalEndpoint(dimension, value));
   return canonical.every((value): value is string => value !== undefined) ? canonical.sort() : undefined;
 }
 
-/** Parse the declarative platform policy format. Error messages never contain policy values. */
-export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
+export function readPolicyJson(json: string): { source: string; document: unknown } {
   const source = json.replace(/^\uFEFF/, '');
-  let policy: unknown;
   try {
-    policy = JSON.parse(source);
+    return { source, document: JSON.parse(source) };
   } catch {
     throw new ConsistencyPolicyError('Policy must be valid JSON');
   }
+}
+
+/** Parse the declarative platform policy format. Error messages never contain policy values. */
+export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
+  const { source, document } = readPolicyJson(json);
+  return parsePlatformDocument(source, document);
+}
+
+export function parsePlatformDocument(source: string, policy: unknown): ConsistencyPolicy {
   if (!isRecord(policy)) throw new ConsistencyPolicyError('Policy must be an object');
   if (Object.keys(policy).some((key) => !['version', 'vendor', 'expected'].includes(key))) {
     throw new ConsistencyPolicyError('Policy supports only version, vendor and expected keys');
@@ -101,16 +114,22 @@ export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
     throw new ConsistencyPolicyError('Policy vendor must be a supported consistency platform');
   }
   const vendor = policy.vendor;
-  if (!isRecord(policy.expected)) throw new ConsistencyPolicyError('Policy expected must be an object');
-  const dimensions = dimensionsOf(policy.expected);
+  const expected = parseExpected(vendor, policy.expected);
+  rejectDuplicateKeys(source);
+  return { version: 1, vendor, expected };
+}
+
+export function parseExpected(vendor: ConsistencyVendor, input: unknown): ConsistencyPolicy['expected'] {
+  if (!isRecord(input)) throw new ConsistencyPolicyError('Policy expected must be an object');
+  const dimensions = dimensionsOf(input);
   const supported = consistencyDimensions(vendor);
-  if (!dimensions.length || dimensions.length !== Object.keys(policy.expected).length ||
+  if (!dimensions.length || dimensions.length !== Object.keys(input).length ||
       dimensions.some(key => !supported.includes(key))) {
     throw new ConsistencyPolicyError('Policy expected must specify settings supported by this platform: ' + supported.join(', '));
   }
   const expected: ConsistencyPolicy['expected'] = {};
   for (const dimension of dimensions) {
-    const values: unknown = policy.expected[dimension];
+    const values: unknown = input[dimension];
     if (!Array.isArray(values) || !values.every((value): value is string =>
       typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[^\x20-\x7e]/.test(value))) {
       throw new ConsistencyPolicyError(`Policy expected.${dimension} must be an array of normalized setting strings`);
@@ -125,8 +144,7 @@ export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
     }
     expected[dimension] = sorted;
   }
-  rejectDuplicateKeys(source);
-  return { version: 1, vendor, expected };
+  return expected;
 }
 
 export function consistencySetKey(values: readonly string[]): string {
@@ -177,6 +195,10 @@ export function evaluateConsistencyPolicy(report: ConsistencyReport, policy: Con
       const check = checks.find((entry) => entry.dimension === dimension);
       if (!check) {
         unassessed.push({ group, dimension, reason: 'check unavailable', lines: [] });
+        continue;
+      }
+      if (isNoticeDimension(dimension) && expected.length && noticeModeFor(expected[0]!) !== check.noticeMode) {
+        unassessed.push({ group, dimension, reason: 'Run this check using the banner comparison mode in the policy.', lines: [] });
         continue;
       }
       for (const entry of check.unassessed) unassessed.push({ group, dimension, ...entry });

@@ -33,6 +33,8 @@ export function consistencyHtml(nonce: string): string {
   .actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex-shrink: 0; }
   .intro { margin-top: 8px; }
   .scope, .policy-binding { overflow-wrap: anywhere; }
+  .platform-bar select { max-width: 100%; }
+  .platform-bar > * { min-width: 0; max-width: 100%; }
   .platform-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; margin-top: 14px; }
   .policy-binding { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; margin-top: 16px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 6px; }
   .policy-binding > div { flex: 1 1 240px; min-width: 0; }
@@ -40,6 +42,12 @@ export function consistencyHtml(nonce: string): string {
   .fact { background: var(--surface); padding: 12px 15px; min-width: 0; }
   .fact p:first-child { font-size: 21px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
   .fact p:last-child { font-size: 12px; color: var(--muted); }
+  .overview-heading, .overview-controls, .notice-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; }
+  .overview-heading { justify-content: space-between; }
+  .overview-controls label, .notice-mode label { font-weight: 600; }
+  .overview-note { margin-top: 7px; }
+  .notice-mode { margin: 10px 0; }
+  .notice-mode p { flex-basis: 100%; }
   .table-wrap { margin-top: 8px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 8px 13px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
@@ -98,12 +106,27 @@ export function consistencyHtml(nonce: string): string {
   .empty { border: 1px solid var(--border); padding: 12px; border-radius: 6px; color: var(--muted); margin-top: 7px; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 40px); overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 20px; background: var(--bg); color: var(--fg); box-shadow: 0 12px 40px #0006; }
+  #groups-dialog { width: min(720px, calc(100% - 32px)); }
+  .group-controls { margin-top: 15px; }
+  .group-controls label, .pattern-row label { font-weight: 600; }
+  .group-controls select { max-width: 100%; }
+  .group-summary { margin-top: 12px; align-items: flex-start; max-height: 112px; overflow: auto; }
+  .group-summary .badge { max-width: 100%; overflow-wrap: anywhere; }
+  .membership { max-height: 260px; overflow: auto; padding: 0; margin: 7px 0 0; list-style: none; border: 1px solid var(--border); border-radius: 6px; }
+  .membership li { padding: 7px 10px; overflow-wrap: anywhere; }
+  .membership li + li { border-top: 1px solid var(--border); }
+  .pattern-row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 7px 0; }
+  .pattern-row label { min-width: 120px; flex: 1; display: grid; gap: 3px; }
+  .preview-setting h3, .preview-setting p { overflow-wrap: anywhere; }
   dialog::backdrop { background: #0008; }
   fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 16px 0; padding: 8px 12px 10px; }
   fieldset label { display: block; }
   fieldset label + label { margin-top: 4px; }
   .preview-setting { display: grid; grid-template-columns: minmax(110px, .45fr) minmax(0, 1fr) auto; gap: 8px; align-items: start; border-bottom: 1px solid var(--border); padding: 8px 0; }
-  .dialog-actions { justify-content: flex-end; margin-top: 16px; }
+  .dialog-actions { justify-content: flex-end; margin-top: 16px; position: sticky; bottom: -20px; padding: 12px 0;
+    margin-bottom: -12px; border-top: 1px solid var(--border); background: var(--bg); }
+  dialog { scroll-padding-bottom: 76px; }
+  #groups-dialog .membership { max-height: clamp(130px, 25vh, 260px); }
   [hidden] { display: none !important; }
   @media (max-width: 690px) { .columns { grid-template-columns: minmax(0, 1fr); } .facts { grid-template-columns: repeat(2, 1fr); } th, td { padding: 7px 6px; } }
   @media (max-width: 570px) {
@@ -131,6 +154,7 @@ export function consistencyHtml(nonce: string): string {
     </div>
     <div class="actions">
       <button id="refresh" type="button" disabled>Refresh captures</button>
+      <button id="groups" type="button" disabled>Peer groups…</button>
       <button id="import" type="button" title="Apply expected settings from a JSON file" disabled>Import policy…</button>
       <button id="export" type="button" disabled>
         <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 2H5Q3.5 2 3.5 4V6Q3.5 8 1.5 8Q3.5 8 3.5 10V12Q3.5 14 5 14H6M10 2H11Q12.5 2 12.5 4V6Q12.5 8 14.5 8Q12.5 8 12.5 10V12Q12.5 14 11 14H10"/></svg>
@@ -152,8 +176,20 @@ export function consistencyHtml(nonce: string): string {
         <select id="platform"></select>
       </div>
       <p id="peer-group" hidden></p>
+      <div id="named-group-picker" class="row-actions" hidden>
+        <label for="named-group">Peer group</label>
+        <select id="named-group"></select>
+      </div>
+      <div id="scope-picker" class="row-actions" hidden>
+        <label for="expectation-scope">Edit expectations for</label>
+        <select id="expectation-scope">
+          <option value="group">This peer group</option>
+          <option value="platform">Platform default</option>
+        </select>
+      </div>
+      <p id="expectation-scope-help" class="subtle" hidden></p>
     </div>
-    <p class="intro" id="local-only" hidden>Open a trusted local workspace to import policies or save files.</p>
+    <p class="intro" id="local-only" hidden>Open a trusted local workspace to configure peer groups, import policies or save files.</p>
     <div id="attached-policy" class="policy-binding" hidden>
       <div aria-live="polite">
         <p>Attached policy · <strong id="policy-name"></strong></p>
@@ -163,7 +199,20 @@ export function consistencyHtml(nonce: string): string {
     </div>
     <div class="facts" id="facts" aria-label="Capture counts"></div>
     <section id="overview" aria-labelledby="overview-title" hidden>
-      <h2 id="overview-title">Setting agreement</h2>
+      <div class="overview-heading">
+        <h2 id="overview-title">Setting agreement</h2>
+        <div class="overview-controls">
+          <label for="topic">Topic</label>
+          <select id="topic">
+            <option value="all">All topics</option>
+            <option value="endpoints">Endpoints</option>
+            <option value="notices">Notices</option>
+            <option value="access">Management access</option>
+          </select>
+          <button id="undeclared" type="button" aria-controls="checks" aria-expanded="false" hidden></button>
+        </div>
+      </div>
+      <p id="overview-note" class="subtle overview-note" hidden></p>
       <div class="table-wrap">
         <table aria-labelledby="overview-title" role="table">
           <thead role="rowgroup"><tr role="row">
@@ -181,7 +230,7 @@ export function consistencyHtml(nonce: string): string {
       <button id="excluded-tab" type="button" aria-controls="exclusions" aria-pressed="false">Excluded captures</button>
     </nav>
     <section id="details" aria-label="Setting details">
-      <div id="detail-heading"></div>
+      <div id="detail-heading" tabindex="-1" role="region" aria-label="Selected setting details"></div>
       <div class="filter" id="detail-filters">
         <label class="sr-only" for="query">Find a device or reason</label>
         <input type="search" id="query" placeholder="Find a device or reason">
@@ -208,13 +257,59 @@ export function consistencyHtml(nonce: string): string {
     </section>
   </div>
 </main>
+<dialog id="groups-dialog" aria-labelledby="groups-title" aria-describedby="groups-description">
+  <h2 id="groups-title">Peer groups</h2>
+  <p id="groups-description" class="intro subtle">Choose how captures on each platform are grouped and review membership before applying.</p>
+  <div class="row-actions group-controls">
+    <label for="grouping-method">Group by</label>
+    <select id="grouping-method">
+      <option value="platform">Platform</option>
+      <option value="directory">Directory</option>
+      <option value="hostname">Hostname pattern</option>
+      <option value="site">Site</option>
+      <option value="role">Role</option>
+      <option value="site-role">Site and role</option>
+      <option value="inventory">Inventory group</option>
+    </select>
+    <button id="load-inventory" type="button">Load inventory…</button>
+    <button id="clear-inventory" type="button" hidden>Remove inventory</button>
+  </div>
+  <p id="inventory-status" class="intro subtle" role="status"></p>
+  <div id="group-suggestion" class="row-actions intro" hidden>
+    <p id="suggestion-label" class="subtle"></p>
+    <button id="use-suggestion" type="button">Use suggestion</button>
+  </div>
+  <fieldset id="hostname-patterns" hidden>
+    <legend>Hostname patterns</legend>
+    <p class="subtle">Use a wildcard pattern such as syd-acc-* and give matching captures a group name.</p>
+    <div id="pattern-rows"></div>
+    <button id="add-pattern" type="button">Add pattern</button>
+  </fieldset>
+  <p id="group-warning" class="intro warning" role="status" hidden></p>
+  <p id="group-overrides" class="intro warning" hidden>Changing grouping clears group overrides.</p>
+  <section class="intro" aria-labelledby="membership-title">
+    <h3 id="membership-title">Membership preview</h3>
+    <p id="membership-status" class="subtle" role="status"></p>
+    <div id="group-summary" class="status-line group-summary" tabindex="0" role="region" aria-label="Peer group sizes"></div>
+    <div class="filter">
+      <label class="sr-only" for="membership-query">Find a capture, group or reason</label>
+      <input type="search" id="membership-query" placeholder="Find a capture, group or reason">
+    </div>
+    <ul id="membership-rows" tabindex="0" class="membership" aria-labelledby="membership-title" hidden></ul>
+    <button id="more-members" class="more" type="button" hidden>Show more captures</button>
+  </section>
+  <div class="actions dialog-actions">
+    <button id="cancel-groups" type="button">Cancel</button>
+    <button class="primary" id="apply-groups" type="button" disabled>Apply grouping</button>
+  </div>
+</dialog>
 <dialog id="export-dialog" aria-labelledby="export-title" aria-describedby="export-description">
   <h2 id="export-title">Export consistency policy</h2>
   <p id="export-description" class="intro subtle">Review the expected settings before saving a policy file.</p>
   <fieldset>
     <legend>Include expected settings from</legend>
-    <label><input type="radio" name="export-mode" id="selected-mode" value="selected" checked> Current expected settings only</label>
-    <label><input type="radio" name="export-mode" id="merged-mode" value="merged"> Fill settings without an expectation from this platform’s majorities</label>
+    <label><input type="radio" name="export-mode" id="selected-mode" value="selected" checked> <span id="selected-mode-label">Current expected settings only</span></label>
+    <label><input type="radio" name="export-mode" id="merged-mode" value="merged"> <span id="merged-mode-label">Fill settings without an expectation from this platform’s majorities</span></label>
   </fieldset>
   <div id="export-preview" aria-live="polite"></div>
   <div class="actions dialog-actions">
@@ -266,13 +361,46 @@ export function consistencyHtml(nonce: string): string {
     syslog: 'syslog destination',
     aaa: 'AAA server',
     managementAcl: 'inbound VTY ACL',
+    loginBanner: 'login banner',
+    motdBanner: 'message of the day',
+    execBanner: 'post-login banner',
   };
+  const noticeDimensions = new Set(['loginBanner', 'motdBanner', 'execBanner']);
+  const endpointDimensions = new Set(['ntp', 'dns', 'syslog', 'aaa']);
+  const noticeModeLabels = {
+    exact: ['Exact text', 'Compares the notice text as configured.'],
+    hostname: ['Ignore device hostname', 'Ignores the device’s configured hostname where it appears as a standalone token.'],
+    fields: ['Ignore named fields', 'Ignores values on Location, Site, Asset ID and Device ID lines.'],
+    'hostname+fields': ['Ignore hostname and named fields', 'Applies both the configured hostname and named field rules.'],
+  };
+  const isNotice = (dimension) => noticeDimensions.has(dimension);
+  function displayValue(dimension, value) {
+    if (!isNotice(dimension)) return value;
+    const label = state.noticeLabels?.[value];
+    if (label) return label;
+    const [prefix, digest, extra] = value.split(':');
+    const mode = prefix === 'sha256' ? 'exact' : prefix.startsWith('sha256+') ? prefix.slice(7) : '';
+    if (extra !== undefined || !Object.hasOwn(noticeModeLabels, mode) || !/^[a-f0-9]{64}$/.test(digest)) return 'Notice';
+    return 'Notice ' + digest.slice(0, 12) + (mode === 'exact' ? '' : ' · ' + mode);
+  }
+  const topicOf = (dimension) => endpointDimensions.has(dimension) ? 'endpoints'
+    : isNotice(dimension) || dimension === 'bannerDisplay' ? 'notices' : 'access';
   let state;
   let active;
   let showingExcluded = false;
+  let showUndeclared = false;
   const expanded = new Set();
   const pageSize = 30;
   const pages = new Map();
+  let requestSequence = 0;
+  let groupRequest;
+  let groupPreview;
+  let peerExportRequest;
+  let peerExportPreview;
+  let membershipLimit = pageSize;
+  let patternSequence = 0;
+  let patternTimer;
+  let hasPatternDraft = false;
 
   function send(type, fields = {}) {
     if (state) vscode.postMessage({ type, revision: state.revision, expectationsRevision: state.expectationsRevision, ...fields });
@@ -280,13 +408,14 @@ export function consistencyHtml(nonce: string): string {
 
   function absenceLabel(dimension, expected) {
     const name = absenceNames[dimension];
+    if (!name) return expected ? 'Expect no explicit setting' : 'No explicit setting';
     return expected ? 'Expect no ' + name : 'No ' + name + ' configured';
   }
 
   function valuesBlock(dimension, values, expected = false) {
     const list = node('div', undefined, 'tokens');
     if (!values.length) list.append(node('span', absenceLabel(dimension, expected), expected ? '' : 'subtle'));
-    for (const value of values) list.append(node('code', value));
+    for (const value of values) list.append(node('code', displayValue(dimension, value)));
     return list;
   }
 
@@ -301,19 +430,24 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function expectationSource(dimension) {
+    if (state.peerMode) {
+      if (state.overridden?.includes(dimension)) return 'Group override';
+      if (state.inherited?.includes(dimension)) return 'Inherited platform default';
+      return 'Platform default';
+    }
     return state.policy?.vendor === state.activeVendor && state.policy.dimensions.includes(dimension) ? 'Imported' : 'Engineer';
   }
 
   function activeGroup() {
-    return state?.report.groups.find(group => group.vendor === state.activeVendor);
+    return state?.report.groups.find(group => group.vendor === state.activeVendor && (!state.peerMode || group.group === state.activeGroup));
   }
 
   function renderPlatforms() {
     const { activeVendor, report, retainedVendors, vendors } = state;
-    const options = [
-      ...report.groups.map(group => ({ vendor: group.vendor, devices: group.devices })),
-      ...retainedVendors.map(vendor => ({ vendor, devices: 0 })),
-    ];
+    const counts = new Map();
+    for (const group of report.groups) counts.set(group.vendor, (counts.get(group.vendor) || 0) + group.devices);
+    for (const vendor of retainedVendors) if (!counts.has(vendor)) counts.set(vendor, 0);
+    const options = Array.from(counts, ([vendor, devices]) => ({ vendor, devices }));
     const picker = byId('platform');
     const focused = document.activeElement === picker;
     picker.replaceChildren(...options.map(({ vendor, devices }) => {
@@ -323,7 +457,27 @@ export function consistencyHtml(nonce: string): string {
       return option;
     }));
     picker.value = activeVendor || '';
-    byId('platform-count').textContent = plural(report.groups.length, 'platform group');
+    const groupOptions = (state.groupPicker || []).filter(entry => entry.vendor === activeVendor);
+    const groupPicker = byId('named-group');
+    groupPicker.replaceChildren(...groupOptions.map(({ group, count }) => {
+      const option = node('option', group + ' · ' + (count ? plural(count, 'device') : 'No eligible captures'));
+      option.value = group;
+      return option;
+    }));
+    groupPicker.value = state.activeGroup || '';
+    byId('named-group-picker').hidden = !state.peerMode || !groupOptions.length;
+    byId('scope-picker').hidden = !state.peerMode || !activeVendor;
+    byId('expectation-scope').value = state.scopeMode || 'group';
+    byId('expectation-scope').options[0].disabled = !state.activeGroup;
+    const help = byId('expectation-scope-help');
+    help.hidden = !state.peerMode || !activeVendor;
+    help.textContent = state.scopeMode === 'platform'
+      ? 'Platform defaults apply to this platform’s groups unless a group override exists.'
+      : 'Group overrides apply only to the selected peer group.';
+    const platformCount = new Set(report.groups.map(group => group.vendor)).size;
+    byId('platform-count').textContent = state.peerMode
+      ? [plural(platformCount, 'platform'), plural(report.groups.length, 'peer group')].join(' · ')
+      : plural(platformCount, 'platform group');
     byId('platform-picker').hidden = options.length < 2;
     byId('peer-group').hidden = !activeVendor || options.length > 1;
     byId('peer-group').textContent = activeVendor ? vendors[activeVendor] : '';
@@ -340,17 +494,44 @@ export function consistencyHtml(nonce: string): string {
     active = dimension;
     showingExcluded = false;
     render();
-    const selected = byId('checks').querySelector('[aria-current="true"]');
-    if (selected) selected.focus();
-    byId('detail-heading').scrollIntoView({ block: 'nearest' });
+    const details = byId('detail-heading');
+    details.focus({ preventScroll: true });
+    details.scrollIntoView({ block: 'start' });
+  }
+
+  function needsReview(check) {
+    return check.status === 'outliers' || check.status === 'no-majority' ||
+      check.unassessed.length || check.vtyIssues?.length || state.policyMatches[check.dimension]?.mismatches;
+  }
+
+  function overviewChecks(checks) {
+    const topic = byId('topic').value;
+    const matchesTopic = (check) => topic === 'all' || topicOf(check.dimension) === topic;
+    const undeclared = (check) => !endpointDimensions.has(check.dimension) && check.dimension !== 'managementAcl' &&
+      state.expected[check.dimension] === undefined && !needsReview(check) && !check.variants.some((variant) => variant.values.length);
+    const hiddenCount = checks.filter((check) => matchesTopic(check) && undeclared(check)).length;
+    const toggle = byId('undeclared');
+    toggle.hidden = !hiddenCount;
+    toggle.textContent = (showUndeclared ? 'Hide ' : 'Show ') + hiddenCount + ' undeclared';
+    toggle.setAttribute('aria-expanded', String(showUndeclared));
+    const focused = document.activeElement === toggle;
+    if (focused && toggle.hidden) byId('topic').focus();
+    const visible = checks.filter((check) => needsReview(check) || matchesTopic(check) && (showUndeclared || !undeclared(check)));
+    const note = byId('overview-note');
+    const carriesDrift = visible.some((check) => !matchesTopic(check));
+    note.hidden = visible.length > 0 && !carriesDrift;
+    note.textContent = visible.length ? 'Settings that need review stay visible across topics.' : 'No settings in this topic are shown.';
+    byId('checks').closest('.table-wrap').hidden = !visible.length;
+    return visible;
   }
 
   function render() {
     const { report, expected, labels, skipped, scopeLabel, policy: attachment } = state;
     const group = activeGroup();
     const checks = group ? group.checks : [];
-    if (!checks.some((check) => check.dimension === active)) {
-      active = checks.find((check) => check.status === 'outliers' || check.status === 'no-majority' || check.vtyIssues?.length)?.dimension || checks[0]?.dimension;
+    const visible = overviewChecks(checks);
+    if (!visible.some((check) => check.dimension === active)) {
+      active = visible.find(needsReview)?.dimension || visible[0]?.dimension;
     }
     byId('loading').hidden = true;
     byId('content').hidden = false;
@@ -359,25 +540,32 @@ export function consistencyHtml(nonce: string): string {
     byId('snapshot-info').textContent = state.generatedAt
       ? 'Saved files · ' + new Date(state.generatedAt).toLocaleString() + ' · ' + state.securityCoverage : '';
     renderPlatforms();
-    byId('attached-policy').hidden = !attachment;
-    byId('policy-name').textContent = attachment?.name || '';
-    byId('policy-scope').textContent = attachment ? state.vendors[attachment.vendor] + ' · ' + attachment.scope +
+    const attached = state.peerFile || attachment;
+    byId('attached-policy').hidden = !attached;
+    byId('policy-name').textContent = attached?.name || '';
+    byId('policy-scope').textContent = state.peerFile
+      ? [state.peerFile.scope, state.peerFile.modified ? 'Edited' : 'As imported',
+        state.missingGroups?.length ? plural(state.missingGroups.length, 'policy group') + ' without eligible captures' : '']
+        .filter(Boolean).join(' · ')
+      : attachment ? state.vendors[attachment.vendor] + ' · ' + attachment.scope +
       ' · ' + (attachment.modified ? 'Edited' : 'As imported') +
       (report.groups.some(group => group.vendor === attachment.vendor) ? '' : ' · No eligible captures') : '';
     byId('refresh').disabled = false;
     const local = state.policyFilesAvailable === true;
-    const required = 'Open a trusted local workspace to import policies or save files.';
+    const required = 'Open a trusted local workspace to configure peer groups, import policies or save files.';
+    byId('groups').disabled = !local || !state.grouping;
+    byId('groups').title = local ? 'Preview and configure capture membership' : required;
     byId('import').disabled = !local || !report.groups.length;
     byId('import').title = !local ? required : report.groups.length ? 'Apply expected settings to a matching platform' : 'Choose eligible captures first';
     byId('detach').disabled = state.canDetachPolicy === false;
     byId('export-report').disabled = !local;
     byId('export-report').title = local ? 'Export this review as HTML or Excel' : required;
-    byId('export').disabled = !local || (!Object.keys(expected).length && !checks.some((check) => check.majority));
+    byId('export').disabled = !local || (!state.peerMode && !Object.keys(expected).length && !state.suggested?.length);
     byId('export').title = !local ? required : byId('export').disabled ? 'Choose an expected variant first' : 'Preview expected settings for JSON export';
     byId('local-only').hidden = local;
     const facts = byId('facts');
     facts.replaceChildren();
-    addFact(facts, inGroup, 'Devices in this platform');
+    addFact(facts, inGroup, state.peerMode ? 'Devices in this peer group' : 'Devices in this platform');
     addFact(facts, report.excluded.length, 'Excluded captures');
     addFact(facts, skipped, 'Skipped by filename');
     const withDifferences = checks.filter(check => state.policyMatches[check.dimension]?.mismatches).length;
@@ -385,7 +573,7 @@ export function consistencyHtml(nonce: string): string {
       (withDifferences ? ' · ' + withDifferences + ' with differences' : ''));
     byId('overview').hidden = checks.length === 0;
     byId('checks').replaceChildren();
-    for (const check of checks) {
+    for (const check of visible) {
       const current = check.dimension === active && !showingExcluded;
       const row = node('tr', undefined, current ? 'selected-row' : '');
       row.setAttribute('role', 'row');
@@ -433,6 +621,7 @@ export function consistencyHtml(nonce: string): string {
       else {
         const counts = node('div', undefined, 'status-line');
         counts.append(node('span', check.compared ? ratio(comparison.matches, check.compared) + ' match' : 'No comparable devices'));
+        if (state.peerMode) counts.append(badge(expectationSource(check.dimension)));
         const differs = comparison.mismatches;
         if (differs) counts.append(badge(plural(differs, 'differs', 'differ') + ' from expected', 'warning'));
         policy.append(counts, valuesBlock(check.dimension, expectedValues, true));
@@ -446,8 +635,12 @@ export function consistencyHtml(nonce: string): string {
     byId('details').hidden = showingExcluded;
     byId('exclusions').hidden = !showingExcluded;
     if (showingExcluded) renderExcluded();
-    else renderDetail(checks.find((check) => check.dimension === active));
-    if (byId('export-dialog').open) renderExportPreview();
+    else if (checks.length && !visible.length) {
+      byId('detail-heading').replaceChildren();
+      byId('detail-filters').hidden = true;
+      byId('detail-results').replaceChildren();
+    } else renderDetail(checks.find((check) => check.dimension === active));
+    if (byId('export-dialog').open && !state.peerMode) renderExportPreview();
   }
 
   function selectedCheck() {
@@ -469,24 +662,76 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function expectationPanel(label, dimension, note) {
-    const clear = button('Clear expectation', () => send('remove', { dimension }), 'text-button');
-    clear.setAttribute('aria-label', 'Clear expectation for ' + state.labels[dimension]);
-    return panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension), clear);
+    if (!state.peerMode) {
+      const clear = button('Clear expectation', () => send('remove', { dimension }), 'text-button');
+      clear.setAttribute('aria-label', 'Clear expectation for ' + state.labels[dimension]);
+      return panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension), clear);
+    }
+    const editsDefault = state.scopeMode === 'platform';
+    const targetValues = (editsDefault ? state.platformExpected : state.groupExpected)?.[dimension];
+    const effective = panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension));
+    if (targetValues === undefined) return effective;
+    const clearLabel = editsDefault ? 'Clear platform default'
+      : state.platformExpected?.[dimension] !== undefined ? 'Reset to platform default' : 'Clear group override';
+    const clear = button(clearLabel, () => send('remove', { dimension, scopeMode: state.scopeMode }), 'text-button');
+    clear.setAttribute('aria-label', clearLabel + ' for ' + state.labels[dimension]);
+    if (!editsDefault || !state.overridden?.includes(dimension)) {
+      effective.lastElementChild.append(clear);
+      return effective;
+    }
+    const stack = node('div');
+    stack.append(effective, panel('Platform default', 'A group override is active here',
+      valuesBlock(dimension, targetValues, true), undefined, clear));
+    return stack;
+  }
+
+  function noticeModeControl(check, restoreFocus) {
+    const mode = check.noticeMode || 'exact';
+    const locked = state.expected[check.dimension] !== undefined;
+    const wrapper = node('div', undefined, 'notice-mode');
+    const label = node('label', 'Comparison mode');
+    label.htmlFor = 'notice-mode';
+    const select = node('select');
+    select.id = 'notice-mode';
+    select.disabled = locked;
+    select.setAttribute('aria-describedby', 'notice-mode-hint');
+    for (const [value, [label]] of Object.entries(noticeModeLabels)) {
+      const option = node('option', label);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = mode;
+    select.addEventListener('change', () => {
+      const chosen = select.value;
+      select.value = mode;
+      send('setNoticeMode', { dimension: check.dimension, mode: chosen });
+    });
+    const hints = [noticeModeLabels[mode][1], 'Line endings, trailing spaces and surrounding blank lines are normalized.'];
+    if (locked) hints.push('Clear the expectation to change the mode.');
+    if (state.canViewNotices) hints.push('View text and Compare open a local sample from the first device in each variant, even when filtered.');
+    const hint = node('p', hints.join(' '), 'subtle');
+    hint.id = 'notice-mode-hint';
+    wrapper.append(label, select, hint);
+    if (restoreFocus && !locked) queueMicrotask(() => select.focus({ preventScroll: true }));
+    return wrapper;
   }
 
   function renderDetail(check) {
     const heading = byId('detail-heading');
+    const noticeModeFocused = document.activeElement?.id === 'notice-mode';
     heading.replaceChildren();
     byId('detail-filters').hidden = !check;
     if (!check) {
       const vendor = state.activeVendor && state.vendors[state.activeVendor];
-      heading.append(node('h2', vendor ? 'No eligible ' + vendor + ' captures' : 'No comparable peer group'));
+      heading.append(node('h2', state.peerMode && state.activeGroup
+        ? 'No eligible captures for ' + state.activeGroup : vendor ? 'No eligible ' + vendor + ' captures' : 'No comparable peer group'));
       for (const dimension of state.dimensions) {
         if (state.expected[dimension] === undefined) continue;
         heading.append(expectationPanel(state.labels[dimension], dimension, 'No comparable devices'));
       }
       const guidance = [];
-      if (vendor && state.report.groups.length) guidance.push('Choose another platform group to see its evidence.');
+      if (vendor && state.report.groups.length) guidance.push(state.peerMode
+        ? 'Choose another peer group to see its evidence.' : 'Choose another platform group to see its evidence.');
       if (state.report.excluded.length) guidance.push('Review Excluded captures for details about this selection.');
       if (state.skipped) guidance.push('Folder discovery skipped unrecognised filenames. Run Check Configuration Consistency and choose Select files… to include them directly.');
       if (!guidance.length) guidance.push('No captures found. Run Check Configuration Consistency and choose a different folder or select saved files.');
@@ -495,6 +740,10 @@ export function consistencyHtml(nonce: string): string {
     }
     const title = node('div', undefined, 'detail-heading');
     const main = node('div');
+    if (state.peerMode) {
+      main.append(node('p', platformName(state.activeVendor) + ' · ' + state.activeGroup +
+        (state.scopeMode === 'platform' ? ' · Editing defaults for all groups on this platform' : ' · Editing this group'), 'subtle'));
+    }
     main.append(node('h2', state.labels[check.dimension]));
     main.append(node('p', plural(check.compared, 'comparable device') + ' · ' +
       plural(check.unassessed.length, 'unassessed device') + ' · ' +
@@ -504,6 +753,7 @@ export function consistencyHtml(nonce: string): string {
     }
     title.append(main);
     heading.append(title);
+    if (isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
     if (check.majority) {
       heading.append(panel('Observed majority', ratio(check.majority.count, check.compared) + ' comparable devices',
         valuesBlock(check.dimension, check.majority.values)));
@@ -600,7 +850,7 @@ export function consistencyHtml(nonce: string): string {
     return details;
   }
 
-  function variantCard(check, variant, index, devices, query, reveal, isMajority, isExpected) {
+  function variantCard(check, variant, index, devices, query, reveal, isMajority, isExpected, noticeBases) {
     const card = node('article', undefined, 'card');
     const header = node('div', undefined, 'variant-head');
     const setting = node('div');
@@ -611,12 +861,32 @@ export function consistencyHtml(nonce: string): string {
     if (isExpected) badges.append(badge('Matches expected'));
     setting.append(valuesBlock(check.dimension, variant.values), badges);
     header.append(setting);
-    if (!isExpected) {
-      const choose = button(variant.values.length ? 'Set as expected' : absenceLabel(check.dimension, true),
-        () => send('choose', { dimension: check.dimension, variant: index }));
-      if (variant.values.length) choose.setAttribute('aria-label', 'Set ' + variant.values.join(', ') + ' as expected');
-      header.append(choose);
+    const actions = node('div', undefined, 'row-actions');
+    const label = variant.values.map((value) => displayValue(check.dimension, value)).join(', ');
+    if (state.canViewNotices && isNotice(check.dimension) && variant.values.length) {
+      const view = button('View text', () => send('viewNotice', { dimension: check.dimension, variant: index }));
+      view.setAttribute('aria-label', 'View text for ' + label);
+      actions.append(view);
+      const base = noticeBases.find((candidate) => candidate !== index &&
+        !same(check.variants[candidate].values, variant.values));
+      if (base !== undefined) {
+        const compare = button('Compare', () => send('compareNotice', { dimension: check.dimension, variant: index, base }));
+        const comparison = check.variants[base].values.map((value) => displayValue(check.dimension, value)).join(', ');
+        compare.setAttribute('aria-label', 'Compare ' + label + ' with ' + comparison);
+        actions.append(compare);
+      }
     }
+    const scopeValues = (state.scopeMode === 'platform' ? state.platformExpected : state.groupExpected)?.[check.dimension];
+    const canChoose = state.peerMode ? !same(scopeValues, variant.values) : !isExpected;
+    if (canChoose) {
+      const target = state.scopeMode === 'platform' ? 'platform default' : 'group override';
+      const choose = button(state.peerMode ? 'Set ' + target : variant.values.length ? 'Set as expected' : absenceLabel(check.dimension, true),
+        () => send('choose', { dimension: check.dimension, variant: index, ...(state.peerMode ? { scopeMode: state.scopeMode } : {}) }));
+      if (state.peerMode) choose.setAttribute('aria-label', 'Set ' + target + ' to ' + (label || absenceLabel(check.dimension, false)));
+      else if (variant.values.length) choose.setAttribute('aria-label', 'Set ' + label + ' as expected');
+      actions.append(choose);
+    }
+    if (actions.childNodes.length) header.append(actions);
     card.append(header, expandable(devices, check.dimension + ':' + JSON.stringify(variant.values), query, reveal));
     return card;
   }
@@ -624,9 +894,9 @@ export function consistencyHtml(nonce: string): string {
   function frequencyPanel(check) {
     const aside = node('aside', undefined, 'card');
     const heading = node('div', undefined, 'aside-head');
-    heading.append(node('h3', 'Individual value usage'),
+    heading.append(node('h3', isNotice(check.dimension) ? 'Notice usage' : 'Individual value usage'),
       node('p', check.dimension === 'managementAcl' ? 'Comparable devices using each VTY binding' :
-        'Comparable devices using each value', 'subtle'));
+        isNotice(check.dimension) ? 'Comparable devices using each notice' : 'Comparable devices using each value', 'subtle'));
     aside.append(heading);
     if (!check.frequencies.length) {
       aside.append(node('p', 'No explicit values observed.', 'frequency subtle'));
@@ -636,7 +906,7 @@ export function consistencyHtml(nonce: string): string {
       rows.replaceChildren();
       for (const usage of check.frequencies.slice(0, limit)) {
         const row = node('div', undefined, 'frequency');
-        row.append(node('code', usage.value), node('span', ratio(usage.count, check.compared)));
+        row.append(node('code', displayValue(check.dimension, usage.value)), node('span', ratio(usage.count, check.compared)));
         rows.append(row);
       }
       if (check.frequencies.length > limit) {
@@ -684,6 +954,18 @@ export function consistencyHtml(nonce: string): string {
       return;
     }
     const comparison = state.policyMatches[check.dimension];
+    const noticeBases = [];
+    if (state.canViewNotices && isNotice(check.dimension)) {
+      const expected = check.variants.findIndex((variant, index) => variant.values.length && comparison?.variantMatches[index]);
+      const majority = check.variants.findIndex((variant) => variant.values.length && same(variant.values, check.majority?.values));
+      for (const index of [expected, majority]) {
+        if (index >= 0 && !noticeBases.includes(index)) noticeBases.push(index);
+      }
+      for (const [index, variant] of check.variants.entries()) {
+        if (noticeBases.length >= 2) break;
+        if (variant.values.length && !noticeBases.includes(index)) noticeBases.push(index);
+      }
+    }
     const columns = node('div', undefined, 'columns');
     const settings = node('div');
     if (evidence) settings.append(evidence);
@@ -709,7 +991,7 @@ export function consistencyHtml(nonce: string): string {
       cards.replaceChildren();
       const limit = pages.get(pageKey) || pageSize;
       for (const row of shown.slice(0, limit)) {
-        cards.append(variantCard(check, row.variant, row.index, row.devices, query, reveal, row.isMajority, row.isExpected));
+        cards.append(variantCard(check, row.variant, row.index, row.devices, query, reveal, row.isMajority, row.isExpected, noticeBases));
       }
       if (shown.length > limit) {
         cards.append(button('Show more variants (' + (shown.length - limit).toLocaleString() + ' remaining)', () => {
@@ -766,6 +1048,7 @@ export function consistencyHtml(nonce: string): string {
     const mode = exportMode();
     const { expected, dimensions, labels, activeVendor, vendors } = state;
     const checks = activeGroup()?.checks || [];
+    const suggested = new Set(state.suggested);
     byId('export-description').textContent = 'Review the expected settings for ' + vendors[activeVendor] + ' before saving a policy file.';
     const preview = byId('export-preview');
     preview.replaceChildren();
@@ -775,7 +1058,7 @@ export function consistencyHtml(nonce: string): string {
       const label = labels[dimension];
       const selectedValues = expected[dimension];
       const check = checks.find((item) => item.dimension === dimension);
-      const values = selectedValues ?? (mode === 'merged' ? check?.majority?.values : undefined);
+      const values = selectedValues ?? (mode === 'merged' && suggested.has(dimension) ? check?.majority?.values : undefined);
       if (values === undefined) {
         omitted.push(label);
         continue;
@@ -798,13 +1081,275 @@ export function consistencyHtml(nonce: string): string {
     byId('confirm-export').disabled = count === 0;
   }
 
+  function addPattern(pattern = '', group = '') {
+    const row = node('div', undefined, 'pattern-row');
+    const id = ++patternSequence;
+    for (const [key, labelText, value, example] of [
+      ['pattern', 'Pattern', pattern, 'syd-acc-*'],
+      ['group', 'Group name', group, 'Sydney access'],
+    ]) {
+      const input = node('input');
+      input.id = 'hostname-' + key + '-' + id;
+      input.value = value;
+      input.placeholder = example;
+      input.addEventListener('input', () => {
+        clearTimeout(patternTimer);
+        invalidateMembership();
+        patternTimer = setTimeout(() => requestGroups(), 250);
+      });
+      const label = node('label', labelText);
+      label.htmlFor = input.id;
+      label.append(input);
+      row.append(label);
+    }
+    const remove = button('Remove pattern', () => {
+      const sibling = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (sibling?.querySelector('input') || byId('add-pattern')).focus();
+      requestGroups();
+    });
+    remove.setAttribute('aria-label', 'Remove hostname pattern ' + id);
+    row.append(remove);
+    byId('pattern-rows').append(row);
+    return row;
+  }
+
+  function readPatterns() {
+    return Array.from(byId('pattern-rows').children, row => {
+      const [pattern, group] = row.querySelectorAll('input');
+      return { pattern: pattern.value.trim(), group: group.value.trim() };
+    });
+  }
+
+  function invalidateMembership() {
+    groupRequest = undefined;
+    groupPreview = undefined;
+    membershipLimit = pageSize;
+    byId('membership-status').textContent = 'Refreshing membership preview…';
+    byId('group-summary').replaceChildren();
+    byId('group-warning').hidden = true;
+    byId('group-suggestion').hidden = true;
+    byId('membership-rows').hidden = true;
+    byId('more-members').hidden = true;
+    byId('apply-groups').disabled = true;
+  }
+
+  function requestGroups(type = 'previewGroups', useDraft = hasPatternDraft, clearInventory = false) {
+    clearTimeout(patternTimer);
+    if (!byId('groups-dialog').open) return;
+    const by = byId('grouping-method').value;
+    const hostname = by === 'hostname';
+    byId('hostname-patterns').hidden = !hostname;
+    invalidateMembership();
+    const requestId = ++requestSequence;
+    const loadingInventory = type === 'loadInventory';
+    byId('load-inventory').disabled = loadingInventory;
+    byId('clear-inventory').disabled = loadingInventory;
+    byId('grouping-method').disabled = loadingInventory;
+    groupRequest = { requestId, by, preservePatterns: hostname && useDraft };
+    const patterns = groupRequest.preservePatterns ? readPatterns() : undefined;
+    send(type, { by, requestId, clearInventory, ...(patterns ? { patterns } : {}) });
+  }
+
+  function memberStatus(row) {
+    if (row.group) return row.group;
+    return row.status === 'unassigned' || (!row.status && row.vendor) ? 'Unassigned' : 'Excluded';
+  }
+
+  function renderMembers() {
+    if (!groupPreview) return;
+    const query = byId('membership-query').value.trim().toLowerCase();
+    const rows = groupPreview.rows.filter(row => [row.deviceId, row.hostname, platformName(row.vendor),
+      memberStatus(row), row.reason].some(text => text?.toLowerCase().includes(query)));
+    const list = byId('membership-rows');
+    list.replaceChildren(...rows.slice(0, membershipLimit).map(row => {
+      const item = node('li');
+      const description = [platformName(row.vendor), memberStatus(row), row.reason].filter(Boolean);
+      item.append(node('strong', row.hostname || row.deviceId));
+      if (row.hostname && row.hostname !== row.deviceId) item.append(node('span', ' · ' + row.deviceId, 'subtle'));
+      item.append(node('p', description.join(' · '), 'subtle'));
+      return item;
+    }));
+    list.hidden = !rows.length;
+    byId('more-members').hidden = rows.length <= membershipLimit;
+    byId('membership-status').textContent = rows.length
+      ? 'Showing ' + ratio(Math.min(membershipLimit, rows.length), rows.length) + ' captures'
+      : query ? 'No captures match your search.' : 'No captures to preview.';
+  }
+
+  function platformName(vendor) {
+    return vendor ? state.vendors[vendor] || vendor : '';
+  }
+
+  function showGroupPreview(payload) {
+    groupPreview = payload;
+    byId('load-inventory').disabled = false;
+    byId('clear-inventory').disabled = false;
+    byId('grouping-method').disabled = false;
+    const { suggestion, rows, by, hasInventory, hasOverrides, warning, canApply } = payload;
+    if (by === 'hostname' && !groupRequest.preservePatterns) {
+      byId('pattern-rows').replaceChildren();
+      for (const { pattern, group } of payload.patterns || []) addPattern(pattern, group);
+      hasPatternDraft = true;
+    }
+    const choice = Array.from(byId('grouping-method').options).find(option => option.value === suggestion);
+    byId('group-suggestion').hidden = !choice || suggestion === by;
+    byId('suggestion-label').textContent = choice ? 'Suggested for these captures · ' + choice.textContent : '';
+    byId('clear-inventory').hidden = !hasInventory;
+    byId('inventory-status').textContent = hasInventory ? 'Inventory limits membership to listed paths for every grouping method.'
+      : ['site', 'role', 'site-role'].includes(by) ? 'Inferred from hostnames such as syd-access-01. Load an inventory for explicit assignments.'
+        : by === 'inventory' ? 'Use a JSON inventory with a peerGroup for each capture.' : '';
+    byId('group-warning').hidden = !warning;
+    byId('group-warning').textContent = warning || '';
+    byId('group-overrides').hidden = !hasOverrides;
+    const counts = new Map();
+    for (const row of rows) {
+      const key = JSON.stringify([row.vendor, row.group, row.status]);
+      if (!counts.has(key)) counts.set(key, { row, count: 0 });
+      counts.get(key).count++;
+    }
+    byId('group-summary').replaceChildren(...Array.from(counts.values(), ({ row, count }) => {
+      const label = [platformName(row.vendor), memberStatus(row), plural(count, 'capture')].filter(Boolean);
+      if (row.group && count < 3) label.push('Too few peers for a majority');
+      return badge(label.join(' · '), !row.group || count < 3 ? 'warning' : '');
+    }));
+    byId('apply-groups').disabled = !canApply;
+    renderMembers();
+  }
+
+  function openGroups() {
+    const dialog = byId('groups-dialog');
+    if (dialog.open || byId('groups').disabled) return;
+    byId('grouping-method').value = state.grouping.by;
+    byId('membership-query').value = '';
+    byId('inventory-status').textContent = '';
+    byId('group-overrides').hidden = true;
+    byId('pattern-rows').replaceChildren();
+    hasPatternDraft = false;
+    dialog.showModal();
+    requestGroups('previewGroups', false);
+    byId('grouping-method').focus();
+  }
+
+  function renderPeerExportPreview() {
+    const mode = exportMode();
+    const preview = byId('export-preview');
+    const confirm = byId('confirm-export');
+    byId('export-description').textContent = 'Review grouping and expected settings across all platforms before saving a version 2 policy file.';
+    confirm.disabled = true;
+    preview.replaceChildren(node('p', 'Loading policy preview…', 'subtle'));
+    peerExportPreview = undefined;
+    peerExportRequest = { requestId: ++requestSequence, mode };
+    send('previewPeerExport', peerExportRequest);
+  }
+
+  function showPeerExport(payload) {
+    if (payload.error) {
+      peerExportPreview = undefined;
+      byId('export-preview').replaceChildren(node('p', payload.error, 'empty'));
+      byId('confirm-export').disabled = true;
+      return;
+    }
+    peerExportPreview = payload;
+    const { rows, by, groupCount, memberCount, patternCount } = payload;
+    const method = Array.from(byId('grouping-method').options).find(option => option.value === by)?.textContent || by;
+    const preview = byId('export-preview');
+    const summary = [method, plural(groupCount, 'peer group'), plural(memberCount, 'inventory member'), plural(patternCount, 'hostname pattern')];
+    preview.replaceChildren(node('p', summary.join(' · '), 'subtle'));
+    if (!rows.length) preview.append(node('p', 'Grouping only. This export has no expected settings.', 'empty'));
+    const sources = { platform: 'Platform default', group: 'Group override', majority: 'Majority' };
+    for (const { vendor, group, dimension, values, source } of rows) {
+      const row = node('div', undefined, 'preview-setting');
+      const title = node('div');
+      title.append(node('h3', state.labels[dimension] || dimension),
+        node('p', [platformName(vendor), group].filter(Boolean).join(' · '), 'subtle'));
+      row.append(title, valuesBlock(dimension, values, true), badge(sources[source] || source));
+      preview.append(row);
+    }
+    byId('confirm-export').disabled = false;
+  }
+
+  function currentResponse(payload, request) {
+    return request && payload.requestId === request.requestId && payload.revision === state?.revision &&
+      payload.expectationsRevision === state?.expectationsRevision;
+  }
+
   byId('query').addEventListener('input', renderActiveResults);
   byId('status').addEventListener('change', renderActiveResults);
+  byId('topic').addEventListener('change', () => {
+    showUndeclared = false;
+    if (state) render();
+  });
+  byId('undeclared').addEventListener('click', () => {
+    showUndeclared = !showUndeclared;
+    if (state) render();
+  });
   byId('platform').addEventListener('change', event => {
     const vendor = event.target.value;
     // A cancelled refresh can discard the request. Keep the label paired with the displayed evidence.
     event.target.value = state.activeVendor;
     send('selectPlatform', { vendor });
+  });
+  byId('named-group').addEventListener('change', event => {
+    const group = event.target.value;
+    event.target.value = state.activeGroup;
+    send('selectGroup', { group });
+  });
+  byId('expectation-scope').addEventListener('change', event => {
+    const scopeMode = event.target.value;
+    event.target.value = state.scopeMode || 'group';
+    send('expectationScope', { scopeMode });
+  });
+  byId('groups').addEventListener('click', openGroups);
+  byId('grouping-method').addEventListener('change', () => requestGroups());
+  byId('use-suggestion').addEventListener('click', () => {
+    const suggested = groupPreview?.suggestion;
+    if (!suggested) return;
+    byId('grouping-method').value = suggested;
+    byId('grouping-method').focus();
+    requestGroups();
+  });
+  byId('clear-inventory').addEventListener('click', () => {
+    byId('grouping-method').focus();
+    requestGroups('previewGroups', hasPatternDraft, true);
+  });
+  byId('load-inventory').addEventListener('click', () => {
+    const method = byId('grouping-method');
+    if (!['inventory', 'site', 'role', 'site-role'].includes(method.value)) method.value = 'inventory';
+    requestGroups('loadInventory', false);
+  });
+  byId('add-pattern').addEventListener('click', () => {
+    hasPatternDraft = true;
+    addPattern().querySelector('input').focus();
+    requestGroups();
+  });
+  byId('membership-query').addEventListener('input', () => { membershipLimit = pageSize; renderMembers(); });
+  byId('more-members').addEventListener('click', () => {
+    const next = membershipLimit;
+    membershipLimit += pageSize;
+    renderMembers();
+    const row = byId('membership-rows').children[next];
+    if (row) {
+      row.tabIndex = -1;
+      row.focus();
+    }
+  });
+  function closeGroups(cancel) {
+    clearTimeout(patternTimer);
+    if (cancel) send('cancelGroups');
+    byId('groups-dialog').close();
+    groupRequest = undefined;
+    groupPreview = undefined;
+  }
+  byId('cancel-groups').addEventListener('click', () => closeGroups(true));
+  byId('groups-dialog').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeGroups(true);
+  });
+  byId('apply-groups').addEventListener('click', () => {
+    if (!groupPreview?.canApply || !currentResponse(groupPreview, groupRequest)) return;
+    send('applyGroups', { requestId: groupRequest.requestId });
+    closeGroups(false);
   });
   byId('excluded-query').addEventListener('input', renderExcluded);
   byId('details-tab').addEventListener('click', () => { showingExcluded = false; render(); });
@@ -815,34 +1360,65 @@ export function consistencyHtml(nonce: string): string {
   function openExportPreview() {
     const dialog = byId('export-dialog');
     if (dialog.open || !state?.policyFilesAvailable || byId('export').disabled) return;
-    byId('selected-mode').checked = true;
-    renderExportPreview();
+    const selected = byId(state.peerMode || Object.keys(state.expected).length ? 'selected-mode' : 'merged-mode');
+    selected.checked = true;
+    byId('selected-mode-label').textContent = state.peerMode ? 'Current platform defaults and group overrides' : 'Current expected settings only';
+    byId('merged-mode-label').textContent = state.peerMode
+      ? 'Fill gaps using each peer group’s majority'
+      : 'Fill settings without an expectation from this platform’s majorities';
     dialog.showModal();
-    byId('selected-mode').focus();
+    updateExportPreview();
+    selected.focus();
+  }
+
+  function updateExportPreview() {
+    if (state.peerMode) renderPeerExportPreview();
+    else renderExportPreview();
   }
 
   byId('export').addEventListener('click', openExportPreview);
   byId('export-report').addEventListener('click', () => send('exportReport', { expectationsRevision: state.expectationsRevision }));
-  byId('selected-mode').addEventListener('change', renderExportPreview);
-  byId('merged-mode').addEventListener('change', renderExportPreview);
-  byId('cancel-export').addEventListener('click', () => byId('export-dialog').close());
-  byId('confirm-export').addEventListener('click', () => {
-    renderExportPreview();
-    if (byId('confirm-export').disabled) return;
-    const mode = exportMode();
+  byId('selected-mode').addEventListener('change', updateExportPreview);
+  byId('merged-mode').addEventListener('change', updateExportPreview);
+  function closeExport() {
     byId('export-dialog').close();
-    send('export', { mode, expectationsRevision: state.expectationsRevision });
+    peerExportRequest = undefined;
+    peerExportPreview = undefined;
+  }
+  byId('cancel-export').addEventListener('click', closeExport);
+  byId('export-dialog').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeExport();
+  });
+  byId('confirm-export').addEventListener('click', () => {
+    const mode = exportMode();
+    if (!state.peerMode) renderExportPreview();
+    if (byId('confirm-export').disabled ||
+        state.peerMode && (!peerExportPreview || !currentResponse(peerExportPreview, peerExportRequest) || peerExportPreview.mode !== mode)) return;
+    send('export', { mode, ...(state.peerMode ? { requestId: peerExportRequest.requestId } : {}) });
+    closeExport();
   });
   window.addEventListener('message', (event) => {
     const payload = event.data;
-    if (!payload || payload.type !== 'report' || (state && (payload.revision < state.revision ||
+    if (!payload) return;
+    if (payload.type === 'groupPreview' && byId('groups-dialog').open && currentResponse(payload, groupRequest) && payload.by === groupRequest.by) {
+      showGroupPreview(payload);
+      return;
+    }
+    if (payload.type === 'peerExport' && byId('export-dialog').open && currentResponse(payload, peerExportRequest) && payload.mode === exportMode()) {
+      showPeerExport(payload);
+      return;
+    }
+    if (payload.type !== 'report' || (state && (payload.revision < state.revision ||
       (payload.revision === state.revision && payload.expectationsRevision < state.expectationsRevision)))) return;
     const newReview = state && payload.scopeChanged && payload.revision !== state.revision;
-    const platformChanged = state && payload.activeVendor !== state.activeVendor;
+    const platformChanged = state && (payload.activeVendor !== state.activeVendor || payload.activeGroup !== state.activeGroup);
     const attachmentChanged = state && (state.policy?.name !== payload.policy?.name ||
-      state.policy?.scope !== payload.policy?.scope || state.policy?.vendor !== payload.policy?.vendor);
+      state.policy?.scope !== payload.policy?.scope || state.policy?.vendor !== payload.policy?.vendor ||
+      state.peerFile?.name !== payload.peerFile?.name);
     if (state && (!payload.policyFilesAvailable || payload.revision !== state.revision || payload.expectationsRevision !== state.expectationsRevision)) {
-      byId('export-dialog').close();
+      closeExport();
+      if (byId('groups-dialog').open) closeGroups(false);
     }
     if (newReview || platformChanged) {
       active = undefined;
@@ -851,6 +1427,8 @@ export function consistencyHtml(nonce: string): string {
       pages.clear();
       byId('query').value = '';
       byId('status').value = 'all';
+      byId('topic').value = 'all';
+      showUndeclared = false;
       if (newReview) byId('excluded-query').value = '';
     }
     state = payload;

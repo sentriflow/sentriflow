@@ -153,7 +153,8 @@ async function setupExport() {
     generatedAt: '2026-07-01T00:00:00Z', scope: selection, sources: new Map(), skipped: 0,
     report: { groups: [{ group: 'access', vendor: 'cisco-ios', devices: 1, checks: [] }], excluded: [] },
   });
-  restore.push(() => scan.mockRestore());
+  const output = spyOn(consistencyCommand, 'printConsistency').mockImplementation(() => {});
+  restore.push(() => scan.mockRestore(), () => output.mockRestore());
   const commands = new Map<string, (...args: unknown[]) => Promise<void>>();
   const disposable = { dispose() {} };
   patch(fake.commands, 'registerCommand', (name: string, callback: (...args: unknown[]) => Promise<void>) => {
