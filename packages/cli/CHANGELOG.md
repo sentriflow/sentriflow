@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-29
+
+### Added
+
+- Use `--peer-group-by` for explicit peer grouping. Enforce version 2 policies with platform defaults and group overrides, and see the effective expectation in fleet reports.
+- Report declared management notices, SSH, AAA methods, session timeouts and SNMP security where supported. Use `--consistency-policy` to enforce approved settings and exact or template-based notice fingerprints from VS Code.
+
 ## [0.28.0] - 2026-12-29
 
 ### Added

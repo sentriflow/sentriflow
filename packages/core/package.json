@@ -1,6 +1,6 @@
 {
   "name": "@sentriflow/core",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "SentriFlow core engine for network configuration validation",
   "license": "Apache-2.0",
   "module": "src/index.ts",
@@ -53,6 +53,7 @@
     "access": "public"
   },
   "devDependencies": {
+    "@noble/hashes": "2.5.1",
     "bun-types": "latest",
     "@types/node": "^20.0.0"
   },

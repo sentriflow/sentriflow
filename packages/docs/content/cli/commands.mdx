@@ -430,7 +430,8 @@ Only the current working directory is searched; parent directories and the scann
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
 | `--consistency` | Compare declared settings by platform, with optional inventory peer groups | Off |
-| `--consistency-policy <file>` | Enforce a single-platform JSON policy and include the advisory comparison | Off |
+| `--peer-group-by <method>` | Select peer membership and enable the advisory comparison | Platform or existing inventory groups |
+| `--consistency-policy <file>` | Enforce a version 1 or version 2 JSON policy and include the advisory comparison | Off |
 | `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
 | `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
@@ -471,7 +472,7 @@ Choose a folder of **complete saved configurations** with one current export per
 sentriflow -D ./fleet --consistency -f human
 ```
 
-The comparison reads explicit NTP, DNS, syslog and AAA endpoints from saved configurations. Inbound VTY ACL evidence is available for Cisco IOS and IOS XE. Reachability, runtime defaults, authentication order and effective ACL permissions are outside the comparison.
+The comparison reads explicit NTP, DNS, syslog and AAA endpoints plus management settings supported by each platform. Inbound VTY ACL evidence is available for Cisco IOS and IOS XE. The review uses saved declarations. Its results describe configured values and source lines.
 
 On Cisco IOS and IOS XE, **Inbound VTY ACLs** also lists observed VTY ranges missing an inbound binding and references with no matching ACL definition in the capture. For example, VTY 0–4 can lack a binding while VTY 5–15 references an undefined ACL 20. The same device appears in both lists and votes once for `vty 5-15 ipv4 20`. JSON includes `vtyIssues` on the `managementAcl` check when evidence exists, with `kind` (`missing` or `undefined`), device ID, range, reason and one-based source lines. Unresolved references include the ACL name or number and address family. These observations are advisory. Version 1 policies compare the declared binding set.
 
@@ -486,25 +487,46 @@ Check design intent and any site-specific exceptions before changing a device. A
 
 #### Choose comparable devices
 
-Without an inventory, the selected folder forms one group per supported platform. With an inventory, each peer-group label forms a separate comparison within each platform. Use `-R` to include subfolders. Symlink aliases to one canonical file count once. Historical copies or separate files from the same switch can still bias the result.
+By default, `--consistency` compares each platform independently. If the inventory includes a `peerGroup` on any device, that legacy workflow uses the labels and excludes devices without one. Use `--peer-group-by` to select a grouping method explicitly. It enables consistency output and can run on its own.
 
-For multiple sites or roles, set `peerGroup` on each [inventory device](#device-inventory-coverage). Here, all three exports belong to one site.
+```bash
+sentriflow -D ./fleet -R --peer-group-by directory -f human
+```
+
+| Method | How captures are grouped within each platform |
+| --- | --- |
+| `platform` | One group called `selection`. |
+| `directory` | The capture's root-relative parent directory, such as `branches/lab`. Files directly in the scan root use `.`. |
+| `hostname` | Strip the final delimited number from a configured hostname such as `MEL-EDGE-02` to get `mel-edge`. With version 2, you can supply case-insensitive globs in `grouping.patterns` instead. |
+| `site` or `role` | Use the explicit inventory field. With no explicit site or role, infer both from a configured hostname such as `MEL-EDGE-02`. |
+| `site-role` | Use both fields, such as `mel · edge`. An explicit site or role can contain hyphens. The separator ` · ` is reserved. |
+| `inventory` | Use each device’s explicit `peerGroup`. Supply `--inventory` or embed members in a version 2 policy. |
+
+Hostname inference uses `-`, `_` or `.` as delimiters and lowercases the inferred labels. Hostname patterns like `{"pattern":"MEL-EDGE-*","group":"mel-access"}` match the configured hostname. Use `*` for zero or more characters and `?` for one. Each capture must match exactly one pattern. If a capture has explicit site or role metadata, supply all fields needed by the selected method. Missing fields, conflicting metadata and ambiguous pattern matches exclude the capture.
+
+For CLI inventory files use a `devices` array. Each row has a unique `deviceId` and a unique scan-root-relative `path`. Optional fields are `peerGroup`, `site`, `role`, `required` and `capturedAt`. Group labels are case-sensitive. Timestamp and coverage fields follow the [device inventory format](#device-inventory-coverage).
 
 ```json
 {
   "devices": [
-    { "deviceId": "s1", "path": "access-01.cfg", "peerGroup": "mel-access" },
-    { "deviceId": "s2", "path": "access-02.cfg", "peerGroup": "mel-access" },
-    { "deviceId": "s3", "path": "access-03.cfg", "peerGroup": "mel-access" }
+    {
+      "deviceId": "mel-01",
+      "path": "branches/mel/edge-01.cfg",
+      "peerGroup": "mel-access",
+      "site": "mel",
+      "role": "edge",
+      "required": true,
+      "capturedAt": "2026-12-12T08:00:00Z"
+    }
   ]
 }
 ```
 
 ```bash
-sentriflow -D ./access --inventory ./devices.json --consistency -v cisco-ios -f json
+sentriflow -D ./fleet -R --inventory ./devices.json --peer-group-by inventory -f json
 ```
 
-Only expected devices vote with an inventory. If any device has a peer group, devices without one are excluded. Labels are trimmed and case-sensitive. A group with fewer than three comparable devices cannot establish a majority. Add capture times and `--inventory-max-age-hours` to exclude stale, future and undated captures.
+Only listed captures vote with an inventory. Add capture timestamps and `--inventory-max-age-hours` to exclude stale, future or undated captures. Use `-R` to include subfolders. Symlink aliases to one canonical file count once. Historical copies or separate files from the same device can still bias the result. A group needs at least three comparable devices and more than half in agreement to establish a majority.
 
 #### Supported platforms and capture formats
 
@@ -518,6 +540,27 @@ Only expected devices vote with an inventory. If any device has a peer group, de
 | MikroTik RouterOS | `mikrotik-routeros` | RouterOS 6 or 7 text exports with NTP client servers, `/ip dns` server addresses, configured remote logging actions, and UDP RADIUS endpoints. DNS-over-HTTPS and RadSec leave the affected setting unassessed. |
 
 An endpoint includes its supported explicit VRF or routing instance when that scope can be resolved. Syslog compares supported TCP or UDP settings and explicit ports. AAA compares the protocol, address and supported explicit ports. Credentials, group membership, server selection and logging topic assignments are outside the comparison. Include complete exports with their original structure and indentation.
+
+#### Supported management settings
+
+| Platform | Notices | SSH, AAA and management sessions | SNMP |
+| --- | --- | --- | --- |
+| Cisco IOS and IOS XE | `banner login`, `banner motd` and `banner exec` | `ip ssh version` and server or client encryption and MAC lists. Login and enable authentication and exec, command and configuration-command authorization declarations. Explicit VTY or console timeouts. | Declared `snmp-server` community, group, user and host versions and security levels. |
+| Cisco NX-OS | `banner motd` | `ssh ciphers`, `ssh macs` and `ssh cipher-mode`. Supported login authentication and exec or command authorization method lists. Explicit `line vty` and `line console` timeouts. | Declared `snmp-server` versions and security levels, including global and per-user privacy enforcement. |
+| Arista EOS | `banner login` and `banner motd` with the `EOF` terminator | `management ssh` cipher and MAC lists, login or enable authentication and supported authorization lists. Explicit line timeouts and `management ssh` or `management console` idle timeouts. | Declared `snmp-server` community, group, user and host versions and security levels. |
+| Juniper Junos | `system login message` before login and `announcement` after login | `system services ssh` protocol, cipher and MAC settings. `authentication-order`, TACACS+ command authorization disablement, login class permissions and idle timeouts. | Communities, trap group versions, SNMPv3 USM users and VACM security levels. |
+| Fortinet FortiOS | Pre-login and post-login `system replacemsg admin` buffers and separate display switches | `admin-ssh-v1`, SSH algorithm lists and supported legacy switches. Explicit remote authentication, profile override modes and global or profile administration timeouts. | Agent status and declared community and user version and security settings. |
+| MikroTik RouterOS | `/system note` and its separate `show-at-login` switch | `/ip ssh strong-crypto` and `/user aaa` local and RADIUS login and group modes. Built-in RADIUS fallback groups `read`, `write` and `full` are supported. | Agent status, trap versions and explicit security levels on communities with access. |
+
+The report shows supported management session timeouts in seconds. RouterOS reports an explicit combined SSH cryptography mode. Junos compares supported hierarchical and `display set` statements. Active inheritance can make a setting unassessed. FortiOS compares global declarations. VDOM-local declarations can make a setting unassessed.
+
+The review uses explicitly declared settings. An omitted setting is an empty observation. Ambiguous placement, unsupported arguments or unresolved references can leave the affected setting unassessed. AAA method order is preserved within supported lists. Credentials, admin usernames, SNMP community strings and SNMP authentication or privacy keys stay out of fleet evidence.
+
+#### Notice fingerprint modes
+
+Reports, policies and CLI output use one-way fingerprints for notices. The default **exact** mode compares the decoded notice with line endings normalised, trailing line whitespace removed and outer blank lines trimmed. Case, punctuation and internal spacing remain significant.
+
+Choose a template mode for a notice whose wording is shared across devices with device-specific values. **Hostname** allows a standalone occurrence of the configured hostname to vary. **Fields** allows a single simple value on a labelled `Location`, `Site`, `Asset ID` or `Device ID` line to vary. The label, separator and surrounding wording remain part of the comparison. **Hostname + fields** combines both rules. Select the mode in a trusted local VS Code review, inspect the variants, and choose **Set as expected** on the variant to enforce. The exported policy records the mode in the fingerprint. The CLI applies it at the configured platform or peer-group scope with `--consistency-policy`. [Review notice variants in VS Code](/vscode/consistency/#compare-notice-variants)
 
 #### Additional Cisco IOS and IOS XE coverage
 
@@ -554,7 +597,7 @@ Use full, unmodified exports. Unsupported command families and abbreviated or in
 
 Choose the scope of the saved files with `--report-scope`. Use **complete** to include both sections, **security** for rule findings and coverage or **consistency** for fleet analysis alone. Complete and consistency reports require a directory of comparable captures. The consistency-only format uses the standard fleet title and does not accept `--report-title`. Files keep the names `assessment.html` and `assessment.xlsx`.
 
-Without a scope, a scan with `--consistency` or `--consistency-policy` writes a complete report. Other scans write security reports. The scope controls the saved report. Add `--consistency` for peer results on stdout or `--consistency-policy <file>` to enforce expectations, including when saving a security-only report. The regular rule and policy exit codes still apply.
+Without a scope, a scan with `--consistency`, `--peer-group-by` or `--consistency-policy` writes a complete report. Other scans write security reports. The scope controls the saved report. Add `--consistency` for peer results on stdout or `--consistency-policy <file>` to enforce expectations, including when saving a security-only report. The regular rule and policy exit codes still apply.
 
 ```bash
 sentriflow -D ./access -v cisco-ios --consistency \
@@ -578,7 +621,11 @@ The selected `--report-audience` applies to both parts of the report. Internal r
 
 #### Enforce approved settings
 
-Use `--consistency-policy` to check selected captures of one platform against approved settings. You can author the JSON file directly or export it from VS Code. The **Current expected settings only** option saves the current expectations, including imported settings you kept. **Fill settings without an expectation from this platform’s majorities** also fills settings with their strict majority where available. It omits settings without either a current expectation or a strict majority. Both workflows save the same JSON format with fixed expected sets. The CLI uses those sets even when the current peer majority differs or the scan covers a single device.
+Use `--consistency-policy` to check captures against approved settings. Version 1 covers one platform. Version 2 can cover several platforms and their peer groups in one scan.
+
+##### Version 1 policy
+
+You can author the JSON file directly or export it from VS Code. The **Current expected settings only** option saves the current expectations, including imported settings you kept. **Fill settings without an expectation from this platform’s majorities** also fills settings with their strict majority where available. It omits settings without either a current expectation or a strict majority. Both workflows save the same JSON format with fixed expected sets. The CLI uses those sets even when the current peer majority differs or the scan covers a single device.
 
 Save the policy outside the capture directory and restrict access to it. It can contain internal addresses, hostnames and ACL names. This policy requires both NTP servers and expects no explicit syslog destination.
 
@@ -593,7 +640,9 @@ Save the policy outside the capture directory and restrict access to it. It can 
 }
 ```
 
-A version 1 policy uses one `vendor` from the platform table and at least one supported setting in `expected`. All six platforms support `ntp`, `dns`, `syslog` and `aaa`. Cisco IOS and IOS XE also support `managementAcl`, which can be the only setting in that policy. Existing Cisco IOS and IOS XE version 1 policies continue to work. Values must use the normalized strings shown in the consistency report. Each array matches the exact set, regardless of order. An empty array expects no explicit setting. Omit a setting to leave it outside the policy.
+A version 1 policy uses one `vendor` from the platform table and at least one of its supported settings in `expected`. All six platforms support `ntp`, `dns`, `syslog` and `aaa`. Cisco IOS and IOS XE also support `managementAcl`. Each array matches the full approved set, regardless of order. An empty array expects no explicit setting. Omit a setting to leave it outside the policy.
+
+Use the values from the JSON evidence or export them from VS Code. Management keys are `loginBanner`, `motdBanner`, `execBanner`, `bannerDisplay`, `sshVersion`, `sshCiphers`, `sshMacs`, `sshCrypto`, `aaaAuthentication`, `aaaAuthorization`, `sessionTimeout` and `snmpSecurity`. Use only the keys supported by the selected platform. A notice expectation contains one fingerprint in the approved mode, or an empty array for absence. The VS Code option to fill from majorities skips new management settings whose observations are all empty. Explicitly approve absence to include it.
 
 ```bash
 sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f human
@@ -606,9 +655,41 @@ For an EOS policy in a mixed fleet, set `vendor` to `arista-eos`, use values fro
 sentriflow -D ./fleet --consistency-policy ./eos-policy.json -f human
 ```
 
-The policy applies to every peer group for its declared platform. Other supported platforms retain their advisory comparisons. Run a separate invocation for each policy when enforcing settings for several platforms or sites. An absent policy platform, excluded captures, discovery errors or unassessed requested settings for the policy platform cause incomplete coverage. With `--inventory`, include all expected captures, account for unexpected captures and keep capture timestamps current when the freshness check is enabled. Both consistency modes require `-D` and human or JSON output.
+The policy applies to every peer group for its declared platform. Other supported platforms retain their advisory comparisons. Each version 1 policy is evaluated independently. An absent policy platform, excluded captures, discovery errors or unassessed requested settings for the policy platform cause incomplete coverage. With `--inventory`, include all expected captures, account for unexpected captures and keep capture timestamps current when the freshness check is enabled. Both consistency modes require `-D` and human or JSON output.
 
-JSON adds `consistencyPolicy` with `expected`, `status`, `mismatches` and `unassessed`. The report includes device IDs, observed settings and source lines when available. The rule gate and policy gate run independently. Use `--fail-on never` to report rule findings while enforcing the consistency policy. For CI, see [GitHub Actions](/integrations/github-actions/#enforce-configuration-consistency).
+##### Version 2 peer policy
+
+Set `grouping.by` to one of the [grouping methods](#choose-comparable-devices). Each entry in `platforms` can have platform defaults under `expected` and per-group settings under `groups`. A group setting replaces the entire default array for that setting, including when the override is `[]`. Other settings inherit their platform default. Platforms absent from the policy remain advisory.
+
+This example gives IOS and IOS XE captures a default NTP server and syslog destination. The `branches/lab` group inherits the NTP expectation and requires no declared syslog destination. Junos captures have a different NTP default.
+
+```json
+{
+  "version": 2,
+  "grouping": { "by": "directory" },
+  "platforms": {
+    "cisco-ios": {
+      "expected": { "ntp": ["192.0.2.10"], "syslog": ["192.0.2.50"] },
+      "groups": { "branches/lab": { "syslog": [] } }
+    },
+    "juniper-junos": {
+      "expected": { "ntp": ["192.0.2.20"] }
+    }
+  }
+}
+```
+
+```bash
+sentriflow -D ./fleet -R --consistency-policy ./policies/fleet.json --fail-on never -f json
+```
+
+Each expectation uses the same normalized values as version 1. The CLI applies notice comparison modes per group from the effective expectation. For a platform with only group expectations, omit `expected` or use `{}`. Omit `groups` if all settings are platform defaults. Use `"platforms": {}` to save grouping without setting expectations. An additional `--peer-group-by` must match `grouping.by` in the file.
+
+Optional `grouping.members` embeds an exact capture selection. Each entry contains a unique `path` relative to the scan root and optional `peerGroup`, `site` and `role`. Use normalized slash-separated paths such as `branches/lab/lab-01.cfg`. Each listed capture must be present and each selected capture must match a unique member. A member’s explicit metadata must agree with any corresponding CLI inventory fields, and missing metadata in a member leaves that field unset for grouping. An excluded or missing capture, an unavailable platform or group targeted by the policy, or an unassessed expected setting makes coverage incomplete.
+
+##### Policy results and exit codes
+
+JSON adds `consistencyPolicy` with `status`, `mismatches` and `unassessed`. Version 1 includes `vendor` and `expected`. Version 2 includes `grouping` and `platforms`, and identifies the vendor on result rows when known. The report includes device IDs, observed settings and source lines when available. The rule gate and policy gate run independently. Use `--fail-on never` to report rule findings while enforcing the consistency policy. For CI, see [GitHub Actions](/integrations/github-actions/#enforce-configuration-consistency).
 
 | Exit | Policy outcome |
 | --- | --- |

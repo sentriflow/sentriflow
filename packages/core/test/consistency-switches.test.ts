@@ -37,7 +37,7 @@ test('NX-OS projects native NTP, DNS, logging and split AAA declarations', () =>
     'line vty',
     '  access-class MGMT in',
   );
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     hostname: 'Nexus-East01',
     ntp: { values: ['192.0.2.1', 'time.example vrf management'], lines: [4, 5] },
     dns: { values: ['192.0.2.53 vrf management', '192.0.2.54 vrf Customer', '2001:db8:0:0:0:0:0:53 vrf management'], lines: [6, 8] },
@@ -60,7 +60,7 @@ test('EOS projects native scoped endpoints and evidence across one-line sections
     'radius-server host 192.0.2.11 vrf Auth auth-port 1812 key canary-radius',
     'tacacs-server host AAA.Example. key 7 "canary-tacacs" timeout 5 vrf Auth',
   );
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     hostname: 'EOS-East01',
     ntp: { values: ['time.example vrf Time'], lines: [3] },
     dns: { values: ['192.0.2.53 vrf Ops'], lines: [6] },
@@ -150,6 +150,20 @@ test('EOS reads every DNS declaration following a projected NTP section', () => 
   const result = profile('arista-eos', 'hostname EOS1', 'ntp server 192.0.2.1',
     'ip name-server vrf MGMT 192.0.2.53', 'ip name-server vrf MGMT 192.0.2.54');
   expect(result.dns).toEqual({ values: ['192.0.2.53 vrf MGMT', '192.0.2.54 vrf MGMT'], lines: [3, 4] });
+});
+
+test('an exact EOS separator establishes DNS scope after an SNMP declaration', () => {
+  const snmp = [
+    'hostname EOS1', 'snmp-server group OPERATORS v3 priv',
+    'snmp-server user monitor OPERATORS v3 auth sha synthetic-auth priv aes synthetic-priv',
+  ];
+  const separated = profile('arista-eos', ...snmp, '!', 'ip name-server 192.0.2.53');
+  expect(separated.dns).toEqual({ values: ['192.0.2.53'], lines: [5] });
+  const ambiguous = profile('arista-eos', ...snmp, '! comment', 'ip name-server 192.0.2.53');
+  expect(ambiguous.dns).toBeNull();
+  expect(ambiguous.issues?.dns?.lines).toEqual([5]);
+  const indented = profile('arista-eos', ...snmp, '  ip name-server 192.0.2.53');
+  expect(indented.dns).toBeNull();
 });
 
 test.each([

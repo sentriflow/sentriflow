@@ -180,3 +180,14 @@ test.each([
   expect(result.stdout).toBe('');
   expect(result.stderr).toContain(message);
 });
+
+test.each([
+  '{"devices":[],"devices":[]}',
+  '{"devices":[{"path":"edge.cfg","deviceId":"edge","site":"first","s\\u0069te":"second"}]}',
+])('rejects duplicate inventory JSON keys even when the decoded names are equal', (json) => {
+  writeFileSync(join(root, 'duplicate-keys.json'), json);
+  const result = run(['-D', 'configs', '--glob', 'edge.cfg', '--inventory', 'duplicate-keys.json', '--peer-group-by', 'site']);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain('Inventory object keys must be unique');
+});

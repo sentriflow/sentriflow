@@ -121,7 +121,7 @@ SentriFlow’s JSON is its own lint result format, not a [GitLab SAST report](ht
 
 ## Enforce configuration consistency
 
-Use a full scan of the capture directory and keep the approved policy outside it. This job pins a CLI release and checks Cisco IOS and IOS XE captures. Run a separate job for each platform policy you want to enforce.
+Use a full scan of the capture directory and keep the approved policy outside it. This job pins a CLI release and checks Cisco IOS and IOS XE captures. This example uses version 1. A version 2 policy can enforce platform defaults and peer-group overrides in one job.
 
 ```yaml
 access-switch-consistency:
@@ -131,7 +131,7 @@ access-switch-consistency:
     - sentriflow -D configs/access -v cisco-ios --consistency-policy policies/access.json --fail-on never -f json > sentriflow-consistency.json
 ```
 
-For a mixed-platform directory, use `@sentriflow/cli@0.28.0` or newer and remove `-v cisco-ios` to enable automatic detection. Run one job per platform policy. Check the coverage summary for missing or unassessed devices.
+For a mixed-platform directory, use `@sentriflow/cli@0.28.0` or newer and remove `-v cisco-ios` to enable automatic detection. For version 2, use `@sentriflow/cli@0.29.0` or newer and pass the policy path to `--consistency-policy`. Check the coverage summary for missing or unassessed devices.
 
 The job reports security findings and fails on a policy mismatch or incomplete coverage. Keep the policy and output restricted to the authorised team. See [Enforce approved settings](/cli/commands/#enforce-approved-settings).
 

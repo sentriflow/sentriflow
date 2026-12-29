@@ -77,6 +77,7 @@ function facts(fleet: FleetReport): string {
 function scope(fleet: FleetReport): string {
   const coverage = [
     quantity(fleet.groups, 'peer group'),
+    ...(fleet.grouping ? ['Grouped by ' + fleet.grouping.toLowerCase()] : []),
     `${quantity(fleet.excluded, 'device')} excluded`,
     `${quantity(fleet.skipped, 'capture')} skipped`,
     ...(fleet.discoveryWarnings ? [quantity(fleet.discoveryWarnings, 'discovery warning')] : []),
@@ -86,7 +87,7 @@ function scope(fleet: FleetReport): string {
 
 function policy(fleet: FleetReport): string {
   const detail = fleet.expectedSettings
-    ? `${quantity(fleet.expectedSettings, 'expected setting')}${fleet.policyStatus === 'Incomplete' ? ' · some evidence was unavailable' : ''}`
+    ? `${quantity(fleet.expectedSettings, fleet.groupScopedPolicy ? 'group-level expectation' : 'expected setting')}${fleet.policyStatus === 'Incomplete' ? ' · some evidence was unavailable' : ''}`
     : 'Peer agreement is advisory.';
   return `<p class="fleet-policy"><strong>Policy comparison</strong> ${badge(fleet.policyStatus)} <span>${detail}</span></p>`;
 }
@@ -111,7 +112,7 @@ function agreementRow(row: FleetSummaryRow, showValues: boolean): string {
   return `<tr role="row">
     <th scope="row" role="rowheader">${escapeHtml(row.setting)}${meta(row.group)}</th>
     <td role="cell"><span class="fleet-mobile-label" aria-hidden="true">Peer agreement</span>${badge(row.status)}${meta(sharedSet)}${showValues && row.majority !== undefined ? value(row.majority) : ''}</td>
-    <td role="cell"><span class="fleet-mobile-label" aria-hidden="true">Policy matches</span>${escapeHtml(policyCount)}${showValues && row.expected !== undefined ? value(row.expected) : ''}</td>
+    <td role="cell"><span class="fleet-mobile-label" aria-hidden="true">Policy matches</span>${escapeHtml(policyCount)}${row.expectationSource ? meta(row.expectationSource) : ''}${showValues && row.expected !== undefined ? value(row.expected) : ''}</td>
     <td role="cell" class="fleet-coverage"><span class="fleet-mobile-label" aria-hidden="true">Coverage</span>${row.compared} / ${row.devices} comparable${row.unassessed ? meta(`${row.unassessed} unassessed`) : ''}${row.gapDevices ? meta(quantity(row.gapDevices, 'device with a gap', 'devices with gaps')) : ''}</td>
   </tr>`;
 }

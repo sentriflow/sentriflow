@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { ConsistencyPolicyError, parsePeerInventoryJsonText } from '@sentriflow/core';
 import { isAbsolute, posix, relative, sep } from 'node:path';
 import { describeLoadError } from './errorText';
 import type { FileResults } from './sarif';
@@ -15,8 +16,10 @@ export interface InventoryDevice {
   /** Time reported by the collector, with an explicit timezone. */
   capturedAt?: string;
   required: boolean;
-  /** Optional site/role label used by --consistency. */
+  /** Optional explicit grouping metadata used by --consistency. */
   peerGroup?: string;
+  site?: string;
+  role?: string;
 }
 
 export type InventoryScanState = 'scanned' | 'partial' | 'unsupported' | 'undetected' | 'error';
@@ -64,13 +67,21 @@ function isCaptureTime(value: unknown): value is string {
   return new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
 }
 
-/** Reads `{ devices: [{ deviceId, path, capturedAt?, required?, peerGroup? }] }` as JSON. */
-export function parseInventory(json: string, includePeerGroups = false): InventoryDevice[] {
+function groupingLabel(value: unknown, label: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !value.trim() || CONTROL.test(value)) {
+    throw new InventoryError(`${label} must be a non-empty string without control characters`);
+  }
+  return value.trim();
+}
+
+/** Reads a device inventory, including requested grouping metadata. */
+export function parseInventory(json: string, includePeerGroups = false, includeSiteRole = false): InventoryDevice[] {
   let manifest: unknown;
   try {
-    manifest = JSON.parse(json.replace(/^\uFEFF/, ''));
-  } catch {
-    throw new InventoryError('Inventory is not valid JSON');
+    manifest = parsePeerInventoryJsonText(json);
+  } catch (error) {
+    throw new InventoryError(error instanceof ConsistencyPolicyError ? error.message : 'Inventory is not valid JSON');
   }
   if (!isRecord(manifest) || !Array.isArray(manifest.devices)) {
     throw new InventoryError('Inventory must contain a devices array');
@@ -83,11 +94,9 @@ export function parseInventory(json: string, includePeerGroups = false): Invento
     if (!isRecord(entry)) throw new InventoryError(`${label} must be an object`);
     const { capturedAt, required } = entry;
     // Keep existing manifests and ordinary coverage output unchanged unless requested.
-    const peerGroup = includePeerGroups ? entry.peerGroup : undefined;
-    if (peerGroup !== undefined &&
-        (typeof peerGroup !== 'string' || !peerGroup.trim() || CONTROL.test(peerGroup))) {
-      throw new InventoryError(`${label} peerGroup must be a non-empty string without control characters`);
-    }
+    const peerGroup = includePeerGroups ? groupingLabel(entry.peerGroup, label + ' peerGroup') : undefined;
+    const site = includeSiteRole ? groupingLabel(entry.site, label + ' site') : undefined;
+    const role = includeSiteRole ? groupingLabel(entry.role, label + ' role') : undefined;
     if (typeof entry.deviceId !== 'string' || !entry.deviceId.trim() || CONTROL.test(entry.deviceId)) {
       throw new InventoryError(`${label} deviceId must be a non-empty string without control characters`);
     }
@@ -106,19 +115,21 @@ export function parseInventory(json: string, includePeerGroups = false): Invento
     return {
       deviceId, path, required: required ?? true,
       ...(capturedAt !== undefined && { capturedAt }),
-      ...(peerGroup !== undefined && { peerGroup: peerGroup.trim() }),
+      ...(peerGroup !== undefined && { peerGroup }),
+      ...(site !== undefined && { site }),
+      ...(role !== undefined && { role }),
     };
   });
 }
 
-export function loadInventory(filePath: string, includePeerGroups = false): InventoryDevice[] {
+export function loadInventory(filePath: string, includePeerGroups = false, includeSiteRole = false): InventoryDevice[] {
   let json: string;
   try {
     json = readFileSync(filePath, 'utf8');
   } catch (error) {
     throw new InventoryError(`Cannot read inventory: ${describeLoadError(error, 'read failed')}`);
   }
-  return parseInventory(json, includePeerGroups);
+  return parseInventory(json, includePeerGroups, includeSiteRole);
 }
 
 function compare(a: string, b: string): number {

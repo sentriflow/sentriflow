@@ -91,7 +91,7 @@ Suppressions decide what fails the job, so treat them like code:
 
 ## Enforce configuration consistency
 
-Enforce one platform’s approved settings in a directory of saved captures. This example pins a CLI release and checks Cisco IOS and IOS XE captures. The job scans the entire directory on each run, including subdirectories. Store policies outside the capture directory. Run one job per policy for platforms, sites or roles with different expectations. [Policy format and supported platforms](/cli/commands/#enforce-approved-settings)
+Enforce one platform’s approved settings in a directory of saved captures. This example pins a CLI release and checks Cisco IOS and IOS XE captures. The job scans the entire directory on each run, including subdirectories. Store policies outside the capture directory. Use one full directory job to enforce a version 2 policy covering several platforms and peer groups. [Policy format and supported platforms](/cli/commands/#enforce-approved-settings)
 
 {/* site-snippet:github-consistency */}
 ```yaml filename=".github/workflows/sentriflow-consistency.yml"
@@ -119,7 +119,7 @@ jobs:
           args: -v cisco-ios --consistency-policy policies/access.json
 ```
 
-For a mixed-platform directory, use the `cli-v0.28.0` action or newer and remove `-v cisco-ios` to enable automatic detection. Run one job per platform policy. Check the coverage summary for missing or unassessed devices.
+For a mixed-platform directory, use the `cli-v0.28.0` action or newer and remove `-v cisco-ios` to enable automatic detection. The pinned example uses version 1. For a version 2 policy, pin `sentriflow/sentriflow@cli-v0.29.0` or newer and pass the policy path in `args`. Omit `-v` when scanning mixed platforms. Check the coverage summary for missing or unassessed devices.
 
 With `fail-on: never`, security findings are reported and the policy still fails the job on a mismatch (exit `1`). A scan error, invalid policy or incomplete policy coverage exits `2`. Remove that input to enforce the default rule threshold too. For peer review without a policy gate, replace `--consistency-policy policies/access.json` with `--consistency`. Both modes require a directory scan with human or JSON output. Run the full scope each time.
 

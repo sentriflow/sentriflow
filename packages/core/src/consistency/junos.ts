@@ -5,6 +5,7 @@ import { scanParameters, type Word } from '../parser/lexLine';
 import type { ConfigNode } from '../types/ConfigNode';
 import { host, identifier, ipAddress, numberIn } from './endpoints';
 import type { FleetEvidence } from './evidence';
+import { extractJunosAccess, junosAccessDimensions } from './junos-access';
 
 type Dimension = 'ntp' | 'dns' | 'syslog' | 'aaa';
 type EndpointKind = Exclude<Dimension, 'aaa'> | 'radius' | 'tacacs+';
@@ -86,7 +87,7 @@ export function extractJunos(document: ConfigDocument, evidence: FleetEvidence):
   const scopedPrompt = document.lines().slice(0, document.firstStatement()?.loc.startLine).findIndex((line) =>
     /^\s*(?:\{[a-z][a-z\d:-]*\})?\[edit\s+[^\]]+\]\s*$/i.test(line));
   if (scopedPrompt !== -1) {
-    for (const dimension of affectedDimensions) {
+    for (const dimension of [...affectedDimensions, ...junosAccessDimensions]) {
       evidence.record(dimension, 'Junos capture was taken from a nested configuration context.', [scopedPrompt + 1]);
     }
     return;
@@ -331,6 +332,7 @@ export function extractJunos(document: ConfigDocument, evidence: FleetEvidence):
     }
   }
 
+  if (!extractJunosAccess(document, evidence, setFormat)) return;
   if (!uncertainHostname && hostname) evidence.hostname(hostname);
   for (const { kind, address, qualifiers, sources } of destinations.values()) {
     const dimension = dimensionOf(kind);

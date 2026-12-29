@@ -20,21 +20,60 @@ export const consistencyLabels = {
   syslog: 'Syslog destinations',
   aaa: 'AAA servers',
   managementAcl: 'Inbound VTY ACLs',
+  loginBanner: 'Login banner',
+  motdBanner: 'Message of the day',
+  execBanner: 'Post-login banner',
+  bannerDisplay: 'Banner display',
+  sshVersion: 'SSH versions',
+  sshCiphers: 'SSH ciphers',
+  sshMacs: 'SSH MAC algorithms',
+  sshCrypto: 'SSH cryptography mode',
+  aaaAuthentication: 'AAA authentication',
+  aaaAuthorization: 'AAA authorization',
+  sessionTimeout: 'Management session timeouts',
+  snmpSecurity: 'SNMP versions and security',
 } as const;
 
 export type ConsistencyDimension = keyof typeof consistencyLabels;
 
-export type EndpointDimension = Exclude<ConsistencyDimension, 'managementAcl'>;
+export type EndpointDimension = 'ntp' | 'dns' | 'syslog' | 'aaa';
+export type LegacyDimension = EndpointDimension | 'managementAcl';
+export type NoticeDimension = 'loginBanner' | 'motdBanner' | 'execBanner';
+export const noticeModes = ['exact', 'hostname', 'fields', 'hostname+fields'] as const;
+export type NoticeMode = typeof noticeModes[number];
+export type NoticeModes = Partial<Record<NoticeDimension, NoticeMode>>;
+export type NoticePreferences = Partial<Record<ConsistencyVendor, NoticeModes>>;
 
-/** A missing platform capability must never count as an explicit empty configuration. */
+export function isNoticeDimension(key: string): key is NoticeDimension {
+  return key === 'loginBanner' || key === 'motdBanner' || key === 'execBanner';
+}
+
+export function isEndpointDimension(key: string): key is EndpointDimension {
+  return key === 'ntp' || key === 'dns' || key === 'syslog' || key === 'aaa';
+}
+
+const shared = ['aaaAuthentication', 'aaaAuthorization', 'sessionTimeout', 'snmpSecurity'] as const;
+const algorithms = ['sshCiphers', 'sshMacs'] as const;
+const ssh = ['sshVersion', ...algorithms] as const;
+const capabilities: Record<ConsistencyVendor, readonly ConsistencyDimension[]> = {
+  'cisco-ios': ['managementAcl', 'loginBanner', 'motdBanner', 'execBanner', ...ssh, ...shared],
+  'cisco-nxos': ['motdBanner', ...algorithms, ...shared],
+  'arista-eos': ['loginBanner', 'motdBanner', ...algorithms, ...shared],
+  'juniper-junos': ['loginBanner', 'execBanner', ...ssh, ...shared],
+  'fortinet-fortigate': ['loginBanner', 'execBanner', 'bannerDisplay', ...ssh, ...shared],
+  'mikrotik-routeros': ['loginBanner', 'bannerDisplay', 'sshCrypto', 'aaaAuthentication', 'aaaAuthorization', 'snmpSecurity'],
+};
+
+/** Omit unsupported controls rather than counting them as empty declarations. */
 export function consistencyDimensions(vendor: string): ConsistencyDimension[] {
-  const keys = Object.keys(consistencyLabels) as ConsistencyDimension[];
-  return vendor === 'cisco-ios' ? keys : keys.filter(key => key !== 'managementAcl');
+  return ['ntp', 'dns', 'syslog', 'aaa', ...(isConsistencyVendor(vendor) ? capabilities[vendor] : [])];
 }
 
 export interface ConsistencyObservation {
   /** Normalised settings only. An empty set means no explicit setting in the capture. */
   values: string[];
+  /** Optional local fingerprints for explicitly selected comparison modes. */
+  noticeKeys?: Partial<Record<NoticeMode, string>>;
   /** One-based source line numbers, empty for an absent setting. */
   lines: number[];
 }
@@ -53,7 +92,8 @@ export interface ConsistencyVtyIssue extends ConsistencyIssue {
 }
 
 /** null means that this setting could not be interpreted reliably. */
-export type ConsistencyProfile = Record<ConsistencyDimension, ConsistencyObservation | null> & {
+export type ConsistencyProfile = Record<LegacyDimension, ConsistencyObservation | null> &
+  Partial<Record<ConsistencyDimension, ConsistencyObservation | null>> & {
   /** Configured device hostname for display purposes. */
   hostname?: string;
   /** Evidence for observed VTY ranges, independent of the peer comparison. */
@@ -64,6 +104,10 @@ export type ConsistencyProfile = Record<ConsistencyDimension, ConsistencyObserva
 export interface ConsistencyDevice {
   deviceId: string;
   group?: string;
+  /** Root-relative path, independent of the display device ID. */
+  path?: string;
+  site?: string;
+  role?: string;
   vendor?: string;
   profile?: ConsistencyProfile;
   /** Exclude the whole device, for example if its capture was stale or partial. */
@@ -76,6 +120,7 @@ export interface ConsistencyOutlier extends ConsistencyObservation {
 
 export interface ConsistencyCheck {
   dimension: ConsistencyDimension;
+  noticeMode?: NoticeMode;
   status: 'consistent' | 'outliers' | 'no-majority' | 'insufficient';
   compared: number;
   /** IDs without a reliable observation for this dimension. */
@@ -100,4 +145,10 @@ export interface ConsistencyGroup {
 export interface ConsistencyReport {
   groups: ConsistencyGroup[];
   excluded: { deviceId: string; reason: string }[];
+}
+
+/** All-absent access settings are informational unless the engineer sets an expectation. */
+export function implicitAccessSetting(check: ConsistencyCheck): boolean {
+  return !isEndpointDimension(check.dimension) && check.dimension !== 'managementAcl' &&
+    !check.variants.some(variant => variant.values.length);
 }

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-29
+
+### Added
+
+- Group saved captures within each platform by directory, hostname, site, role or inventory. Preview group membership in VS Code and use version 2 policies to enforce platform defaults and peer-group overrides in one CLI run.
+- Compare declared management settings alongside endpoints on all six consistency platforms. Coverage varies by platform and includes notices, SSH security, AAA methods, management session timeouts and SNMP versions and security.
+- Review notice variants side by side in a trusted local VS Code workspace. Approve an exact or template-based fingerprint, then enforce it with the existing version 1 CLI policy option. Saved reports and policies keep fingerprints and source references.
+
 ## [0.28.0] - 2026-12-29
 
 ### Added

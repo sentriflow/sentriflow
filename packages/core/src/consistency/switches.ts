@@ -167,7 +167,8 @@ export function extractSwitch(document: ConfigDocument, evidence: FleetEvidence,
   let closedScope = false;
   const confirmedLeaves = new Set<number>();
   for (const node of document.statements()) {
-    if (afterSeparator(document, previous, node)) closedScope = true;
+    const separated = afterSeparator(document, previous, node);
+    if (separated) closedScope = true;
     const prior = previous;
     previous = node;
     if (node.block) continue;
@@ -177,9 +178,12 @@ export function extractSwitch(document: ConfigDocument, evidence: FleetEvidence,
       node.children.every((child) => !child.indent && child.placedBy === 'schema' && !child.block);
     const detached = parent && confirmedLeaves.has(parent.loc.startLine) && node.placedBy === 'schema' &&
       (prior === parent || prior && confirmedLeaves.has(prior.loc.startLine));
-    const afterEosLeaf = !nx && /^ip name-server(?: |$)/i.test(node.id) &&
-      typeof node.lexicalScope === 'number' && confirmedLeaves.has(node.loc.startLine + node.lexicalScope);
-    const global = !node.indent && canBeLeaf && (node.lexicalScope === undefined || afterEosLeaf) &&
+    const eosDns = !nx && /^ip name-server(?: |$)/i.test(node.id);
+    const afterEosLeaf = eosDns && typeof node.lexicalScope === 'number' &&
+      confirmedLeaves.has(node.loc.startLine + node.lexicalScope);
+    const eosSeparatedDns = eosDns && topLevel && !node.placedBy && separated &&
+      (node.lexicalScope === 'possible' || typeof node.lexicalScope === 'number');
+    const global = !node.indent && canBeLeaf && (node.lexicalScope === undefined || afterEosLeaf || eosSeparatedDns) &&
       (topLevel && (!document.uncertainTopLevel(node) || closedScope && !node.placedBy || document.hasGlobalBoundary(node)) ||
         detached);
     if (topLevel && (node.type === 'section' || node.placedBy)) closedScope = false;

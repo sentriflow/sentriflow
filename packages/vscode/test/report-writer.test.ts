@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSyn
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parsePeerPolicy } from '@sentriflow/core';
 import { fake, messages, openedExternal, quickPick, resetFake } from './fake-vscode';
 
 const { saveAssessmentReport } = await import('../src/commands/assessmentReport');
@@ -169,4 +170,33 @@ describe.each([
     expect(messages.map(({ kind }) => kind)).toEqual(['warning']);
     expect(messages[0]?.text).toMatch(/trusted local workspace/i);
   });
+});
+
+test('exports version 2 policy coverage or advisory grouping in the selected audience', async () => {
+  const snapshot = {
+    generatedAt,
+    scope: [],
+    report: { groups: [], excluded: [] },
+    sources: new Map(),
+    skipped: 0,
+  };
+  const grouping = { by: 'inventory' };
+  const advisory = parsePeerPolicy(JSON.stringify({ version: 2, grouping, platforms: {} }));
+  await saveConsistencyReport(snapshot, {}, () => true, advisory);
+  const advisoryReport = readFileSync(output, 'utf8');
+  expect(advisoryReport).toContain('Grouped by inventory');
+  expect(advisoryReport).toContain('No expectations');
+  expect(advisoryReport).not.toContain('Group override');
+  output = join(directory, 'policy.html');
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 2, grouping, platforms: {
+      'cisco-ios': { groups: { 'private-policy-group': { ntp: ['192.0.2.40'] } } },
+    },
+  }));
+  await saveConsistencyReport(snapshot, {}, () => true, policy);
+  const policyReport = readFileSync(output, 'utf8');
+  expect(policyReport).toContain('Group override');
+  expect(policyReport).toContain('No eligible group');
+  expect(policyReport).toContain('Incomplete');
+  expect(policyReport).not.toMatch(/private-policy-group|192\.0\.2/);
 });

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { parseConsistencyPolicy, type ConsistencyPolicy, type ConsistencyDimension, type ConsistencyReport } from '@sentriflow/core';
+import { consistencyDimensions, isEndpointDimension, parseConsistencyPolicy, type ConsistencyPolicy, type ConsistencyReport } from '@sentriflow/core';
 
 const root = mkdtempSync(join(tmpdir(), 'sf-platforms-'));
 const fleet = join(root, 'mixed');
@@ -49,9 +49,9 @@ const entry = resolve(import.meta.dir, '../index.ts');
 const policy = { version: 1, vendor: 'juniper-junos', expected: { ntp: ['192.0.2.1'] } };
 writeFileSync(join(root, 'policy.json'), JSON.stringify(policy));
 
-function run(jobs: string) {
+function run(jobs: string, path = 'policy.json') {
   const child = Bun.spawnSync([process.execPath, entry, '--no-config', '-D', fleet, '--fail-on', 'never',
-    '--consistency-policy', 'policy.json', '--quiet', '-f', 'json', '--jobs', jobs], {
+    '--consistency-policy', path, '--quiet', '-f', 'json', '--jobs', jobs], {
     cwd: root, stdout: 'pipe', stderr: 'pipe',
   });
   expect(child.exitCode).toBe(1);
@@ -64,15 +64,14 @@ test('auto-detects six independent fleets and applies a v1 policy only to the se
   expect(consistency.groups.map(g => g.vendor)).toEqual(Object.keys(captures).sort());
   for (const { vendor, devices, checks } of consistency.groups) {
     expect(devices).toBe(3);
-    const dimensions: ConsistencyDimension[] = ['ntp', 'dns', 'syslog', 'aaa'];
-    if (vendor === 'cisco-ios') dimensions.push('managementAcl');
+    const dimensions = consistencyDimensions(vendor);
     expect(checks.map(c => c.dimension)).toEqual(dimensions);
     expect(checks[0]).toMatchObject({ status: 'outliers', majority: { count: 2, values: ['192.0.2.1'] } });
     expect(checks[0]?.outliers[0]?.values).toEqual(['192.0.2.9']);
     const expected: ConsistencyPolicy['expected'] = {};
     for (const check of checks) {
       expect(check.compared).toBe(3);
-      if (check.dimension !== 'managementAcl') {
+      if (isEndpointDimension(check.dimension)) {
         expect(check.majority?.values).toHaveLength(1);
         expect(check.variants[0]?.devices[0]?.lines.length).toBeGreaterThan(0);
       }
@@ -88,4 +87,26 @@ test('auto-detects six independent fleets and applies a v1 policy only to the se
   const parallel = run('4');
   expect(parallel.consistency).toEqual(consistency);
   expect(parallel.consistencyPolicy).toEqual(consistencyPolicy);
+}, 60000);
+
+test('evaluates independent version 2 overrides on multiple platforms in the same peer group', () => {
+  const document = {
+    version: 2, grouping: { by: 'platform' },
+    platforms: {
+      'juniper-junos': { expected: { ntp: ['192.0.2.1'] } },
+      'cisco-ios': { expected: { ntp: [] }, groups: { selection: { ntp: ['192.0.2.9'] } } },
+    },
+  };
+  writeFileSync(join(root, 'peer-policy.json'), JSON.stringify(document));
+  const serial = run('1', 'peer-policy.json');
+  expect(serial.consistency.groups).toHaveLength(6);
+  expect(serial.consistencyPolicy).toMatchObject({
+    version: 2, status: 'mismatch', unassessed: [],
+    mismatches: [
+      { vendor: 'cisco-ios', group: 'selection', deviceId: 'cisco-ios-1.cfg', expected: ['192.0.2.9'] },
+      { vendor: 'cisco-ios', group: 'selection', deviceId: 'cisco-ios-2.cfg', expected: ['192.0.2.9'] },
+      { vendor: 'juniper-junos', group: 'selection', deviceId: 'juniper-junos-3.cfg', expected: ['192.0.2.1'] },
+    ],
+  });
+  expect(run('4', 'peer-policy.json')).toEqual(serial);
 }, 60000);

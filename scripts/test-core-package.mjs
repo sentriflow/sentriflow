@@ -1,7 +1,7 @@
 // Exercise the actual npm tarball outside workspace resolution, including every public helper.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -11,14 +11,18 @@ try {
   execFileSync('npm', ['install', '--prefix', consumer, '--no-audit', '--no-fund', '--ignore-scripts',
     '--legacy-peer-deps', resolve('packages/core/dist/core.tgz')], { cwd: consumer });
   const installed = JSON.parse(readFileSync(join(consumer, 'node_modules/@sentriflow/core/package.json'), 'utf8'));
+  assert.deepEqual(installed.dependencies ?? {}, {});
   assert.deepEqual(Object.keys(installed.exports), Object.keys(manifest.exports));
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
+    import { createHash } from 'node:crypto';
     import {
-      ConfigDocument, RuleSet, CiscoIOSSchema, scan, extractConsistency, analyzeConsistency,
+      noticeKeysFor, ConfigDocument, RuleSet, CiscoIOSSchema, scan, extractConsistency, analyzeConsistency,
       parseConsistencyPolicy, evaluateConsistencyPolicy, compareConsistencyCheck, formatConsistencyPolicy,
     } from '@sentriflow/core';
     import { readFileSync } from 'node:fs';
+    const notice = 'Authorized use only.';
+    assert.equal(noticeKeysFor(notice).exact, 'sha256:' + createHash('sha256').update(notice).digest('hex'));
     assert.equal(typeof ConfigDocument.prototype.hasGlobalBoundary, 'function');
     assert.ok(new RuleSet([]) instanceof RuleSet);
     const { document } = scan('hostname edge\\nntp server 192.0.2.10\\n', {
@@ -40,7 +44,12 @@ try {
       else assert.ok(Object.keys(await import(specifier)).length, specifier);
     }
   `], { cwd: consumer, stdio: 'inherit' });
-  console.log('Verified all core exports on', process.version);
+  // Published type entries reference source files. Check consumer imports without workspace devDependencies.
+  writeFileSync(join(consumer, 'example.ts'), "import { extractConsistency, noticeKeysFor } from '@sentriflow/core'; void [extractConsistency, noticeKeysFor];");
+  execFileSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck',
+    '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'esnext', 'example.ts'],
+    { cwd: consumer, stdio: 'inherit' });
+  console.log('Verified core types and all exports on', process.version);
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }

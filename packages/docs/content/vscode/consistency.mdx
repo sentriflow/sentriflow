@@ -1,6 +1,6 @@
 ---
 title: "Configuration Consistency in VS Code"
-description: "Compare saved configurations by platform, review source evidence, export HTML or Excel reports, and approve settings for CI."
+description: "Group saved configurations by platform, site or role, review source evidence, and export reports or multi-platform policies."
 ---
 
 # Configuration consistency
@@ -10,8 +10,8 @@ Compare declared settings in Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juni
 ## Check configuration consistency
 
 1. Save complete configuration captures. Use one current file per device.
-2. Run **SentriFlow: Check Configuration Consistency** from the Command Palette or choose **Check configurations…** in the **Consistency** welcome view in the SentriFlow sidebar. Use **Choose a folder…** to discover configurations in that folder and its subfolders, or **Select files…** to compare only the selected files. You can also right-click files or folders in Explorer and choose **SentriFlow → Check Configuration Consistency**. A mixed selection produces one group per detected platform. Folder discovery includes RouterOS `.rsc` exports. Select files directly when their names fall outside folder discovery.
-3. In the **Configuration consistency** report, choose a **Platform group** when more than one is available, then select a setting. The sidebar tree also lists each platform group. Inspect the fleet majority, every observed combination and how often each individual value occurs. Filter by device, reason or status. Expand a variant and choose a line to open its evidence. When a declaration is absent, use the filename to open the capture.
+2. Run **SentriFlow: Check Configuration Consistency** from the Command Palette or choose **Check configurations…** in the **Consistency** welcome view in the SentriFlow sidebar. Use **Choose a folder…** to discover configurations in that folder and its subfolders, or **Select files…** to compare only the selected files. You can also right-click files or folders in Explorer and choose **SentriFlow → Check Configuration Consistency**. The initial review compares each detected platform independently. Folder discovery includes RouterOS `.rsc` exports. Select files directly when their names fall outside folder discovery.
+3. In the **Configuration consistency** report, select the **Platform group** and, when peer grouping is enabled, the **Peer group**, then select a setting. The sidebar tree lists the groups and their settings. Inspect the fleet majority, every observed combination and how often each individual value occurs. Filter by device, reason or status. Expand a variant and choose a line to open its evidence. When a declaration is absent, use the filename to open the capture.
 4. Reopen the report with **SentriFlow: Show Consistency Report** or browse the **Consistency** tree in the SentriFlow sidebar. **Refresh captures** rereads saved files. If editor text differs from the capture, save or revert your edits and refresh before following a line link.
 
 For example, a majority of 231 out of 404 means 231 devices have exactly the displayed set. The other 173 may still share one server with the majority. Each comparable device contributes one vote. A majority requires at least three comparable devices and agreement from more than half. A tie or split without a majority still shows every variant.
@@ -27,43 +27,81 @@ A policy match compares declared bindings only. Check the complete saved file wi
 - **Excluded captures** are outside every comparison. Open **Excluded captures** for the reasons and affected files.
 - **Skipped by filename** counts files missed by folder discovery. Run **Check Configuration Consistency** and choose **Select files…** to include those captures directly. Import a policy once at least one eligible device is available.
 
-The check compares declared NTP, DNS, syslog and AAA endpoints locally, including supported endpoint scopes. Only Cisco IOS and IOS XE groups include inbound VTY ACLs. To see rule findings from those files, choose **Export report…** and select **Security assessment** or **Complete assessment**. For explicit site or role groups, use [the CLI inventory](/cli/commands/#check-configuration-consistency).
+The check compares declared NTP, DNS, syslog and AAA endpoints locally, along with supported management notices, SSH settings, AAA methods, session timeouts and SNMP security. Cisco IOS and IOS XE also include inbound VTY ACLs. To see rule findings from those files, choose **Export report…** and select **Security assessment** or **Complete assessment**. [Supported management settings](/cli/commands/#supported-management-settings)
 
-**AAA servers** compares protocol, address, supported explicit ports and endpoint scopes. On Cisco IOS and IOS XE, a directly indented `server-private` can contribute the same endpoint as a global or named server. Each declaration can contribute a source line. Group names, keys, group membership and authentication order stay outside the comparison. Preserve indentation in saved configurations and inspect **Unassessed** for syntax or placement the check cannot interpret.
+**AAA servers** compares protocol, address, supported explicit ports and endpoint scopes. On Cisco IOS and IOS XE, a directly indented `server-private` can contribute the same endpoint as a global or named server. Each declaration can contribute a source line. Separate AAA authentication and authorization checks show supported declared method lists, including their order. Preserve indentation in saved configurations and inspect **Unassessed** for syntax or placement the check cannot interpret.
+
+## Group comparable devices
+
+1. In a trusted local workspace, open **Peer groups…** in the review and use **Group by** to choose how to form peer groups. Platform, directory, hostname, site, role, site and role, and inventory grouping are available. Each platform votes independently within a peer group.
+2. Use **Load inventory…** to supply explicit membership metadata, or **Use suggestion** to preview a method based on capture metadata. For **Hostname**, use the default numbered-name convention or supply case-insensitive hostname globs. A capture that matches several patterns or lacks the metadata needed by the method is excluded.
+3. Check **Membership preview** for each capture’s peer group and the reasons for exclusions. Choose **Apply grouping** to use the preview. Review group measurements using the **Platform group** and **Peer group** selectors.
+
+For inventory grouping, the local JSON has a `devices` array. Use one normalized path per capture, relative to the selected folder or the common root of the selection. Use `/` as the separator. Choose `peerGroup` for named inventory groups, or add `site` and `role` for those grouping methods. The CLI coverage fields `deviceId`, `required` and `capturedAt` are optional when loading this file for editor grouping.
+
+```json
+{
+  "devices": [
+    { "path": "branches/mel/edge-01.cfg", "peerGroup": "mel-access", "site": "mel", "role": "edge" },
+    { "path": "branches/syd/edge-01.cfg", "peerGroup": "syd-access", "site": "syd", "role": "edge" }
+  ]
+}
+```
+
+The preview accounts for listed captures missing from the selection and excludes captures absent from the inventory. Switching methods keeps the inventory filter until you choose **Remove inventory** and apply the preview. Without an inventory, site and role can come from hostnames such as `syd-access-01`. **Platform** without inventory or an attached peer policy keeps the original single-platform policy export. [Grouping conventions and CLI inventory](/cli/commands/#choose-comparable-devices)
+
+### Set platform defaults and group overrides
+
+Use **Edit expectations for** to select **This peer group** or **Platform default**. Choose **Set group override** to approve a variant for the active peer group, or **Set platform default** to approve it across groups for the active platform. The setting shows its current source, such as **Inherited platform default** or **Group override**. Use **Reset to platform default** to remove a group override or **Clear** to remove an expectation. Approve an empty variant to require absence. A group override replaces the whole default set for that setting.
+
+## Compare notice variants
+
+Choose **Notices** from **Topic** and select a banner check such as **Login banner** or **Message of the day**. Settings needing review remain visible across topics. Use **Show N undeclared** to find empty settings and explicitly approve absence. Use **Comparison mode** to choose which values may vary across devices.
+
+| Mode | Values that can vary |
+| --- | --- |
+| **Exact text** | The comparison matches the decoded text after normalising line endings, trimming trailing line whitespace and removing outer blank lines. |
+| **Ignore device hostname** | A standalone occurrence of the configured hostname can vary. |
+| **Ignore named fields** | One simple value on a labelled `Location`, `Site`, `Asset ID` or `Device ID` line can vary. For example, `Site: branch-a` can match `Site: branch-b`. |
+| **Ignore hostname and named fields** | Both the hostname and supported fields can vary. |
+
+In a trusted local workspace, choose **View text** to inspect a notice or **Compare** to open two observed variants side by side. Each editor shows a normalized sample from the first device in the variant, even when filtered. Match the short notice ID to the report card, or open a device's source line to inspect its own text. Compare uses the observed expected variant when it differs, then the majority or another available variant. Select **Set as expected** to approve a variant in the current mode. Use **Clear expectation** before changing an approved mode. Export the JSON policy and use the CLI's `--consistency-policy` option to enforce the same fingerprint and matching mode. Raw notice text stays in the local review. Exported policies and reports use fingerprints and source references. [CLI policy enforcement](/cli/commands/#enforce-approved-settings)
 
 ## Import a consistency policy
 
-To start with a saved policy, run **SentriFlow: Import Consistency Policy (JSON)…** from the Command Palette or choose **Import policy (JSON)…** in the **Consistency** welcome view. Open the single-platform version 1 JSON policy first, then choose **Choose a folder…** or **Select files…** to identify the captures. A mixed selection can include other supported platforms. Choose **This report only** (the default) or **Remember for this exact selection**, review the scope and expected values, and choose **Apply and scan**. The window-wide default is available only once a review is open. The extension applies the policy to its matching platform group and saves a link after finding matching captures and revalidating the file. Cancelling or selecting captures without a matching platform ends the import.
+To start with a saved policy, run **SentriFlow: Import Consistency Policy (JSON)…** from the Command Palette or choose **Import policy (JSON)…** in the **Consistency** welcome view. Open the version 1 or version 2 JSON policy first, then choose **Choose a folder…** or **Select files…** to identify the captures. A mixed selection can include other supported platforms. Choose **This report only** (the default) or **Remember for this exact selection**. Review the scope and the version 1 values or version 2 grouping and counts. Choose **Apply and scan**. For version 2, check the membership summary and confirm with **Apply groups**. The window-wide default is available for version 1 from an open review. Version 2 imports the grouping and the configured platform defaults and overrides together. The extension saves a link after finding matching captures and revalidating the file.
 
-Once a comparison is open, choose **Import policy…** in the report or run **SentriFlow: Import Consistency Policy (JSON)…**. Open a JSON file exported from a previous review. The import selects the platform declared in the file if the current review includes it. You can choose from all three scopes below. Check the selection, values and scope, then choose **Apply policy** to replace the current expectations.
+Once a comparison is open, choose **Import policy…** in the report or run **SentriFlow: Import Consistency Policy (JSON)…**. Open a JSON file exported from a previous review. Version 1 selects the platform declared in the file if the current review includes it. Version 2 supports **This report only** and **Remember for this exact selection**. For version 1, check the selection, values and scope, then choose **Apply policy**. Version 2 first shows the grouping method and counts of defaults and overrides. Confirm the membership summary with **Apply groups**. Importing a version 2 file or replacing a peer review replaces its grouping and all current expectations, including unsaved changes.
 
 | Scope | When the policy applies |
 | --- | --- |
 | **This report only** (default) | Refresh or reopen the report in this window. Switching the selection or reloading VS Code ends the attachment. |
 | **Remember for this exact selection** | Reuse the approved file when the same files or folders are selected in this workspace, including after reload. Order does not matter. |
-| **All reviews in this window** | Set a default for this policy’s platform in other reviews until the window reloads. Remembered selections take precedence on subsequent scans. |
+| **All reviews in this window** (version 1) | Set a default for this policy’s platform in other reviews until the window reloads. Remembered selections take precedence on subsequent scans. |
 
 For example, remembering a folder covers new captures discovered inside it. Selecting a subfolder, a sibling folder or a list of files inside it starts a different review. A remembered link stores the local policy path and a fingerprint in VS Code workspace storage. If the file changes or disappears, the saved link cannot apply it. Import the new version to approve it. A failed link also blocks the window default for that scan.
 
-The report shows the active policy and scope. Each review can attach one policy file. Attaching a policy for another platform detaches the previous file and keeps manual edits for the previous platform in the review. Imported settings can have zero matches. Changes made in the report stay local to that review. Export edits to a new file and import it to update the binding. **Detach policy** clears the current expectations and removes the active link or window default without deleting the JSON file. These scopes affect VS Code only. In CI, explicitly pass the policy and scan directory to the CLI.
+The report shows the active policy and scope. Each review can attach one policy file. In an ungrouped version 1 review, attaching a policy for another platform detaches the previous file and keeps manual edits for the previous platform in the review. Imported settings can have zero matches. Changes made in the report stay local to that review. Export edits to a new file and import it to update the binding. **Detach policy** clears the current expectations and removes the active link or window default without deleting the JSON file. These scopes affect VS Code only. In CI, explicitly pass the policy and scan directory to the CLI.
 
 ### Move a policy from the private preview
 
-Open the public SentriFlow extension and import the JSON policy you exported from the preview. Choose the original folder roots or the original set of files, then choose **Remember for this exact selection** and approve the scope and values. The public extension records the link for that workspace selection after a successful scan. If your expectations exist only in an open preview review, export them to JSON there first.
+Open a SentriFlow release supporting your policy version and import the JSON policy you exported from the preview. Choose the original folder roots or the original set of files, then choose **Remember for this exact selection** and confirm the import for your policy version. The extension records the link for that workspace selection after a successful scan. If your expectations exist only in an open preview review, export them to JSON there first.
 
 ## Export reviewed settings for CI
 
 Select **Set as expected** on a populated variant, even a minority variant, to approve the whole set. To require absence, choose the expectation button on the empty variant, such as **Expect no inbound VTY ACL**. You can choose one variant per setting. Filter by **Differs from expected** to investigate the impact. Manual choices survive switching platform groups, closing the report tab and refreshing the captures in the same review. Export before reloading VS Code or changing the file or folder selection.
 
-Select the platform to export, then choose **Export policy (JSON)…** or run **SentriFlow: Export Consistency Policy (JSON)…**. The version 1 JSON contains one platform. Repeat for each platform whose expectations you want to save.
+Choose **Export policy (JSON)…** or run **SentriFlow: Export Consistency Policy (JSON)…**. In a grouped or version 2 review, the preview covers the policy’s platforms and groups. Choose **Current platform defaults and group overrides** to save the current choices, or **Fill gaps using each peer group’s majority** to fill eligible gaps without replacing an existing effective expectation. Review the preview before you save. You can also save the grouping without settings.
 
-- **Current expected settings only** saves the current expectations, including imported settings you kept. This is the default.
-- **Fill settings without an expectation from this platform’s majorities** fills every untouched setting with its strict majority, if one exists. Ties and insufficient evidence are omitted unless you explicitly chose a variant. An explicit choice of no declaration overrides any majority.
+In a version 1 review, choose the platform to export. That format saves one platform.
+
+- **Current expected settings only** saves the current expectations, including imported settings you kept. This is the default when you have expectations.
+- **Fill settings without an expectation from this platform’s majorities** fills untouched settings with a strict majority. This is preselected when there are no expectations. It skips ties, insufficient evidence and new management settings whose observations are all empty. Choose the empty variant explicitly to enforce absence.
 
 Use **Save as…** to create a new local JSON file. Save it outside the captures directory and keep it private. It contains approved settings, which may include internal hostnames, addresses and ACL names. Use the [CLI policy option](/cli/commands/#enforce-approved-settings) in CI. See the [GitHub Actions workflow](/integrations/github-actions/#enforce-configuration-consistency). The saved policy remains fixed even when the next fleet majority changes.
 
 ```bash
-sentriflow -D ./fleet --consistency-policy ./eos-policy.json -f human
+sentriflow -D ./fleet -R --consistency-policy ./policies/fleet.json -f human
 ```
 
 ## Export a consistency report

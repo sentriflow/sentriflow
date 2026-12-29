@@ -68,6 +68,9 @@ export async function buildBrowserBundle(
     bundle: true,
     platform: 'browser',
     format: 'esm',
+    // Keep licence notices with their code so the worker and masking harnesses
+    // can read the final ESM export without stripping trailing comments.
+    legalComments: 'inline',
     minify: true,
     target: 'es2022',
     outfile,

@@ -2,9 +2,23 @@
 
 export * from './types/ConfigNode';
 export * from './consistency/types';
+export * from './consistency/notices';
 export { analyzeConsistency, formatConsistency, formatConsistencyPolicy } from './consistency/analyze';
 export { extractConsistency } from './consistency/extract';
-export * from './consistency/policy';
+export {
+  ConsistencyPolicyError, compareConsistencyCheck, consistencySetKey, evaluateConsistencyPolicy,
+  parseConsistencyPolicy, sameConsistencyValues,
+} from './consistency/policy';
+export type {
+  ConsistencyPolicy, ConsistencyPolicyMismatch, ConsistencyPolicyResult, ConsistencyPolicyUnassessed,
+} from './consistency/policy';
+export { groupPeers, suggestPeerGrouping } from './consistency/grouping';
+export type { GroupingMethod, PeerGrouping, PeerMember } from './consistency/grouping';
+export {
+  analyzePeerPolicy, effectivePeerExpected, evaluatePeerPolicy, parsePeerGrouping, parsePeerInventory, parsePeerInventoryJsonText,
+  parsePeerPolicy, parsePolicyDocument,
+} from './consistency/peer-policy';
+export type { PeerPolicy, PeerPolicyResult } from './consistency/peer-policy';
 export * from './types/IRule';
 export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
 export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';

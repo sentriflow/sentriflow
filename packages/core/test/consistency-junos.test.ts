@@ -28,7 +28,7 @@ describe('Junos consistency evidence', () => {
       'set system ntp server 192.0.2.35',
       'deactivate system ntp server 192.0.2.35',
     );
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       hostname: 'junos-01',
       ntp: { values: ['ntp.example vrf Mgmt'], lines: [2, 3] },
       dns: { values: ['2001:db8:0:0:0:0:0:53 vrf Mgmt'], lines: [4] },
@@ -60,7 +60,7 @@ describe('Junos consistency evidence', () => {
       '}',
       'groups { unused { system { ntp { server 192.0.2.38; } } } }',
     );
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       hostname: 'Junos-02',
       ntp: { values: ['ntp.example'], lines: [6] },
       dns: { values: ['192.0.2.53', '2001:db8:0:0:0:0:0:53 vrf Mgmt'], lines: [3] },

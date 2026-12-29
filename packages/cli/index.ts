@@ -18,7 +18,7 @@ import {
   ConsistencyPolicyError,
   InputValidationError,
 } from '@sentriflow/core';
-import type { ConsistencyReport, ConsistencyPolicyResult, VendorSchema } from '@sentriflow/core';
+import type { ConsistencyReport, VendorSchema } from '@sentriflow/core';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
 import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
@@ -37,6 +37,11 @@ import {
   directoryConsistency,
   directoryConsistencyPolicy,
   loadConsistencyPolicy,
+  formatDirectoryPeerPolicy,
+  parsePeerGrouping,
+  readPeerGroupArgument,
+  resolvePeerGrouping,
+  type PolicyResult,
   readConsistencyPolicyArgument,
   resolveConsistencyPolicyArgument,
 } from './src/consistency';
@@ -237,6 +242,7 @@ async function exitIfVendorUndetected(): Promise<void> {
 
 const program = new Command();
 let reportArguments: ReturnType<typeof readReportArguments>;
+let peerGroupArgument: string | undefined;
 let consistencyPolicyArgument: ReturnType<typeof readConsistencyPolicyArgument>;
 
 const cliVersion = resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined);
@@ -361,7 +367,8 @@ program
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
   .option('--consistency', 'Compare peer settings by platform in a directory (advisory, human or JSON)')
-  .option('--consistency-policy <file>', 'Enforce a policy for one platform (implies --consistency)')
+  .option('--consistency-policy <file>', 'Enforce expected settings across platforms and peer groups (implies --consistency)')
+  .option('--peer-group-by <method>', 'Group peers by platform, directory, hostname, site, role, site-role or inventory (implies --consistency)')
   .option('--inventory <path>', 'Report directory scan coverage against a JSON device inventory (JSON or human output)')
   .option('--inventory-max-age-hours <hours>', 'Report captures older than this many hours (with --inventory)')
   .option(
@@ -438,10 +445,15 @@ program
         console.error('Error: --gate-rule requires a rule scan.');
         return exitAfterOutput(2);
       }
-      const consistencyRequested = options.consistency || consistencyPolicyPath !== undefined;
+      if (peerGroupArgument !== options.peerGroupBy) {
+        throw new InventoryError('Provide --peer-group-by as a standalone option');
+      }
+      const explicitGrouping = peerGroupArgument === undefined ? undefined : parsePeerGrouping(peerGroupArgument);
+      const consistencyRequested = options.consistency || consistencyPolicyPath !== undefined || explicitGrouping !== undefined;
       if (consistencyRequested && (!options.directory || files.length > 0 || options.changedOnly !== undefined ||
           options.ast || options.format === 'sarif' || options.listVendors || options.listRules || options.listCategories)) {
-        const flag = consistencyPolicyPath === undefined ? '--consistency' : '--consistency-policy';
+        const flag = consistencyPolicyPath !== undefined ? '--consistency-policy'
+          : explicitGrouping !== undefined ? '--peer-group-by' : '--consistency';
         throw new InventoryError(`${flag} requires a directory scan (-D) with human or JSON output`);
       }
       const reportNeedsConsistency = assessmentRequest?.scope === 'complete' || assessmentRequest?.scope === 'consistency';
@@ -504,6 +516,11 @@ program
       const consistencyPolicy = consistencyPolicyPath === undefined
         ? undefined
         : await loadConsistencyPolicy(consistencyPolicyPath, allowedBaseDirs);
+      const groupBy = resolvePeerGrouping(explicitGrouping, consistencyPolicy);
+      if (groupBy === 'inventory' && options.inventory === undefined &&
+          !(consistencyPolicy?.version === 2 && consistencyPolicy.grouping.members?.length)) {
+        throw new InventoryError('Inventory grouping requires --inventory or version 2 policy members');
+      }
       let inventory: InventoryDevice[] | undefined;
       let inventoryFreshness: InventoryFreshnessPolicy | undefined;
       if (options.inventory !== undefined) {
@@ -518,7 +535,7 @@ program
         if (!validation.valid || !validation.canonicalPath) {
           throw new InventoryError(`--inventory: ${redactPaths(validation.error ?? 'invalid inventory path')}`);
         }
-        inventory = loadInventory(validation.canonicalPath, collectConsistency);
+        inventory = loadInventory(validation.canonicalPath, collectConsistency, groupBy !== undefined);
       }
 
       // FR-003: Validate and compile regex exclusion patterns at startup
@@ -722,12 +739,12 @@ program
         inventory?: ScannedInventory,
         discoveryWarnings?: number,
         consistency?: ConsistencyReport,
-        policyResult?: ConsistencyPolicyResult,
+        policyResult?: PolicyResult,
       ): Promise<void> => {
         if (!assessmentRequest) return;
         const maxAgeHours = inventoryFreshness && inventoryFreshness.maxAgeMs / 3_600_000;
         await saveAssessmentReport(assessmentRequest, {
-          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult,
+          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult, groupBy,
           version: cliVersion, beganAt: runStartedAt,
         });
       };
@@ -955,7 +972,7 @@ program
           }
           if (inventory === undefined && !consistencyPolicy) {
             await saveReport([], rules, canonicalDir, undefined, scanResult.errors.length,
-              collectConsistency ? directoryConsistency([], canonicalDir) : undefined);
+              collectConsistency ? directoryConsistency([], canonicalDir, undefined, undefined, groupBy) : undefined);
             process.exit(2);
           }
         }
@@ -1017,11 +1034,9 @@ program
 
               // Resolve vendor per file
               let vendor: VendorSchema | null;
-              let skipReason = '';
               if (options.vendor === 'auto') {
                 const detected = autoDetectVendor(content, filePath, !!options.quiet, !!options.explainVendor);
                 vendor = detected.vendor;
-                skipReason = detected.reason;
               } else {
                 vendor = getVendor(options.vendor);
               }
@@ -1085,7 +1100,7 @@ program
           ? { ...inventoryCoverage, devices: inventoryCoverage.devices.map(({ peerGroup: _peerGroup, ...device }) => device) }
           : inventoryCoverage;
         const consistency = collectConsistency
-          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory)
+          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, groupBy)
           : undefined;
         const policyResult = consistencyPolicy && consistency
           ? directoryConsistencyPolicy(consistency, consistencyPolicy, canonicalDir, scanResult.errors, scannedInventory)
@@ -1123,7 +1138,12 @@ program
             await stdout().writeLine(withHumanProvenance(coverageReport, noConfigurationFiles ? provenance : undefined));
           }
           if (consistencyRequested && consistency) await stdout().writeLine(formatConsistency(consistency));
-          if (policyResult) await stdout().writeLine(formatConsistencyPolicy(policyResult));
+          if (policyResult) {
+            const summary = policyResult.version === 2
+              ? formatDirectoryPeerPolicy(policyResult)
+              : formatConsistencyPolicy(policyResult);
+            await stdout().writeLine(summary);
+          }
         } else {
           // Combined JSON output with summary (default)
           const output = {
@@ -1641,7 +1661,8 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       const args = process.argv.slice(2);
       reportArguments = readReportArguments(args);
       consistencyPolicyArgument = readConsistencyPolicyArgument(args);
-      if (!reportArguments && consistencyPolicyArgument === undefined) {
+      peerGroupArgument = readPeerGroupArgument(args);
+      if (!reportArguments && consistencyPolicyArgument === undefined && peerGroupArgument === undefined) {
         program.parse();
         return;
       }
@@ -1650,6 +1671,9 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       program.hook('preSubcommand', () => {
         if (reportArguments) {
           throw new AssessmentReportError('--report requires a rule scan and cannot be used with a subcommand');
+        }
+        if (peerGroupArgument !== undefined) {
+          throw new InventoryError('--peer-group-by requires a directory scan (-D) with human or JSON output');
         }
         if (consistencyPolicyArgument !== undefined) {
           throw new ConsistencyPolicyError('Requires a directory scan (-D) with human or JSON output');
@@ -1662,7 +1686,7 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       // proceed without the pack formats or checks it provides.
       const message = error instanceof Error ? error.message : String(error);
       console.error(error instanceof ConsistencyPolicyError ? `Error: --consistency-policy: ${message}`
-        : error instanceof AssessmentReportError ? `Error: ${message}` : message);
+        : error instanceof AssessmentReportError || error instanceof InventoryError ? `Error: ${message}` : message);
       process.exit(2);
     });
 }

@@ -346,3 +346,141 @@ test('keeps malformed IOS server-private syntax unassessed alongside a valid leg
     unassessed: [{ deviceId: 'edge.cfg', lines: [5] }],
   });
 });
+
+const groupingFolder = join(root, 'grouping');
+mkdirSync(groupingFolder);
+const groupingDevices = [
+  ...['01', '02', '03', '04'].map((suffix) => ({
+    hostname: 'north-access-' + suffix, site: 'North', role: 'Access', peerGroup: 'campus/a',
+    path: 'first/' + suffix + '.cfg', deviceId: 'asset-alpha-' + suffix, ntp: '1',
+  })),
+  ...['01', '02', '03', '04'].map((suffix) => ({
+    hostname: 'south-edge-' + suffix, site: 'South', role: 'Edge', peerGroup: 'campus/b',
+    path: 'second/' + suffix + '.cfg', deviceId: 'asset-beta-' + suffix, ntp: '2',
+  })),
+];
+mkdirSync(join(groupingFolder, 'first'));
+mkdirSync(join(groupingFolder, 'second'));
+for (const device of groupingDevices) {
+  writeFileSync(join(groupingFolder, device.path), configuration(device.hostname, device.ntp));
+}
+const groupingInventory = groupingDevices.map(({ deviceId, path, site, role, peerGroup }) => ({
+  deviceId, path, site, role, peerGroup, capturedAt: '2026-01-01T00:00:00Z',
+}));
+writeFileSync(join(root, 'grouping.json'), JSON.stringify({ devices: groupingInventory }));
+const groupingArgs = ['-D', 'grouping', '-R', '--inventory', 'grouping.json', '--quiet'];
+
+test.each([
+  ['platform', ['selection']],
+  ['directory', ['first', 'second']],
+  ['hostname', ['north-access', 'south-edge']],
+  ['site', ['North', 'South']],
+  ['role', ['Access', 'Edge']],
+  ['site-role', ['North · Access', 'South · Edge']],
+  ['inventory', ['campus/a', 'campus/b']],
+] as const)('groups advisory peers by %s with one vote per inventory device', (method, expectedGroups) => {
+  const result = cli(...groupingArgs, '--peer-group-by', method);
+  expect(result.exit).toBe(0);
+  const { consistency, consistencyPolicy } = JSON.parse(result.stdout);
+  expect(consistencyPolicy).toBeUndefined();
+  expect(consistency.excluded).toEqual([]);
+  expect(consistency.groups.map(({ group }: { group: string }) => group)).toEqual([...expectedGroups]);
+  expect(consistency.groups.map(({ devices }: { devices: number }) => devices)).toEqual(method === 'platform' ? [8] : [4, 4]);
+});
+
+const peerPolicy = {
+  version: 2,
+  grouping: { by: 'site' },
+  platforms: { 'cisco-ios': { expected: { ntp: ['192.0.2.1'] }, groups: { South: { ntp: ['192.0.2.2'] } } } },
+};
+writeFileSync(join(root, 'peer-policy.json'), JSON.stringify(peerPolicy));
+const peerGateArgs = [...groupingArgs, '--consistency-policy', 'peer-policy.json'];
+
+test('enforces group overrides and preserves worker parity with explicit compatible grouping', () => {
+  const serial = cli(...peerGateArgs, '--jobs', '1');
+  expect(serial.exit).toBe(0);
+  const { consistency, consistencyPolicy } = JSON.parse(serial.stdout);
+  expect(consistencyPolicy).toEqual({ ...peerPolicy, status: 'pass', mismatches: [], unassessed: [] });
+  const parallel = cli(...peerGateArgs, '--peer-group-by=site', '--jobs', '2');
+  expect(parallel.exit).toBe(0);
+  expect(parallel.stderr).not.toMatch(/fall(?:ing)? back|could not start/i);
+  expect(JSON.parse(parallel.stdout)).toMatchObject({ consistency, consistencyPolicy });
+}, 30000);
+
+test('reports group-specific mismatches and uncovered policy scope', () => {
+  const mismatch = {
+    ...peerPolicy, platforms: { 'cisco-ios': { expected: { ntp: ['192.0.2.1'] }, groups: { South: { ntp: [] } } } },
+  };
+  writeFileSync(join(root, 'peer-mismatch.json'), JSON.stringify(mismatch));
+  const result = cli(...groupingArgs, '--consistency-policy', 'peer-mismatch.json');
+  expect(result.exit).toBe(1);
+  const { consistencyPolicy } = JSON.parse(result.stdout);
+  expect(consistencyPolicy).toMatchObject({ status: 'mismatch', unassessed: [] });
+  expect(consistencyPolicy.mismatches).toHaveLength(4);
+  expect(consistencyPolicy.mismatches[0]).toMatchObject({
+    vendor: 'cisco-ios', group: 'South', deviceId: 'asset-beta-01', dimension: 'ntp', expected: [],
+    actual: ['192.0.2.2'], lines: [3],
+  });
+  const human = cli(...groupingArgs, '--consistency-policy', 'peer-mismatch.json', '-f', 'human');
+  expect(human.exit).toBe(1);
+  expect(human.stdout).toContain('grouping by site');
+  expect(human.stdout).toContain('South override');
+  expect(human.stdout).toContain('asset-beta-01');
+  const absent = {
+    ...mismatch, platforms: { 'cisco-ios': { expected: { ntp: ['192.0.2.1'] }, groups: {
+      South: { ntp: [] }, West: { ntp: ['192.0.2.3'] },
+    } } },
+  };
+  writeFileSync(join(root, 'peer-absent.json'), JSON.stringify(absent));
+  const incomplete = cli(...groupingArgs, '--consistency-policy', 'peer-absent.json');
+  expect(incomplete.exit).toBe(2);
+  expect(JSON.parse(incomplete.stdout).consistencyPolicy).toMatchObject({
+    status: 'incomplete', mismatches: consistencyPolicy.mismatches,
+    unassessed: [{ vendor: 'cisco-ios', group: 'West', reason: expect.stringContaining('no eligible captures') }],
+  });
+}, 30000);
+
+test('version 2 preserves freshness and excludes conflicting inventory metadata', () => {
+  const stale = cli(...peerGateArgs, '--inventory-max-age-hours', '0');
+  expect(stale.exit).toBe(2);
+  expect(JSON.parse(stale.stdout).consistency.excluded).toHaveLength(8);
+
+  const devices = groupingInventory.map(entry => {
+    const { path, site, role, peerGroup } = entry;
+    return { path, site: path === 'first/01.cfg' ? 'West' : site, role, peerGroup };
+  });
+  writeFileSync(join(root, 'peer-conflicting.json'), JSON.stringify({
+    ...peerPolicy, grouping: { by: 'site', members: devices },
+  }));
+  const conflicting = cli(...groupingArgs, '--consistency-policy', 'peer-conflicting.json');
+  expect(conflicting.exit).toBe(2);
+  expect(JSON.parse(conflicting.stdout).consistencyPolicy).toMatchObject({
+    status: 'incomplete', mismatches: [],
+    unassessed: [{ deviceId: 'asset-alpha-01', reason: expect.stringContaining('unique peer group') }],
+  });
+}, 30000);
+
+test.each([
+  [['-D', 'grouping', '--peer-group-by', 'directory', '--peer-group-by', 'site'], 'only once'],
+  [['-D', 'grouping', '--peer-group-by', 'unknown'], 'one of platform'],
+  [['-D', 'grouping', '--peer-group-by', 'inventory'], 'requires --inventory'],
+  [[...peerGateArgs, '--peer-group-by', 'hostname'], 'conflicts'],
+  [['--peer-group-by', 'site'], 'requires a directory scan'],
+] as const)('rejects invalid peer grouping arguments %j', (args, error) => {
+  const result = cli(...args);
+  expect(result.exit).toBe(2);
+  expect(result.stderr).toContain(error);
+  expect(result.stdout).toBe('');
+});
+
+test('applies version 1 expectations to an explicit advisory grouping', () => {
+  const policy = { version: 1, vendor: 'cisco-ios', expected: { ntp: ['192.0.2.1'] } };
+  writeFileSync(join(root, 'v1-explicit-group.json'), JSON.stringify(policy));
+  const result = cli(...groupingArgs, '--peer-group-by', 'role', '--consistency-policy', 'v1-explicit-group.json');
+  expect(result.exit).toBe(1);
+  const { consistency, consistencyPolicy } = JSON.parse(result.stdout);
+  expect(consistency.groups.map(({ group }: { group: string }) => group)).toEqual(['Access', 'Edge']);
+  expect(consistencyPolicy).toMatchObject({ ...policy, status: 'mismatch', unassessed: [] });
+  expect(consistencyPolicy.mismatches).toHaveLength(4);
+  expect(consistencyPolicy.mismatches.every(({ group }: { group: string }) => group === 'Edge')).toBe(true);
+});

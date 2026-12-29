@@ -416,6 +416,7 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
     { label: 'Unassessed', width: 19 }, peerStatusColumn, { label: 'Majority devices', width: 21 },
     { label: 'Majority share', width: 20 }, { label: 'Peer outliers', width: 19 }, { label: 'Policy matches', width: 21 },
     { label: 'Policy mismatches', width: 23 }, { label: 'Policy match rate', width: 23 }, { label: 'Devices with gaps', width: 23 },
+    ...(fleet.groupScopedPolicy ? [{ label: 'Expectation source', width: 22 }] : []),
     ...(detailed ? [majorityColumn, expectedColumn] : []),
   ];
   const widths = columns.map(({ width }) => width);
@@ -436,8 +437,9 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
       style: 'stripe',
     };
     yield {
-      cells: ['Discovery warnings', count(fleet.discoveryWarnings), 'Expected settings', count(fleet.expectedSettings),
-        'Policy result', count(fleet.policyStatus)],
+      cells: ['Discovery warnings', count(fleet.discoveryWarnings),
+        fleet.groupScopedPolicy ? 'Group-level expectations' : 'Expected settings', count(fleet.expectedSettings),
+        'Policy result', count(fleet.policyStatus), ...(fleet.grouping ? ['Grouped by', count(fleet.grouping)] : [])],
     };
     yield {
       cells: ['Peer outlier devices', count(fleet.outlierDevices), 'Policy mismatch devices',
@@ -452,6 +454,7 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
         cells: [item.group, item.setting, item.devices, item.compared, item.unassessed, item.status,
           item.majorityCount, rate(item.majorityCount, item.compared), item.outliers, item.matches, item.mismatches,
           rate(item.matches, item.compared), item.gapDevices,
+          ...(fleet.groupScopedPolicy ? [item.expectationSource] : []),
           ...(detailed ? [item.majority, item.expected] : [])],
         style: index % 2 === 0 ? 'body' : 'stripe',
       };

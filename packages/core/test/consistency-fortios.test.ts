@@ -62,7 +62,7 @@ describe('FortiOS consistency evidence', () => {
       'next',
       'end',
     );
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       hostname: 'FW-01',
       ntp: { values: ['ntp.example'], lines: [15] },
       dns: { values: ['192.0.2.53', '2001:db8:0:0:0:0:0:53'], lines: [7, 8] },

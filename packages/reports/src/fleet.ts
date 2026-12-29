@@ -1,6 +1,9 @@
 import { compareConsistencyCheck, consistencySetKey, type ConsistencyPolicy } from '../../core/src/consistency/policy';
+import type { GroupingMethod } from '../../core/src/consistency/grouping';
+import { effectivePeerExpected, evaluatePeerPolicy, type PeerPolicy } from '../../core/src/consistency/peer-policy';
+import { displayConsistencyValue } from '../../core/src/consistency/notices';
 import { randomInt } from 'node:crypto';
-import { consistencyLabels, isConsistencyVendor, type ConsistencyVendor, type ConsistencyReport, type ConsistencyDimension } from '../../core/src/consistency/types';
+import { implicitAccessSetting, consistencyLabels, isConsistencyVendor, type ConsistencyVendor, type ConsistencyReport, type ConsistencyDimension } from '../../core/src/consistency/types';
 import type { Audience } from './model';
 
 export interface FleetInput {
@@ -8,6 +11,8 @@ export interface FleetInput {
   /** Legacy unscoped expectations are IOS only. */
   expected?: ConsistencyPolicy['expected'];
   expectedByVendor?: Partial<Record<ConsistencyVendor, ConsistencyPolicy['expected']>>;
+  peerPolicy?: PeerPolicy;
+  groupBy?: GroupingMethod;
   audience: Audience;
   generatedAt?: string;
   skipped?: number;
@@ -35,6 +40,7 @@ export interface FleetSummaryRow extends Setting {
   majority?: string;
   outliers: number;
   expected?: string;
+  expectationSource?: 'Platform default' | 'Group override';
   matches?: number;
   mismatches?: number;
   /** Distinct devices with one or more gaps in this setting. */
@@ -82,6 +88,8 @@ export interface FleetReport {
   discoveryWarnings: number;
   hasInventory?: boolean;
   expectedSettings: number;
+  grouping?: string;
+  groupScopedPolicy?: boolean;
   policyStatus: string;
   /** Unique eligible devices, across all settings. */
   outlierDevices: number;
@@ -149,15 +157,75 @@ function valueLabels(report: ConsistencyReport, expectations: ConsistencyPolicy[
     if (!values.length) return 'No explicit setting';
     if (audience === 'executive') return 'Configured';
     if (audience === 'anonymised') return labels.get(key(dimension, values))!;
-    return values.join(', ');
+    return values.map(value => displayConsistencyValue(dimension, value)).join(', ');
   };
+}
+
+const groupingLabels: Record<GroupingMethod, string> = {
+  platform: 'Platform', directory: 'Directory', hostname: 'Hostname',
+  site: 'Site', role: 'Role', 'site-role': 'Site and role', inventory: 'Inventory',
+};
+
+type Expected = ConsistencyPolicy['expected'];
+
+interface ExpectationScope {
+  vendor: string;
+  group?: string;
+  expected: Expected;
+  overrides?: Expected;
+}
+
+function expectationScopes(
+  report: ConsistencyReport,
+  byVendor: NonNullable<FleetInput['expectedByVendor']>,
+  policy?: PeerPolicy,
+) {
+  const active = new Map(report.groups.map(source => {
+    const { vendor, group } = source;
+    let expected: Expected | undefined;
+    let overrides: Expected | undefined;
+    if (isConsistencyVendor(vendor)) {
+      expected = policy ? effectivePeerExpected(policy, vendor, group) : byVendor[vendor];
+      overrides = policy?.platforms[vendor]?.groups[group];
+    }
+    return [source, { vendor, group, expected: expected ?? {}, overrides }] as const;
+  }));
+  const absent: ExpectationScope[] = [];
+  if (policy) {
+    for (const [vendor, platform] of Object.entries(policy.platforms)) {
+      const eligible = report.groups.filter(group => group.vendor === vendor && group.devices > 0);
+      for (const [group, overrides] of Object.entries(platform.groups)) {
+        if (!eligible.some(item => item.group === group)) {
+          absent.push({ vendor, group, expected: { ...platform.expected, ...overrides }, overrides });
+        }
+      }
+      if (!eligible.length && !Object.keys(platform.groups).length) {
+        absent.push({ vendor, expected: platform.expected });
+      }
+    }
+  } else {
+    for (const [vendor, expected] of Object.entries(byVendor)) {
+      if (!report.groups.some(group => group.vendor === vendor && group.devices)) {
+        absent.push({ vendor, expected });
+      }
+    }
+  }
+  return { active, absent };
+}
+
+function expectationSource(scope: ExpectationScope, dimension: ConsistencyDimension): FleetSummaryRow['expectationSource'] {
+  return scope.overrides && Object.hasOwn(scope.overrides, dimension) ? 'Group override' : 'Platform default';
 }
 
 /** Project a single immutable scan/review snapshot into the two export formats. */
 export function buildFleetReport(input: FleetInput): FleetReport {
-  const { report, audience } = input;
+  const { report, audience, peerPolicy } = input;
   const byVendor = input.expectedByVendor ?? (input.expected ? { 'cisco-ios': input.expected } : {});
-  const expectations = Object.values(byVendor);
+  const { active, absent } = expectationScopes(report, byVendor, peerPolicy);
+  const expectations = peerPolicy
+    ? [...active.values(), ...absent].map(scope => scope.expected)
+    : Object.values(byVendor);
+  const groupBy = peerPolicy?.grouping.by ?? input.groupBy;
   if (!['internal', 'anonymised', 'executive'].includes(audience)) throw new Error('Invalid fleet report audience.');
   const internal = audience === 'internal';
   const details = audience !== 'executive';
@@ -171,13 +239,18 @@ export function buildFleetReport(input: FleetInput): FleetReport {
   const gapDevices = new Set<string>();
   const labelFor = valueLabels(report, expectations, audience);
   const expectedSettings = expectations.reduce((count, sets) => count + Object.values(sets).filter(Array.isArray).length, 0);
-  const ids = new Set(report.excluded.map(entry => entry.deviceId));
-  for (const group of report.groups) {
+  const eligibleIds = new Set<string>();
+  const memberIds = new Map(report.groups.map(group => {
+    const ids = new Set<string>();
     for (const check of group.checks) {
       for (const variant of check.variants) for (const device of variant.devices) ids.add(device.deviceId);
       for (const id of check.unknown) ids.add(id);
     }
-  }
+    for (const id of ids) eligibleIds.add(id);
+    return [group, ids] as const;
+  }));
+  const excludedIds = new Set(report.excluded.map(entry => entry.deviceId));
+  const ids = new Set([...excludedIds, ...eligibleIds]);
   const hasInventory = internal && !!input.inventoryIds?.size;
   const sources = new Map<string, Omit<FleetSource, 'lines'>>();
   const order = internal ? [...ids] : shuffled([...ids]);
@@ -205,20 +278,19 @@ export function buildFleetReport(input: FleetInput): FleetReport {
     return { ...sources.get(id)!, lines: lines.join(', ') };
   }
 
-  let devices = 0;
+  const devices = eligibleIds.size;
   let incomplete = !!report.excluded.length || !!input.discoveryWarnings;
   const groups = internal ? report.groups : shuffled(report.groups);
   for (const [index, source] of groups.entries()) {
-    devices += source.devices;
     if (!isConsistencyVendor(source.vendor)) incomplete = true;
-    const expected = isConsistencyVendor(source.vendor) ? byVendor[source.vendor] : undefined;
+    const scope = active.get(source)!;
     const alias = 'Group ' + (index + 1);
     const group = internal ? safeLabel(source.group, alias) + ' · ' + safeLabel(source.vendor, 'Platform') : alias;
     for (const check of source.checks) {
       const dimension = check.dimension;
       const setting = consistencyLabels[dimension];
       const base = { group, setting };
-      const target = expected?.[dimension];
+      const target = scope.expected[dimension];
       const comparison = compareConsistencyCheck(check, target);
       const label = (values: string[]) => labelFor(dimension, values);
       const majority = check.majority && label(check.majority.values);
@@ -233,6 +305,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       };
       const peers = check.variants.map((variant, index) => ({ variant, match: comparison?.variantMatches[index] }));
       const ordered = internal ? peers : shuffled(peers).sort((a, b) => b.variant.devices.length - a.variant.devices.length);
+      const trackAbsence = target !== undefined || !implicitAccessSetting(check);
       const majorityKey = check.majority && consistencySetKey(check.majority.values);
       for (const [i, { variant, match }] of ordered.entries()) {
         const observed = label(variant.values);
@@ -252,7 +325,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
           if (details && (outlier || mismatch)) {
             exceptions.push({ ...context, ...evidence(deviceId, lines), majority });
           }
-          if (!variant.values.length && !missingVty.has(deviceId)) {
+          if (trackAbsence && !variant.values.length && !missingVty.has(deviceId)) {
             const reason = target?.length === 0 ? 'No explicit setting, as expected.'
               : 'No explicit setting in the capture. Check whether this is intentional.';
             gap(deviceId, [], 'No explicit setting', reason, reason);
@@ -271,22 +344,46 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       summary.push({
         ...base, devices: source.devices, compared: check.compared, unassessed: check.unassessed.length,
         status, majorityCount: check.majority?.count, majority, outliers: check.outliers.length,
-        expected: required, matches: comparison?.matches,
+        expected: required,
+        ...(peerPolicy && target !== undefined ? { expectationSource: expectationSource(scope, dimension) } : {}),
+        matches: comparison?.matches,
         mismatches: comparison?.mismatches, gapDevices: affected.size,
       });
     }
-  }
-  for (const [vendor, expected] of Object.entries(byVendor)) {
-    if (groups.some(group => group.vendor === vendor && group.devices)) continue;
-    if (!Object.values(expected).some(Array.isArray)) continue;
-    incomplete = true;
     for (const dimension of Object.keys(consistencyLabels) as ConsistencyDimension[]) {
-      const target = expected[dimension];
+      const target = scope.expected[dimension];
+      if (!target || source.checks.some(check => check.dimension === dimension)) continue;
+      incomplete = true;
+      const setting = consistencyLabels[dimension];
+      summary.push({
+        group, setting, devices: source.devices, compared: 0, unassessed: source.devices,
+        status: 'Insufficient evidence', outliers: 0, gapDevices: source.devices,
+        expected: labelFor(dimension, target), matches: 0, mismatches: 0,
+        ...(peerPolicy ? { expectationSource: expectationSource(scope, dimension) } : {}),
+      });
+      for (const id of memberIds.get(source)!) {
+        gapDevices.add(id);
+        if (details) gaps.push({
+          group, setting, ...evidence(id, []), kind: 'Unassessed', reason: 'This setting was not checked.',
+        });
+      }
+    }
+  }
+  const absentGroups = internal ? absent : shuffled(absent);
+  for (const [index, scope] of absentGroups.entries()) {
+    if (!Object.values(scope.expected).some(Array.isArray)) continue;
+    incomplete = true;
+    const alias = 'No eligible group' + (absentGroups.length > 1 ? ' ' + (index + 1) : '');
+    const description = scope.group ? safeLabel(scope.group, alias) + ' (no eligible captures)' : alias;
+    const group = internal ? description + ' · ' + safeLabel(scope.vendor, 'Platform') : alias;
+    for (const dimension of Object.keys(consistencyLabels) as ConsistencyDimension[]) {
+      const target = scope.expected[dimension];
       if (!target) continue;
       summary.push({
-        group: internal ? 'No eligible group · ' + vendor : 'No eligible group', setting: consistencyLabels[dimension], devices: 0, compared: 0,
+        group, setting: consistencyLabels[dimension], devices: 0, compared: 0,
         unassessed: 0, status: 'Insufficient evidence', outliers: 0, gapDevices: 0,
         expected: labelFor(dimension, target), matches: 0, mismatches: 0,
+        ...(peerPolicy ? { expectationSource: expectationSource(scope, dimension) } : {}),
       });
     }
   }
@@ -301,13 +398,17 @@ export function buildFleetReport(input: FleetInput): FleetReport {
     exceptions.sort(byDevice);
     gaps.sort(byDevice);
   }
-  const result = input.policyStatus ?? (incomplete || !devices ? 'incomplete' : mismatches.size ? 'mismatch' : 'pass');
+  const result = input.discoveryWarnings ? 'incomplete' : input.policyStatus ?? (peerPolicy && expectedSettings
+    ? evaluatePeerPolicy(report, peerPolicy).status
+    : incomplete || !devices ? 'incomplete' : mismatches.size ? 'mismatch' : 'pass');
   const policyStatus = expectedSettings ? { incomplete: 'Incomplete', mismatch: 'Mismatch', pass: 'Matches' }[result]
     : 'No expectations';
   return {
     audience, generatedAt: input.generatedAt ?? new Date().toISOString(), groups: groups.length, devices,
-    excluded: report.excluded.length, skipped: input.skipped ?? 0, discoveryWarnings: input.discoveryWarnings ?? 0,
+    excluded: excludedIds.size, skipped: input.skipped ?? 0, discoveryWarnings: input.discoveryWarnings ?? 0,
     ...(hasInventory ? { hasInventory } : {}),
+    ...(groupBy ? { grouping: groupingLabels[groupBy] } : {}),
+    ...(peerPolicy && expectedSettings ? { groupScopedPolicy: true } : {}),
     expectedSettings, policyStatus, outlierDevices: outliers.size, mismatchDevices: mismatches.size,
     gapDevices: gapDevices.size, summary, variants, exceptions, gaps,
   };

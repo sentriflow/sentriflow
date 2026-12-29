@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import {
@@ -30,6 +31,7 @@ export interface SourceRevision {
 export interface ConsistencySnapshot {
   scope: vscode.Uri[];
   report: ConsistencyReport;
+  devices?: readonly ConsistencyDevice[];
   sources: ReadonlyMap<string, SourceRevision>;
   skipped: number;
   generatedAt: string;
@@ -65,7 +67,7 @@ function assessSecurity(
   };
 }
 
-function fingerprint(text: string): string {
+export function fingerprint(text: string): string {
   return createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 }
 
@@ -81,7 +83,7 @@ async function readDevice(
   localPaths: Set<string>,
   assess?: (document: ConfigDocument, vendor: string, uri: vscode.Uri) => SecurityFile,
 ): Promise<{ device: ConsistencyDevice; source?: SourceRevision; security?: SecurityFile }> {
-  const identity = { deviceId, group: 'Explorer selection' };
+  const identity = { deviceId };
   function exclude(reason: string, state: InputFile['state'], vendor?: string) {
     return {
       device: { ...identity, vendor, excluded: reason },
@@ -211,6 +213,17 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
       const { files, entries, failures, folderPaths } = await collectFilesToScan(scope, token);
       if (token.isCancellationRequested) return;
 
+      // Use the selected capture folder as the inventory root, independent of
+      // workspace display labels. For multi-selection use the common parent.
+      let root = posix.dirname(scope[0]!.path);
+      for (const item of scope.slice(1)) {
+        while (root !== '/' && root !== '.' && !item.path.startsWith(root + '/')) root = posix.dirname(root);
+      }
+      const sameAuthority = scope.every(item => item.scheme === scope[0]!.scheme && item.authority === scope[0]!.authority);
+      const relativePath = (file: vscode.Uri) => sameAuthority
+        ? (scope.length === 1 ? folderPaths.get(file.toString()) : undefined) ?? posix.relative(root, file.path)
+        : undefined;
+
       const assessment = canSaveAssessmentReport(scope) && files.every(isLocalReportFile)
         ? new BulkAssessment()
         : undefined;
@@ -261,16 +274,17 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
         let security: SecurityFile | undefined;
         try {
           const { device, source, security: captured } = await readDevice(file, deviceId, localPaths, assess);
-          devices.push(device);
+          devices.push({ ...device, path: relativePath(file) });
           if (source) sources.set(deviceId, source);
           security = captured;
         } catch {
-          devices.push({ deviceId, excluded: 'Could not read or parse the capture.' });
+          devices.push({ deviceId, path: relativePath(file), excluded: 'Could not read or parse the capture.' });
         }
         addSecurityFile(file, security);
       }
       if (token.isCancellationRequested) return;
       return {
+        devices,
         report: analyzeConsistency(devices),
         sources,
         skipped: entries.filter((entry) => entry.status === 'Skipped').length,
@@ -288,7 +302,11 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
     return;
   }
 
-  const { report, skipped } = result;
+  return { ...result, scope };
+}
+
+/** Emit the effective comparison only after group membership and policy modes have been resolved. */
+export function printConsistency({ report, skipped }: ConsistencySnapshot): void {
   const { outputChannel } = getState();
   outputChannel.appendLine(`\n${formatConsistency(report)}`);
   if (skipped) {
@@ -296,5 +314,4 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
     outputChannel.appendLine(`Skipped ${count} with unrecognized configuration names during folder discovery. Select a capture directly to include it.`);
   }
   outputChannel.appendLine('Use captures from similar devices with comparable roles. Review intentional exceptions before changing a configuration.');
-  return { ...result, scope };
 }

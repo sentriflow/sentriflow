@@ -1,8 +1,10 @@
 import type { ConfigDocument } from '../engine/document';
 import { hasControlChar } from '../parser/controlChars';
 import type { ConfigNode } from '../types/ConfigNode';
-import { host, ipAddress, numberIn } from './endpoints';
+import { quotedNotice, sshCipherName, sshMacName } from './access-values';
+import { host, identifier, ipAddress, numberIn } from './endpoints';
 import type { FleetEvidence } from './evidence';
+import type { ConsistencyDimension } from './types';
 
 type Dimension = 'ntp' | 'dns' | 'syslog' | 'aaa';
 type Scope = 'global' | 'vdom' | 'nested';
@@ -12,6 +14,12 @@ type Field = { node: ConfigNode; value?: string };
 const hostnamePattern = /^[a-z\d](?:[a-z\d._-]{0,61}[a-z\d])?$/i;
 const resetVerbs = /^(unset|append|unselect|clear|delete|purge|rename)$/;
 const unspecifiedAddress = (address: string) => address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0';
+const adminDisclaimer = new Map<string, 'loginBanner' | 'execBanner'>([
+  ['system replacemsg admin pre_admin-disclaimer-text', 'loginBanner'],
+  ['system replacemsg admin post_admin-disclaimer-text', 'execBanner'],
+]);
+const globalAccess = ['bannerDisplay', 'sshVersion', 'sshCiphers', 'sshMacs', 'sessionTimeout'] as const;
+const adminAccess = ['aaaAuthentication', 'aaaAuthorization'] as const;
 
 function syntaxWord(node: ConfigNode, index: number): string {
   const word = node.words[index];
@@ -54,11 +62,11 @@ function blocksOf(document: ConfigDocument, evidence: FleetEvidence): Block[] | 
       continue;
     }
     if (!node.block) {
-      if (/\\\s*$/.test(raw)) {
+      quote = terminalQuote(raw, '');
+      if (!quote && /\\\s*$/.test(raw)) {
         evidence.unassessed('FortiOS line continuation prevents reliable scope assessment.', node);
         return undefined;
       }
-      quote = terminalQuote(raw, '');
       if (quote) quoteStart = node;
     }
 
@@ -66,8 +74,12 @@ function blocksOf(document: ConfigDocument, evidence: FleetEvidence): Block[] | 
     const verb = syntaxWord(node, 0);
     if (verb === 'config' || verb === 'edit') {
       const args = node.words.slice(1);
+      // Replacement messages use a final quoted message name in native exports.
+      const replacement = args.length === 4 && syntaxWord(node, 1) === 'system' && syntaxWord(node, 2) === 'replacemsg';
       const malformed = !args.length || quote || node.block || hasControlChar(raw) ||
-        (verb === 'config' ? args.some((word) => word.quoted) : args.length !== 1 || parent?.verb !== 'config');
+        (verb === 'config' ? args.some((word, index) => word.quoted &&
+          !(replacement && index === 3 && /^[\w-]+$/.test(word.text) && raw[word.start] === raw[word.end - 1]))
+          : args.length !== 1 || parent?.verb !== 'config');
       if (malformed) {
         evidence.unassessed('Malformed FortiOS configuration block header.', node);
         return undefined;
@@ -185,6 +197,7 @@ export function extractFortios(document: ConfigDocument, evidence: FleetEvidence
     evidence.unassessed('Ambiguous FortiOS device-global configuration context.', ...global.map((block) => block.node));
     return;
   }
+  extractFortiosAccess(document, evidence, blocks, global.length > 0);
 
   const issueFor = (dimension: Dimension) =>
     (reason: string, ...nodes: ConfigNode[]) => evidence.issue(dimension, reason, ...nodes);
@@ -318,4 +331,184 @@ export function extractFortios(document: ConfigDocument, evidence: FleetEvidence
 function validHost(value: string): boolean {
   const normalized = host(value);
   return !!normalized && !unspecifiedAddress(normalized);
+}
+
+const enabled = (value: string) => /^(?:enable|disable)$/i.test(value);
+const isEnabled = (value?: string) => value?.toLowerCase() === 'enable';
+
+function extractFortiosAccess(
+  document: ConfigDocument,
+  evidence: FleetEvidence,
+  blocks: readonly Block[],
+  hasGlobal: boolean,
+): void {
+  const sections = new Map<string, Block>();
+  const ambiguous = new Set<string>();
+
+  function affected(name: string): readonly ConsistencyDimension[] {
+    const disclaimer = adminDisclaimer.get(name.split(' ', 4).join(' '));
+    if (disclaimer) return [disclaimer];
+    if (name === 'system replacemsg admin') return ['loginBanner', 'execBanner'];
+    if (/^system global(?: |$)/.test(name)) return globalAccess;
+    if (/^system admin(?: |$)/.test(name)) return adminAccess;
+    if (/^system accprofile(?: |$)/.test(name)) return ['sessionTimeout'];
+    if (/^system snmp(?: |$)/.test(name)) return ['snmpSecurity'];
+    return [];
+  }
+
+  for (const block of blocks) {
+    if (block.verb !== 'config') continue;
+    const dimensions = affected(block.name);
+    if (!dimensions.length) continue;
+    const previous = sections.get(block.name);
+    const supported = /^(?:system (?:global|admin|accprofile)|system snmp (?:user|community|sysinfo))$/.test(block.name) ||
+      adminDisclaimer.has(block.name);
+    if (!supported || blockScope(block) !== 'global' || hasGlobal && !block.parent || previous) {
+      for (const dimension of dimensions) {
+        evidence.issue(dimension, 'Unsupported, repeated, or ambiguous FortiOS management configuration section.',
+          ...(previous ? [previous.node, block.node] : [block.node]));
+      }
+      ambiguous.add(block.name);
+    } else {
+      sections.set(block.name, block);
+    }
+  }
+
+  const issueFor = (dimension: ConsistencyDimension) =>
+    (reason: string, ...nodes: ConfigNode[]) => evidence.issue(dimension, reason, ...nodes);
+
+  function scalar(block: Block, dimension: ConsistencyDimension, name: string, validate = enabled): Field | undefined {
+    return field(block, [name], issueFor(dimension), validate);
+  }
+
+  function direct(block: Block, dimensions: readonly ConsistencyDimension[]): boolean {
+    for (const child of block.blocks) {
+      for (const dimension of dimensions) {
+        evidence.issue(dimension, 'Unsupported nested FortiOS management settings.', child.node);
+      }
+    }
+    return block.blocks.length === 0;
+  }
+
+  function list(block: Block, dimension: ConsistencyDimension, key: string, allowed: (value: string) => boolean): void {
+    const commands = block.commands.filter((node) => node.words[1]?.text.toLowerCase() === key);
+    if (!commands.length) return;
+    const node = commands[0]!;
+    const tokens = node.words.slice(2);
+    const values = tokens.map((word) => word.text.toLowerCase());
+    if (commands.length !== 1 || syntaxWord(node, 0) !== 'set' || syntaxWord(node, 1) !== key ||
+        node.block || hasControlChar(node.rawText) || !values.length || tokens.some((word) => word.quoted) ||
+        new Set(values).size !== values.length || !values.every(allowed)) {
+      evidence.issue(dimension, 'Malformed, repeated, or relative FortiOS SSH algorithm setting.', ...commands);
+    } else {
+      evidence.add(dimension, node, `server ${values.join(' ')}`);
+    }
+  }
+
+  for (const [name, block] of sections) {
+    if (ambiguous.has(name)) continue;
+    if (name === 'system global') {
+      if (!direct(block, globalAccess)) continue;
+      for (const label of ['pre-login', 'post-login']) {
+        const display = scalar(block, 'bannerDisplay', label + '-banner');
+        if (display?.value) evidence.add('bannerDisplay', display.node, `${label} ${isEnabled(display.value) ? 'enabled' : 'disabled'}`);
+      }
+      const legacySsh = scalar(block, 'sshVersion', 'admin-ssh-v1');
+      if (legacySsh?.value) evidence.add('sshVersion', legacySsh.node, isEnabled(legacySsh.value) ? 'server 1 2' : 'server 2');
+      list(block, 'sshCiphers', 'ssh-enc-algo', sshCipherName);
+      list(block, 'sshMacs', 'ssh-mac-algo', sshMacName);
+      for (const [name, dimension, feature] of [
+        ['ssh-cbc-cipher', 'sshCiphers', 'cbc'],
+        ['ssh-hmac-md5', 'sshMacs', 'hmac-md5'],
+      ] as const) {
+        const legacy = scalar(block, dimension, name);
+        if (legacy?.value) evidence.add(dimension, legacy.node, `server ${feature} ${isEnabled(legacy.value) ? 'enabled' : 'disabled'}`);
+      }
+      const timeout = scalar(block, 'sessionTimeout', 'admintimeout', (value) => numberIn(value, 0, 480));
+      if (timeout?.value) evidence.add('sessionTimeout', timeout.node, `admin ${Number(timeout.value) * 60}s`);
+    } else if (name.startsWith('system replacemsg admin ')) {
+      const dimension = adminDisclaimer.get(name)!;
+      if (!direct(block, [dimension])) continue;
+      const matches = block.commands.filter((node) => node.words[1]?.text.toLowerCase() === 'buffer');
+      if (!matches.length) continue;
+      const node = matches[0]!;
+      const start = node.loc.startLine - document.startLine;
+      const source = document.lines().slice(start).join('\n');
+      const prefix = /^\s*set\s+buffer[^\S\r\n]+/i.exec(source);
+      const quoted = prefix && quotedNotice(source, prefix[0].length, 'fortios');
+      const tail = quoted ? source.slice(quoted.end).split('\n', 1)[0] : undefined;
+      if (matches.length !== 1 || syntaxWord(node, 0) !== 'set' || syntaxWord(node, 1) !== 'buffer' ||
+          !quoted || tail?.trim() || hasControlChar(source.slice(0, quoted.end))) {
+        evidence.issue(dimension, 'Malformed, repeated, or relative FortiOS administrator disclaimer.', ...matches);
+      } else {
+        evidence.notice(dimension, node, quoted.body);
+      }
+    } else if (name === 'system admin') {
+      const issue = (reason: string, ...nodes: ConfigNode[]) => {
+        for (const dimension of adminAccess) evidence.issue(dimension, reason, ...nodes);
+      };
+      for (const entry of checkTable(block, issue)) {
+        const remote = scalar(entry, 'aaaAuthentication', 'remote-auth');
+        if (remote?.value) evidence.add('aaaAuthentication', remote.node, isEnabled(remote.value) ? 'login remote' : 'login local');
+        const override = scalar(entry, 'aaaAuthorization', 'accprofile-override');
+        if (override?.value) {
+          if (isEnabled(override.value) && remote?.value && !isEnabled(remote.value)) {
+            evidence.issue('aaaAuthorization', 'FortiOS local administrator has a remote authorization override.', remote.node, override.node);
+          } else {
+            evidence.add('aaaAuthorization', override.node, isEnabled(override.value) ? 'exec remote' : 'exec local');
+          }
+        }
+      }
+    } else if (name === 'system accprofile') {
+      const dimension = 'sessionTimeout';
+      for (const entry of checkTable(block, issueFor(dimension))) {
+        // Other profile sub-blocks describe feature permissions, independently of the timeout.
+        const override = scalar(entry, dimension, 'admintimeout-override');
+        const timeout = scalar(entry, dimension, 'admintimeout', (value) => numberIn(value, 0, 480));
+        if (override?.value && !isEnabled(override.value)) continue;
+        if (!override && !timeout) continue;
+        if (!override?.value || !timeout?.value || !identifier.test(entry.name)) {
+          evidence.issue(dimension, 'FortiOS administrator profile timeout or activation is ambiguous.', entry.node);
+        } else {
+          evidence.add(dimension, timeout.node, `admin-profile ${entry.name} ${Number(timeout.value) * 60}s`);
+          evidence.add(dimension, override.node, `admin-profile ${entry.name} ${Number(timeout.value) * 60}s`);
+        }
+      }
+    } else {
+      const dimension = 'snmpSecurity';
+      if (name === 'system snmp sysinfo') {
+        if (!direct(block, [dimension])) continue;
+        const status = scalar(block, dimension, 'status');
+        if (status?.value) evidence.add(dimension, status.node, isEnabled(status.value) ? 'agent enabled' : 'agent disabled');
+        continue;
+      }
+      for (const entry of checkTable(block, issueFor(dimension))) {
+        const status = scalar(entry, dimension, 'status');
+        if (status?.value && !isEnabled(status.value)) continue;
+        if (name === 'system snmp user') {
+          if (!direct(entry, [dimension])) continue;
+          const level = scalar(entry, dimension, 'security-level', (value) => /^(?:no-auth-no-priv|auth-no-priv|auth-priv)$/i.test(value));
+          if (level?.value) evidence.add(dimension, level.node, `v3 ${level.value.toLowerCase()}`);
+          else if (!level) evidence.add(dimension, entry.node, 'v3');
+        } else {
+          for (const child of entry.blocks) {
+            if (!['hosts', 'hosts6'].includes(child.name) || child.verb !== 'config') {
+              evidence.issue(dimension, 'Unsupported nested FortiOS SNMP community settings.', child.node);
+            }
+          }
+          for (const version of ['v1', 'v2c']) {
+            const query = scalar(entry, dimension, `query-${version}-status`);
+            const trap = scalar(entry, dimension, `trap-${version}-status`);
+            // The named community is itself the declaration of support. An
+            // explicit disable on both operations removes that protocol.
+            if (query?.value && trap?.value && !isEnabled(query.value) && !isEnabled(trap.value)) continue;
+            for (const setting of [query, trap]) {
+              if (setting?.value && isEnabled(setting.value)) evidence.add(dimension, setting.node, version);
+            }
+            evidence.add(dimension, entry.node, version);
+          }
+        }
+      }
+    }
+  }
 }

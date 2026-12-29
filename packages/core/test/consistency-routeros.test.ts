@@ -36,7 +36,7 @@ test('reads RouterOS 7 path headers, terse lines and wrapped exports', () => {
     '/ip dns static',
     'add name=time.example address=192.0.2.54',
   );
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     hostname: 'Edge01',
     ntp: { values: ['time.example vrf Mgmt'], lines: [7] },
     dns: { values: ['192.0.2.53', '2001:db8:0:0:0:0:0:53 vrf Mgmt'], lines: [9] },
@@ -60,7 +60,7 @@ test('reads RouterOS 6 NTP addresses, a default logging action and a DNS update'
     '/radius',
     'add address=192.0.2.11 service=login secret=cred-canary',
   );
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     hostname: 'Branch03',
     ntp: { values: ['192.0.2.10', 'pool.example'], lines: [4] },
     dns: { values: ['192.0.2.54'], lines: [7] },
@@ -73,7 +73,7 @@ test('reads RouterOS 6 NTP addresses, a default logging action and a DNS update'
 test('reads configured services and ignores unrelated properties in the RouterOS 7 fixture', () => {
   const config = readFileSync(new URL('./fixtures/mikrotik-routeros/basic-config.txt', import.meta.url), 'utf8');
   const result = profile(config);
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     hostname: 'EDGE-ROUTER-01',
     ntp: { values: ['pool.ntp.org'], lines: [15] },
     dns: { values: ['8.8.4.4', '8.8.8.8'], lines: [32] },
