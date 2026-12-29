@@ -48,7 +48,7 @@ export async function showScanCoverage(
   if (generateReport) {
     items.push({
       label: 'Generate Report',
-      detail: 'Export the results of this scan',
+      detail: 'Export this security scan or start a combined review of saved configurations.',
       run: generateReport,
     });
   }

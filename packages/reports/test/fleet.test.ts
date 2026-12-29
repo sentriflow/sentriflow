@@ -1,0 +1,183 @@
+import { expect, test } from 'bun:test';
+import { analyzeConsistency } from '../../core/src/consistency/analyze';
+import { compareConsistencyCheck, evaluateConsistencyPolicy } from '../../core/src/consistency/policy';
+import type { ConsistencyDevice, ConsistencyProfile } from '../../core/src/consistency/types';
+import { buildFleetReport } from '../src/fleet';
+
+function peer(id: string, primary: boolean, group = 'Confidential peers'): ConsistencyDevice {
+  const profile: ConsistencyProfile = {
+    ntp: { values: [primary ? '192.0.2.11' : '192.0.2.22'], lines: [12] },
+    dns: { values: [], lines: [] },
+    syslog: { values: ['192.0.2.3'], lines: [2] },
+    aaa: primary ? { values: ['tacacs+ 192.0.2.7'], lines: [6] } : null,
+    managementAcl: { values: ['vty 5-15 ipv4 SENSITIVE'], lines: [15] },
+    issues: { aaa: { lines: [7], reason: 'Private diagnostic' } },
+    vtyIssues: [
+      { kind: 'missing', range: '0-4', reason: 'Missing ACL on VTY 0–4.', lines: [9] },
+      { kind: 'undefined', range: '5-15', family: 'ipv4', acl: 'SENSITIVE', reason: 'Undefined ACL SENSITIVE.', lines: [15] },
+    ],
+  };
+  return { deviceId: id, group, vendor: 'cisco-ios', profile };
+}
+
+const report = analyzeConsistency([peer('alpha', true), peer('beta', true), peer('gamma', false)]);
+const expected = { ntp: ['192.0.2.22'], dns: [], managementAcl: ['vty 5-15 ipv4 SENSITIVE'] };
+
+test('fleet review separates exceptions from drift, absence and gaps on a matching binding', () => {
+  const previous = JSON.stringify(report);
+  const result = buildFleetReport({ report, audience: 'internal', expected, paths: new Map([['gamma', 'access/site.cfg']]) });
+  expect(result).toMatchObject({ devices: 3, groups: 1, outlierDevices: 1, mismatchDevices: 2,
+    gapDevices: 3, expectedSettings: 3, policyStatus: 'Mismatch' });
+  expect(result.summary[0]).toMatchObject({ majorityCount: 2, matches: 1, mismatches: 2, outliers: 1 });
+  expect(result.summary[1]).toMatchObject({ majority: 'No explicit setting', expected: 'No explicit setting', matches: 3 });
+  expect(result.summary[3]).toMatchObject({ compared: 2, unassessed: 1, status: 'Insufficient evidence' });
+  expect(result.summary[4]).toMatchObject({ matches: 3, gapDevices: 3, outliers: 0 });
+  expect(result.exceptions).toHaveLength(3);
+  expect(result.exceptions[2]).toMatchObject({ device: 'site.cfg', file: 'access/site.cfg', lines: '12',
+    observed: '192.0.2.22', majority: '192.0.2.11', peerStatus: 'Outlier', policyStatus: 'Matches' });
+  expect(result.gaps.filter(gap => gap.kind === 'Undefined ACL')).toHaveLength(3);
+  expect(result.gaps.find(gap => gap.kind === 'Unassessed')).toMatchObject({ lines: '7', reason: 'Private diagnostic' });
+  expect(JSON.stringify(report)).toBe(previous);
+});
+
+test('one exception per device and setting even if both policy and peer comparison disagree', () => {
+  const result = buildFleetReport({ report, audience: 'internal', expected: { ntp: ['192.0.2.11'] } });
+  expect(result.exceptions).toHaveLength(1);
+  expect(result.exceptions[0]).toMatchObject({ device: 'gamma', peerStatus: 'Outlier', policyStatus: 'Mismatch' });
+  expect(result.variants.find(v => v.setting === 'DNS servers')?.policyStatus).toBe('No expectation');
+});
+
+test('policy is independent of majority thresholds and incomplete coverage', () => {
+  const small = analyzeConsistency([peer('x', true), peer('y', false), peer('z', false, 'Other'),
+    { deviceId: 'lost', excluded: 'No capture' }]);
+  const result = buildFleetReport({ report: small, audience: 'internal', expected, skipped: 5, discoveryWarnings: 2 });
+  expect(result).toMatchObject({ groups: 2, outlierDevices: 0, mismatchDevices: 1, policyStatus: 'Incomplete',
+    devices: 3, excluded: 1, skipped: 5, discoveryWarnings: 2 });
+  expect(result.gaps.find(gap => gap.device === 'lost')).toMatchObject({ kind: 'Excluded' });
+  const empty = buildFleetReport({ report: analyzeConsistency([]), audience: 'internal', expected });
+  expect(empty.policyStatus).toBe('Incomplete');
+  expect(empty.summary).toHaveLength(3);
+  expect(empty.summary[0]).toMatchObject({ expected: '192.0.2.22', compared: 0, status: 'Insufficient evidence' });
+  const restricted = buildFleetReport({ report: small, audience: 'anonymised', expected });
+  expect(new Set(restricted.summary.filter(row => row.setting === 'NTP servers').map(row => row.expected)).size).toBe(1);
+});
+
+test('restricted audiences omit identifiers, diagnostic text and values while keeping policy counts', () => {
+  const input = { report: { ...report, excluded: [{ deviceId: 'delta', reason: 'Private reason' }] }, expected,
+    paths: new Map([['gamma', 'secret-folder/site.cfg']]), deviceAliases: new Map([['gamma', 'D18']]) };
+  for (const audience of ['anonymised', 'executive'] as const) {
+    const result = buildFleetReport({ ...input, audience });
+    expect(JSON.stringify(result)).not.toMatch(/alpha|beta|gamma|delta|Confidential|Private|secret-folder|site\.cfg|192\.0\.2|SENSITIVE/);
+    expect(result.summary[0]).toMatchObject({ matches: 1, mismatches: 2 });
+    if (audience === 'executive') {
+      expect([result.variants.length, result.exceptions.length, result.gaps.length]).toEqual([0, 0, 0]);
+    } else {
+      expect(result.exceptions.find(item => item.device === 'D18')).toMatchObject({ lines: '12', policyStatus: 'Matches' });
+      expect(result.gaps.some(gap => gap.device === 'D18')).toBe(true);
+    }
+  }
+});
+
+test('absolute source paths never appear in exported fleet data', () => {
+  const source = analyzeConsistency([peer('/private/test.cfg', true, 'file:///private/peers'),
+    peer('C:\\private\\switch.cfg', false), peer('vscode-remote://private/test.cfg', true),
+    peer('router /home/private/data.cfg', true, 'west /home/private/ops'),
+    peer('router:C:\\private\\test.cfg', true, 'router:file:///private/secret'),
+    peer('router ../private/place', false)]);
+  const fleet = buildFleetReport({ report: source, audience: 'internal', expected });
+  expect(JSON.stringify(fleet)).not.toContain('private');
+  const labels = fleet.variants.flatMap(v => v.members?.map(m => m.device));
+  expect(labels).toContain('test.cfg');
+  expect(labels).toContain('switch.cfg');
+});
+
+test('redacting paths leaves a way to distinguish files with the same hostname', () => {
+  const ids = ['/private/east/sw.cfg', '/private/west/sw.cfg'];
+  const report = analyzeConsistency(ids.map(id => peer(id, true)));
+  const fleet = buildFleetReport({ report, audience: 'internal', hostnames: new Map(ids.map(id => [id, 'Edge'])) });
+  const members = fleet.variants.find(v => v.setting === 'NTP servers')?.members ?? [];
+  expect(members.map(m => m.device)).toEqual(['Edge', 'Edge']);
+  expect(new Set(members.map(m => m.file)).size).toBe(2);
+  expect(JSON.stringify(fleet)).not.toContain('private');
+});
+
+test('a tied comparison keeps per-variant device membership even with no exceptions', () => {
+  const report = analyzeConsistency([peer('one', true), peer('two', true), peer('three', false), peer('four', false)]);
+  const fleet = buildFleetReport({ report, audience: 'internal' });
+  expect(fleet.exceptions).toHaveLength(0);
+  const ntp = fleet.variants.filter(row => row.setting === 'NTP servers');
+  expect(ntp.map(row => row.peerStatus)).toEqual(['No majority', 'No majority']);
+  expect(ntp[0]?.members).toEqual([
+    {device: 'one', file: 'one', lines: '12'}, {device: 'two', file: 'two', lines: '12'},
+  ]);
+  expect(ntp[1]?.members?.map(member => member.device)).toEqual(['four', 'three']);
+});
+
+test('policy evaluation and fleet views agree on exact sets across tied variants and coverage gaps', () => {
+  const unknown = peer('unknown', true);
+  unknown.profile!.ntp = null;
+  unknown.profile!.issues = { ntp: { reason: 'Unsupported setting', lines: [18] } };
+  const report = analyzeConsistency([
+    peer('one', true), peer('two', true), peer('three', false), peer('four', false), unknown,
+    { deviceId: 'excluded', excluded: 'No capture' },
+  ]);
+  const [ntp, dns, syslog] = report.groups[0]!.checks;
+  ntp!.variants[0]!.values = ['192.0.2.11', '192.0.2.10'];
+  const expected = { ntp: ['192.0.2.10', '192.0.2.11'], dns: [] };
+  const comparison = compareConsistencyCheck(ntp!, expected.ntp);
+  expect(comparison).toEqual({ matches: 2, mismatches: 2, variantMatches: [true, false] });
+  expect(compareConsistencyCheck(dns!, expected.dns)).toEqual({ matches: 5, mismatches: 0, variantMatches: [true] });
+  expect(compareConsistencyCheck(syslog!, undefined)).toBeUndefined();
+  const raw = evaluateConsistencyPolicy(report, { version: 1, vendor: 'cisco-ios', expected });
+  expect(raw.status).toBe('incomplete');
+  expect(raw.mismatches.map(({ deviceId, lines }) => [deviceId, lines])).toEqual([['four', [12]], ['three', [12]]]);
+  expect(raw.unassessed.map(({ deviceId }) => deviceId)).toEqual(['excluded', 'unknown']);
+  for (const audience of ['internal', 'anonymised'] as const) {
+    const fleet = buildFleetReport({ report, expected, audience });
+    expect(fleet.policyStatus).toBe('Incomplete');
+    expect(fleet.summary[0]).toMatchObject({ status: 'No majority', matches: 2, mismatches: 2, unassessed: 1 });
+    expect(fleet.summary[1]).toMatchObject({ matches: 5, mismatches: 0 });
+    expect(fleet.summary[2]?.matches).toBeUndefined();
+    const policyStatuses = fleet.variants.filter(row => row.setting === 'NTP servers')
+      .map(({ policyStatus, count }) => ({ policyStatus, count }));
+    expect(policyStatuses).toContainEqual({ policyStatus: 'Matches', count: 2 });
+    expect(policyStatuses).toContainEqual({ policyStatus: 'Mismatch', count: 2 });
+  }
+});
+
+test('internal exports separate hostnames, source paths and inventory identities, even when labels repeat', () => {
+  const paths = new Map([['alpha', 'east/first.cfg'], ['beta', 'west/second.cfg'], ['gamma', 'backups\\third.txt']]);
+  const hostnames = new Map([['alpha', 'Shared-01'], ['beta', 'Shared-01']]);
+  const inventoryIds = new Set(paths.keys());
+  const input = { report, expected, paths, hostnames, inventoryIds };
+  const fleet = buildFleetReport({ ...input, audience: 'internal' });
+  expect(fleet.devices).toBe(3);
+  expect(fleet.outlierDevices).toBe(1);
+  expect(fleet.mismatchDevices).toBe(2);
+  const labels = [
+    { device: 'Shared-01', file: 'east/first.cfg', inventoryId: 'alpha' },
+    { device: 'Shared-01', file: 'west/second.cfg', inventoryId: 'beta' },
+    { device: 'third.txt', file: 'backups\\third.txt', inventoryId: 'gamma' },
+  ];
+  const members = fleet.variants.filter(v => v.setting === 'NTP servers').flatMap(v => v.members);
+  expect(members).toMatchObject(labels);
+  expect(fleet.exceptions).toMatchObject(labels);
+  expect(fleet.gaps.filter(g => g.kind === 'Undefined ACL')).toMatchObject(labels);
+  for (const audience of ['anonymised', 'executive'] as const) {
+    const restricted = buildFleetReport({ ...input, audience });
+    expect(JSON.stringify(restricted)).not.toMatch(/Shared-01|third\.txt|alpha|beta|gamma|inventoryId|first\.cfg|second\.cfg/);
+  }
+});
+
+test('exclusions and absent hostnames use the basename without dropping the relative source path', () => {
+  const report = analyzeConsistency([peer('east/leaf.cfg', false), peer('west/leaf.cfg', true),
+    { deviceId: 'west/unreadable.txt', excluded: 'unreadable' }]);
+  const fleet = buildFleetReport({ report, audience: 'internal' });
+  expect(fleet.devices).toBe(2);
+  expect(fleet.variants.filter(v => v.setting === 'NTP servers').flatMap(v => v.members)).toMatchObject([
+    { device: 'leaf.cfg', file: 'west/leaf.cfg' }, { device: 'leaf.cfg', file: 'east/leaf.cfg' },
+  ]);
+  expect(fleet.gaps.find(row => row.kind === 'Excluded')).toMatchObject({
+    device: 'unreadable.txt', file: 'west/unreadable.txt',
+  });
+});

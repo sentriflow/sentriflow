@@ -4,6 +4,7 @@ import { maskSecretText } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import type { InputFile, ReportInput } from '../../../reports/src/model';
+import { incompleteRuleResult, type evaluateBulkFile } from '../services/bulkEvaluation';
 
 declare const __CORE_VERSION__: string;
 
@@ -21,7 +22,7 @@ export interface BulkFileEvidence {
   readonly rules: Map<string, RuleDetails>;
 }
 
-export function addBulkFinding(evidence: BulkFileEvidence, result: RuleResult, rule: IRule | undefined): void {
+function addBulkFinding(evidence: BulkFileEvidence, result: RuleResult, rule: IRule | undefined): void {
   const { passed, ruleId, message, level, absent, loc, remediation } = result;
   // The core engine masks the result before suppression and diagnostic filtering.
   // Copy only the fields the report needs.
@@ -47,6 +48,20 @@ export function addBulkFinding(evidence: BulkFileEvidence, result: RuleResult, r
       }),
     });
   }
+}
+
+export function captureBulkEvidence(
+  evaluation: Pick<ReturnType<typeof evaluateBulkFile>, 'findings' | 'ruleFor'>,
+  validLine: (line: number) => boolean,
+): BulkFileEvidence {
+  const evidence: BulkFileEvidence = { results: [], rules: new Map() };
+  for (const result of evaluation.findings) {
+    if (incompleteRuleResult(result)) continue;
+    // Reports can keep findings whose location cannot be shown in Problems.
+    const finding = result.loc && !validLine(result.loc.startLine) ? { ...result, loc: undefined } : result;
+    addBulkFinding(evidence, finding, evaluation.ruleFor(result.ruleId));
+  }
+  return evidence;
 }
 
 function safeRelativePath(candidate: string): string | undefined {

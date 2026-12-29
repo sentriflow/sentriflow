@@ -66,6 +66,11 @@ describe('resolveVendorForScan', () => {
     if (r.kind === 'vendor') expect(r.confidence).toBe('explicit');
   });
 
+  test('a stale override does not suppress an explicit workspace vendor', () => {
+    const result = resolveVendorForScan({ override: 'old-vendor', setting: 'cisco-ios', text: GIBBERISH });
+    expect(result).toMatchObject({ kind: 'vendor', confidence: 'explicit', option: { id: 'cisco-ios' } });
+  });
+
   test('an invalid override falls back to detection', () => {
     const r = resolveVendorForScan({ override: 'nope', setting: 'auto', text: GIBBERISH });
     expect(r.kind).toBe('undetected');

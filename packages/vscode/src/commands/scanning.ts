@@ -13,26 +13,27 @@ import {
   isValidVendor,
   scan,
 } from '@sentriflow/core';
-import type { IRule, ParseWarning, RuleResult, ScanSuppressions, VendorSchema } from '@sentriflow/core';
-import { isFailedEvaluation } from '../../../reports/src/evaluation';
+import type { ParseWarning, ScanSuppressions, VendorSchema } from '@sentriflow/core';
 import type { ReportInput } from '../../../reports/src/model';
 import { canSaveAssessmentReport, retainScanReport, saveRetainedAssessmentReport } from './assessmentReport';
-import { addBulkFinding, BulkAssessment } from './bulkAssessment';
+import { BulkAssessment, captureBulkEvidence } from './bulkAssessment';
+import { evaluateBulkFile, incompleteRuleResult } from '../services/bulkEvaluation';
 import type { BulkFileEvidence } from './bulkAssessment';
 import { getState } from '../state/context';
 import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode, ruleDiagnosticMessage } from '../services/scanner';
 import { hasParserRecovery, hasPartialScan, isPartialScanNotice, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { ScanFeedback, ScanOutcome } from '../services/scanFeedback';
-import { FOLDER_SCAN_EXCLUDE, showScanCoverage } from '../ui/scanCoverage';
+import { showScanCoverage } from '../ui/scanCoverage';
+import { collectFilesToScan, explorerSelection } from '../services/explorerFiles';
 import type { ScanCoverageEntry } from '../ui/scanCoverage';
 import { editorForCommand } from '../services/recentEditor';
 import { getRuleById, ruleSource } from '../services/ruleManager';
 import {
   formatCategory,
-  isConfigFile as isConfigFilePath,
   MAX_FILE_SIZE,
 } from '../utils/helpers';
+import { isLocalReportFile } from '../utils/writeReport';
 import { updateStatusBar, updateStatusForDiagnostics } from '../ui/statusBar';
 
 // ============================================================================
@@ -328,68 +329,6 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
 // Bulk Scan Helpers
 // ============================================================================
 
-/**
- * Scan files selected directly and discover known config files in selected folders.
- * A selection can include both a folder and files already found under it.
- */
-async function collectFilesToScan(
-  uris: vscode.Uri[],
-  token: vscode.CancellationToken,
-  folderPattern?: string
-): Promise<{ files: vscode.Uri[]; entries: ScanCoverageEntry[]; failures: number; folderPaths: Map<string, string> }> {
-  const files = new Map<string, vscode.Uri>();
-  const excluded = new Map<string, vscode.Uri>();
-  const folderPaths = new Map<string, string>();
-  const entries: ScanCoverageEntry[] = [];
-
-  for (const uri of uris) {
-    if (token.isCancellationRequested) break;
-
-    try {
-      const stat = await vscode.workspace.fs.stat(uri);
-      if ((stat.type & vscode.FileType.File) !== 0) {
-        files.set(uri.toString(), uri);
-      } else if ((stat.type & vscode.FileType.Directory) !== 0) {
-        const pattern = new vscode.RelativePattern(uri, folderPattern ?? '**/*');
-        const foundFiles = await vscode.workspace.findFiles(pattern, FOLDER_SCAN_EXCLUDE, undefined, token);
-
-        for (const file of foundFiles) {
-          const key = file.toString();
-          if (folderPattern || isConfigFilePath(file.path)) {
-            files.set(key, file);
-            if (!folderPaths.has(key)) folderPaths.set(key, path.posix.relative(uri.path, file.path));
-          } else {
-            excluded.set(key, file);
-          }
-        }
-      } else {
-        const detail = 'Could not determine the file type.';
-        entries.push({
-          uri, status: 'Discovery failed', detail,
-          logLine: `SentriFlow could not scan ${uri.fsPath}: could not determine the file type`,
-        });
-      }
-    } catch (e) {
-      const detail = e instanceof Error ? e.message : String(e);
-      entries.push({
-        uri, status: 'Discovery failed', detail,
-        logLine: `SentriFlow could not access ${uri.fsPath}: ${detail}`,
-      });
-    }
-  }
-
-  const failures = entries.length;
-  for (const [key, uri] of excluded) {
-    if (files.has(key)) continue;
-    entries.push({
-      uri,
-      status: 'Skipped',
-      detail: 'Not a recognized configuration filename. Select directly in the Explorer or use Scan Matching Files to scan it.',
-    });
-  }
-  return { files: [...files.values()], entries, failures, folderPaths };
-}
-
 /** What an Explorer scan did with one file. */
 type BulkFileResult =
   | {
@@ -457,21 +396,6 @@ async function scanFileByUri(
 
   // Parse, run the rules, then drop findings suppressed by inline
   // sentriflow-disable comments or .sentriflow-suppressions.json
-  const matchesCategory = (rule: IRule | undefined): boolean => {
-    if (!categoryFilter) return true;
-    const categories = rule?.category;
-    return Array.isArray(categories) ? categories.includes(categoryFilter) : categories === categoryFilter;
-  };
-  const rules = ruleSource();
-  const executor = state.engine.getExecutor();
-  let selectedRules: readonly IRule[] = [];
-  const timeoutCount = (): number => executor
-    ? selectedRules.reduce((total, rule) => total + executor.getTimeoutCount(rule.id), 0)
-    : 0;
-  let timeoutsBefore = 0;
-  let hadDisabledRules = false;
-  let scanRules: ReadonlyMap<string, IRule> | undefined;
-
   let reportSuppressionFailed = false;
   let suppressions: ScanSuppressions | undefined;
   if (snapshotSuppressions) {
@@ -481,21 +405,12 @@ async function scanFileByUri(
       reportSuppressionFailed = true;
     }
   }
-  const { results, suppressed, warnings, document: parsed } = scan(text, {
-    vendor,
-    rules: {
-      forVendor(vendorId) {
-        selectedRules = rules.forVendor(vendorId);
-        scanRules = state.currentRuleMap;
-        hadDisabledRules = executor !== null && selectedRules.some((rule) => executor.isDisabled(rule.id));
-        // Core's executor records timeouts even when the check returns a result.
-        timeoutsBefore = timeoutCount();
-        return selectedRules;
-      },
-    },
-    engine: state.engine,
-    suppressions: suppressions ?? state.suppressionManager.scanOptions(uri),
-  });
+  const evaluation = evaluateBulkFile(
+    (options) => scan(text, { ...options, vendor }),
+    suppressions ?? state.suppressionManager.scanOptions(uri),
+    categoryFilter,
+  );
+  const { warnings, document: parsed, evaluationIncomplete } = evaluation;
 
   const unsupported = unsupportedFormatWarning(warnings);
   const partial = hasPartialScan(warnings);
@@ -517,41 +432,26 @@ async function scanFileByUri(
       : { kind: 'noStatements', reason: noStatementsNotice.message };
   }
 
-  const incompleteResult = (result: RuleResult): boolean =>
-    typeof result.passed !== 'boolean' || isFailedEvaluation(result);
-  const evaluationIncomplete = !selectedRules.some(matchesCategory) || hadDisabledRules || timeoutCount() > timeoutsBefore
-    || results.some(incompleteResult) || suppressed.some(({ result }) => incompleteResult(result));
-
-  // Use the same category check for diagnostics and report evidence.
   const validLine = (line: number): boolean => Number.isInteger(line) && line >= 0 && line < document.lineCount;
   const diagnostics: vscode.Diagnostic[] = [];
-  const evidence: BulkFileEvidence | undefined = snapshotSuppressions && !reportSuppressionFailed && hasStatements
-    ? { results: [], rules: new Map() }
+  const evidence = snapshotSuppressions && !reportSuppressionFailed && hasStatements
+    ? captureBulkEvidence(evaluation, validLine)
     : undefined;
 
   let findings = 0;
-  for (const result of results) {
-    if (result.passed) continue;
-    const rule = scanRules?.get(result.ruleId);
-    if (!matchesCategory(rule)) continue;
-
+  for (const result of evaluation.findings) {
     const line = result.loc?.startLine;
-    const located = line !== undefined && validLine(line);
-    if (located) {
-      const diagnostic = new vscode.Diagnostic(
-        document.lineAt(line).range,
-        ruleDiagnosticMessage(result, formatCategory(rule)),
-        mapSeverity(result.level),
-      );
-      diagnostic.source = 'SentriFlow';
-      diagnostic.code = linkedDiagnosticCode(result.ruleId);
-      diagnostics.push(diagnostic);
-    }
-    if (!incompleteResult(result)) {
-      if (located) findings++;
-      // Like the CLI, the report keeps a finding without a valid line; Problems cannot show it.
-      if (evidence) addBulkFinding(evidence, located ? result : { ...result, loc: undefined }, rule);
-    }
+    if (line === undefined || !validLine(line)) continue;
+    const rule = evaluation.ruleFor(result.ruleId);
+    const diagnostic = new vscode.Diagnostic(
+      document.lineAt(line).range,
+      ruleDiagnosticMessage(result, formatCategory(rule)),
+      mapSeverity(result.level),
+    );
+    diagnostic.source = 'SentriFlow';
+    diagnostic.code = linkedDiagnosticCode(result.ruleId);
+    diagnostics.push(diagnostic);
+    if (!incompleteRuleResult(result)) findings++;
   }
 
   appendScanWarnings(document, diagnostics, warnings);
@@ -568,9 +468,7 @@ async function scanFileByUri(
     evaluationIncomplete,
     reportSuppressionFailed,
     hasStatements,
-    suppressed: evidence ? suppressed.filter(({ result }) =>
-      !result.passed && !incompleteResult(result) && matchesCategory(scanRules?.get(result.ruleId))
-    ).length : 0,
+    suppressed: evidence ? evaluation.suppressedFindings : 0,
     evidence,
   };
 }
@@ -619,17 +517,15 @@ export async function cmdScanBulk(
   selectedUris?: vscode.Uri[],
   folderPattern?: string
 ): Promise<void> {
-  const selection = selectedUris?.length ? selectedUris : uri ? [uri] : [];
-  const scope = [...new Map(selection.map((target) => [target.toString(), target])).values()];
+  const scope = explorerSelection(uri, selectedUris);
   if (scope.length === 0) {
     vscode.window.showWarningMessage('SentriFlow: No files or folders selected');
     return;
   }
 
   const categoryFilter = getState().categoryFilter;
-  const isLocal = (target: vscode.Uri): boolean => target.scheme === 'file' && !target.authority;
-  const localScope = canSaveAssessmentReport() && scope.every(isLocal);
-  const { feedback, entries, report } = await vscode.window.withProgress(
+  const localScope = canSaveAssessmentReport(scope);
+  const { feedback, entries, report, reviewScope } = await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'SentriFlow: Scanning...',
@@ -639,11 +535,12 @@ export async function cmdScanBulk(
       feedback: ScanFeedback;
       entries: ScanCoverageEntry[];
       report?: ReportInput;
+      reviewScope?: vscode.Uri[];
     }> => {
       progress.report({ message: 'Discovering files...' });
       const { files, entries, failures, folderPaths } = await collectFilesToScan(scope, token, folderPattern);
       const discoveryCancelled = token.isCancellationRequested;
-      const assessment = localScope && !discoveryCancelled && files.every(isLocal)
+      const assessment = localScope && !discoveryCancelled && files.every(isLocalReportFile)
         ? new BulkAssessment()
         : undefined;
       const snapshotSuppressions = assessment ? getState().suppressionManager.createScanOptionsSnapshot() : undefined;
@@ -745,6 +642,8 @@ export async function cmdScanBulk(
       return {
         entries,
         feedback: bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal()),
+        // A filename pattern must never turn into an unrestricted folder review.
+        reviewScope: folderPattern ? files : scope,
         report: analyzed > 0 && !reportSuppressionFailed && canSaveAssessmentReport()
           ? assessment?.finish(failures, Boolean(categoryFilter))
           : undefined,
@@ -758,7 +657,7 @@ export async function cmdScanBulk(
   // Focus moves to the Problems view when requested. Coverage opens only on demand.
   // The notification and Coverage view keep only a key, not the scan's findings.
   const reportKey = report ? retainScanReport(report) : undefined;
-  const generateReport = reportKey === undefined ? undefined : () => saveRetainedAssessmentReport(reportKey);
+  const generateReport = reportKey === undefined ? undefined : () => saveRetainedAssessmentReport(reportKey, reviewScope);
   await announceScanResult(feedback, false, undefined, {
     showCoverage: () => showScanCoverage(
       scope,

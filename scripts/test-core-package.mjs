@@ -14,10 +14,26 @@ try {
   assert.deepEqual(Object.keys(installed.exports), Object.keys(manifest.exports));
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
-    import { ConfigDocument, RuleSet } from '@sentriflow/core';
+    import {
+      ConfigDocument, RuleSet, CiscoIOSSchema, scan, extractConsistency, analyzeConsistency,
+      parseConsistencyPolicy, evaluateConsistencyPolicy, compareConsistencyCheck, formatConsistencyPolicy,
+    } from '@sentriflow/core';
     import { readFileSync } from 'node:fs';
     assert.equal(typeof ConfigDocument.prototype.hasGlobalBoundary, 'function');
     assert.ok(new RuleSet([]) instanceof RuleSet);
+    const { document } = scan('hostname edge\\nntp server 192.0.2.10\\n', {
+      vendor: CiscoIOSSchema, rules: new RuleSet([]),
+    });
+    const profile = extractConsistency(document, 'cisco-ios');
+    const report = analyzeConsistency([{ deviceId: 'edge', group: 'access', vendor: 'cisco-ios', profile }]);
+    const policy = parseConsistencyPolicy(JSON.stringify({
+      version: 1, vendor: 'cisco-ios', expected: { ntp: ['192.0.2.10'] },
+    }));
+    const verdict = evaluateConsistencyPolicy(report, policy);
+    assert.equal(verdict.status, 'pass');
+    assert.match(formatConsistencyPolicy(verdict), /policy · pass/);
+    const ntp = report.groups[0].checks.find(c => c.dimension === 'ntp');
+    assert.equal(compareConsistencyCheck(ntp, []).mismatches, 1);
     for (const key of ${JSON.stringify(Object.keys(manifest.exports))}) {
       const specifier = '@sentriflow/core' + key.slice(1);
       if (key.endsWith('.json')) JSON.parse(readFileSync(new URL(import.meta.resolve(specifier)), 'utf8'));

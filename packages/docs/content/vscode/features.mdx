@@ -52,13 +52,23 @@ Click any issue to jump to its location in the editor.
   src="/vscode-demos/fix-telnet.mp4"
 />
 
+### Check configuration consistency
+
+Open **Consistency** in the SentriFlow sidebar to compare saved Cisco IOS and IOS XE captures or reopen the current review. See [Configuration consistency](/vscode/consistency/) for the full workflow.
+
+- <span id="import-a-consistency-policy" />[Import a consistency policy](/vscode/consistency/#import-a-consistency-policy)
+- <span id="export-reviewed-settings-for-ci" />[Export reviewed settings for CI](/vscode/consistency/#export-reviewed-settings-for-ci)
+- <span id="export-a-consistency-report" />[Export a consistency report](/vscode/consistency/#export-a-consistency-report)
+
 ### Generate an assessment report
 
 #### Review files or folders together
 
 1. In a trusted workspace, select one or more local files or folders in the Explorer. Right-click and choose **SentriFlow: Scan Files or Folders**. For custom filenames, choose **SentriFlow: Scan Matching Files…** on a folder and enter a pattern such as `**/*.backup`.
 2. In the scan notification, choose **Generate Report**. You can also choose **View Coverage** and then **Generate Report**.
-3. Choose **Internal**, **Executive** or **Anonymised**, then **HTML** or **Excel**. Save the report under a new filename.
+3. Choose **Security assessment** for the current scan results, or **Review security and consistency…** to start a new review of saved captures. For security only, choose **Internal**, **Executive** or **Anonymised**, then **HTML** or **Excel**. In the new review, use **Export report…** to pick the scope, audience and format.
+
+An ordinary scan can include unsaved editor text. A consistency review reads the saved files from the original selection. After a matching-file scan, it uses the exact discovered file list. To run both analyses on saved captures in one pass, start with [Check Configuration Consistency](/vscode/consistency/).
 
 The demo exports an **Executive** report in **HTML**. Open the saved report in your browser to review priority actions and how to verify each fix.
 

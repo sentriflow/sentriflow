@@ -1,10 +1,14 @@
-import { createHash } from 'node:crypto';
+import { fleetOverviewNote, type FleetReport } from './fleet';
+import { fleetEvidence, fleetOverview, fleetPrint, fleetScript } from './fleet-html';
 import { findingFilters } from './html-filters';
-import { reportStyles } from './html-style';
+import { fleetStyles } from './html-fleet-style';
+import { audienceLabels, contentSecurityPolicy, date, escapeHtml, quantity } from './html-shared';
+import { combinedOverviewStyles, reportStyles } from './html-style';
 import { safeActionGuidance } from './model';
 import type { Action, Assessment, Device, Finding, Level } from './model';
 
-const audienceLabels = { internal: 'Internal', executive: 'Executive', anonymised: 'Anonymised' };
+export { renderFleetHtml } from './fleet-html';
+
 const severityLabels: Record<Level, string> = { error: 'Error', warning: 'Warning', info: 'Info' };
 const stateLabels: Record<Device['state'], string> = {
   scanned: 'Scanned',
@@ -18,9 +22,6 @@ const stateLabels: Record<Device['state'], string> = {
 };
 const freshnessLabels = { fresh: 'Fresh', stale: 'Stale', unknown: 'Unverified capture time', future: 'Future capture time' };
 const scopeLabels = { required: 'Required', optional: 'Optional', unexpected: 'Unexpected' };
-const dateFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short',
-});
 const excludedGuidance = {
   title: 'Review excluded evidence',
   recommendation: 'Rescan with complete, current evidence before changing configuration.',
@@ -32,26 +33,6 @@ function ruleScopeNotice(report: Assessment): string {
   return report.categoryFiltered
     ? '<p class="rule-scope"><strong>Findings limited to the selected rule category.</strong></p>'
     : '';
-}
-
-function escapeHtml(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-}
-
-function cspHash(source: string): string {
-  return "'sha256-" + createHash('sha256').update(source).digest('base64') + "'";
-}
-
-function date(value: string): string {
-  const instant = new Date(value);
-  return Number.isFinite(instant.getTime())
-    ? `<time datetime="${instant.toISOString()}">${dateFormatter.format(instant)} UTC</time>`
-    : 'Date unavailable';
-}
-
-function quantity(count: number, singular: string, plural = singular + 's'): string {
-  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 function severity(level: Level): string {
@@ -95,6 +76,25 @@ function findingTotals({ summary }: Assessment): string {
     <span>${quantity(errors, 'error')} · ${quantity(warnings, 'warning')} · ${info} info</span>
     <span class="excluded-total">${quantity(excludedFindings, 'excluded finding')}</span>
   </p>`;
+}
+
+function fleetSnapshot(fleet: FleetReport, printed = false): string {
+  const titleId = printed ? 'print-fleet-snapshot-title' : 'fleet-snapshot-title';
+  const destination = printed ? '#fleet-print' : '#fleet-overview';
+  const policyBadge = fleet.policyStatus === 'Incomplete' ? ' warning' : fleet.policyStatus === 'Mismatch' ? ' error' : '';
+  return `<aside class="fleet-snapshot" aria-labelledby="${titleId}">
+    <div class="fleet-snapshot-heading">
+      <h2 id="${titleId}">Fleet consistency</h2>
+      <p><strong>Policy comparison</strong> <span class="badge${policyBadge}">${escapeHtml(fleet.policyStatus)}</span></p>
+    </div>
+    <dl class="fleet-snapshot-counts">
+      <div><dt>Distinct eligible devices</dt><dd>${fleet.devices}</dd></div>
+      <div><dt>Peer outlier devices</dt><dd>${fleet.outlierDevices}</dd></div>
+      ${fleet.expectedSettings ? `<div><dt>Devices with policy mismatches</dt><dd>${fleet.mismatchDevices}</dd></div>` : ''}
+      <div><dt>Eligible devices with evidence gaps</dt><dd>${fleet.gapDevices}</dd></div>
+    </dl>
+    <p class="fleet-snapshot-note">${escapeHtml(fleetOverviewNote(fleet))} <a href="${destination}">View fleet overview</a></p>
+  </aside>`;
 }
 
 function coverageGaps(report: Assessment): string {
@@ -146,7 +146,7 @@ function priorityList(actions: Action[], actionRefs: ReadonlyMap<string, string>
   </div>`;
 }
 
-function printOverview(report: Assessment, actions: Action[]): string {
+function printOverview(report: Assessment, actions: Action[], fleet?: FleetReport): string {
   const unit = report.inventory ? 'device' : 'file';
   const list = actions.map((action) => {
     const guidance = safeActionGuidance(action.publicRule ? action.ruleId : '', action.level, action.absent);
@@ -163,6 +163,7 @@ function printOverview(report: Assessment, actions: Action[]): string {
     ${metrics(report)}
     ${findingTotals(report)}
     ${coverageGaps(report)}
+    ${fleet ? fleetSnapshot(fleet, true) : ''}
     ${list ? `<h2>Priority actions</h2><ol>${list}</ol>` : ''}
     <p class="print-method">${method}</p>
   </article>`;
@@ -311,17 +312,22 @@ function findings(report: Assessment, detail: Detail): string {
   </section>`;
 }
 
-export function renderHtml(report: Assessment): string {
+export function renderHtml(report: Assessment, fleet?: FleetReport): string {
   const executive = report.audience === 'executive';
   const internal = report.audience === 'internal';
+  const consistency = fleet?.audience === report.audience ? fleet : undefined;
   const detail: Detail = {
     actionRefs: new Map(report.actions.map((action, index) => [action.id, `action-${index + 1}`])),
     deviceRefs: new Map(executive ? [] : report.devices.map((device, index) => [device.id, `device-${index + 1}`])),
     actionFindings: new Set(executive ? [] : report.findings.map((finding) => finding.actionId)),
     deviceFindings: new Set(executive ? [] : report.findings.map((finding) => finding.deviceId)),
   };
-  const script = !executive && report.findings.length ? findingFilters : '';
-  const policy = `default-src 'none'; base-uri 'none'; form-action 'none'; style-src ${cspHash(reportStyles)}; script-src ${script ? cspHash(script) : "'none'"}`;
+  const script = [
+    !executive && report.findings.length ? findingFilters : '',
+    consistency ? fleetScript(consistency) : '',
+  ].filter(Boolean).join('\n');
+  const styles = consistency ? reportStyles + fleetStyles + combinedOverviewStyles : reportStyles;
+  const policy = contentSecurityPolicy(styles, script);
   const priority = priorityActions(report.actions);
   const provenance = [
     `SentriFlow ${report.version}`,
@@ -335,7 +341,7 @@ export function renderHtml(report: Assessment): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <title>SentriFlow Assessment Report</title>
-<style>${reportStyles}</style>
+<style>${styles}</style>
 </head>
 <body>
 <div class="screen-only">
@@ -349,6 +355,7 @@ export function renderHtml(report: Assessment): string {
       <nav class="nav" aria-label="Assessment sections">
         <a href="#overview">Overview</a><a href="#actions">Actions</a><a href="#coverage">Coverage</a>
         ${executive ? '' : '<a href="#findings">Findings</a>'}
+        ${consistency ? '<a href="#fleet-overview">Fleet consistency</a>' : ''}
       </nav>
     </div>
   </header>
@@ -361,15 +368,18 @@ export function renderHtml(report: Assessment): string {
       ${metrics(report)}
       ${findingTotals(report)}
       ${coverageGaps(report)}
+      ${consistency ? fleetSnapshot(consistency) : ''}
       ${priorityList(priority, detail.actionRefs, report.inventory)}
     </section>
     ${actionList(report, detail)}
     ${coverage(report, detail)}
     ${executive ? '' : findings(report, detail)}
+    ${consistency ? fleetOverview(consistency) + fleetEvidence(consistency) : ''}
   </main>
   ${internal ? `<footer class="frame">${escapeHtml(provenance)}</footer>` : ''}
 </div>
-${printOverview(report, priority)}
+${printOverview(report, priority, consistency)}
+${consistency ? fleetPrint(consistency) : ''}
 ${script ? `<script>${script}</script>` : ''}
 </body>
 </html>`;

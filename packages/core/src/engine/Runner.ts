@@ -4,7 +4,7 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
-import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
+import { symbolsFact } from '../symbols/fact';
 import type { ExecutionOptions } from './RuleExecutor';
 import type { ParseWarning } from '../parser/SchemaAwareParser';
 import { resolveJunosGroups, type JunosResolution } from './junosInheritance';
@@ -14,9 +14,6 @@ import { selectorText } from './selector';
 import { ConfigDocument, defineFact } from './document';
 
 const junosFact = defineFact('juniper-junos/inheritance', resolveJunosGroups);
-
-/** The Cisco IOS symbol table of a configuration (`context.getSymbols()`). */
-const symbolsFact = defineFact('cisco-ios/symbols', (doc) => buildCiscoIosSymbolTable(doc.roots));
 
 /**
  * Index structure for fast rule lookup.

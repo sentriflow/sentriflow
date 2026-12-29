@@ -531,7 +531,7 @@ describe('on-demand vendor detection explanation', () => {
     }
   });
 
-  it('follows live file and settings overrides and reports an unknown automatic choice', () => {
+  it('ignores a stale file override and explains the current setting or automatic choice', () => {
     const doc = makeDoc('/work/explain-overrides.cfg', 'ordinary unknown text\n');
     editors.active = { document: doc };
     const state = getState();
@@ -558,6 +558,14 @@ describe('on-demand vendor detection explanation', () => {
 
       output.mockClear();
       state.documentVendorOverrides.set(uri, 'invalid-old-override');
+      commands.cmdExplainVendorDetection();
+      expect(text()).toContain('Vendor set in settings: cisco-ios');
+      expect(text()).not.toContain('Vendor chosen for this file');
+      expect(explain).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+
+      output.mockClear();
+      scopes.workspace = { defaultVendor: 'auto' };
       commands.cmdExplainVendorDetection();
       expect(text()).toContain('Fresh automatic detection did not identify a vendor.');
       expect(text()).toContain('No vendor-specific syntax recognised');

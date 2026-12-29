@@ -27,6 +27,9 @@ const xmlDeclaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 const spreadsheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const packageRelationships = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const officeRelationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+export class ExcelLimitError extends RangeError {}
+
+const maxCellLength = 32_767;
 
 const colours = {
   ink: '172D3B',
@@ -66,6 +69,7 @@ const styles = {
   date: { font: 0, fill: 6, border: 1, numFmt: 164 },
   attention: { font: 6, fill: 7 },
   link: { font: 7, fill: 5 },
+  rate: { font: 4, fill: 5, alignment: 'right', numFmt: 10 },
 } satisfies Record<string, CellStyle>;
 
 type Style = keyof typeof styles;
@@ -83,6 +87,7 @@ export interface Row {
   cells: readonly (CellValue | Cell)[];
   style?: Style;
   height?: number;
+  outline?: 'collapsed' | 'detail';
 }
 
 export interface Sheet {
@@ -90,6 +95,9 @@ export interface Sheet {
   widths: readonly number[];
   rows: Iterable<Row>;
   freezeRows?: number;
+  freezeColumns?: number;
+  outlineAbove?: boolean;
+  strictText?: boolean;
   filter?: { first: number; last: number };
   statusValidation?: { column: string; first: number; last: number };
   tabColor?: string;
@@ -133,9 +141,8 @@ function escapeXml(value: string): string {
 }
 
 function cellText(value: string): string {
-  const limit = 32_767;
-  const clipped = value.length > limit
-    ? value.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
+  const clipped = value.length > maxCellLength
+    ? value.slice(0, maxCellLength - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
     : value;
   // XML 1.0 excludes some control characters and unmatched UTF-16 surrogates.
   // eslint-disable-next-line no-control-regex
@@ -160,7 +167,7 @@ function asCell(value: CellValue | Cell): Cell {
 
 function textHeight(value: string, width: number): number {
   const supportedWidth = Math.max(1, Math.floor(width * 0.88));
-  const lines = value.slice(0, 32_767).split(/\r\n|\r|\n/);
+  const lines = value.slice(0, maxCellLength).split(/\r\n|\r|\n/);
   return lines.reduce((count, line) => count + Math.max(1, Math.ceil(line.length / supportedWidth)), 0) * 15 + 6;
 }
 
@@ -191,6 +198,9 @@ function serializeSheet(sheet: Sheet): string {
       column += span;
       const attributes = `r="${address}" s="${styleNames.indexOf(style)}"`;
       if (typeof value === 'string') {
+        if (sheet.strictText && value.length > maxCellLength) {
+          throw new ExcelLimitError(`Cell ${address} in ${sheet.name} exceeds the Excel limit of 32,767 characters.`);
+        }
         return `<c ${attributes} t="inlineStr"><is><t xml:space="preserve">${cellText(value)}</t></is></c>`;
       }
       if (typeof value === 'number' && Number.isFinite(value)) {
@@ -198,21 +208,28 @@ function serializeSheet(sheet: Sheet): string {
       }
       return `<c ${attributes}/>`;
     });
-    rows.push(`<row r="${rowNumber}" ht="${row.height ?? Math.min(height, 409)}" customHeight="1">${cells.join('')}</row>`);
+    const outline = row.outline === 'detail' ? ' hidden="1" outlineLevel="1"'
+      : row.outline === 'collapsed' ? ' collapsed="1"' : '';
+    rows.push(`<row r="${rowNumber}" ht="${row.height ?? Math.min(height, 409)}" customHeight="1"${outline}>${cells.join('')}</row>`);
   }
 
   const columns = sheet.widths.map((width, index) =>
     `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('');
-  const topCell = `A${(sheet.freezeRows ?? 0) + 1}`;
+  const topCell = `${columnName((sheet.freezeColumns ?? 0) + 1)}${(sheet.freezeRows ?? 0) + 1}`;
+  const horizontalSplit = sheet.freezeColumns ? `xSplit="${sheet.freezeColumns}" ` : '';
+  const activePane = sheet.freezeColumns ? 'bottomRight' : 'bottomLeft';
   const views = sheet.freezeRows
-    ? `<pane ySplit="${sheet.freezeRows}" topLeftCell="${topCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${topCell}" sqref="${topCell}"/>`
+    ? `<pane ${horizontalSplit}ySplit="${sheet.freezeRows}" topLeftCell="${topCell}" activePane="${activePane}" state="frozen"/><selection pane="${activePane}" activeCell="${topCell}" sqref="${topCell}"/>`
     : '';
   const validation = sheet.statusValidation;
+  const tabColor = sheet.tabColor ? `<tabColor rgb="FF${sheet.tabColor}"/>` : '';
+  const outline = sheet.outlineAbove ? '<outlinePr summaryBelow="0" showOutlineSymbols="1"/>' : '';
+  const rowOutlineLevel = sheet.outlineAbove ? ' outlineLevelRow="1"' : '';
   return `${xmlDeclaration}<worksheet xmlns="${spreadsheetNs}">`
-    + (sheet.tabColor ? `<sheetPr><tabColor rgb="FF${sheet.tabColor}"/></sheetPr>` : '')
+    + (tabColor || outline ? `<sheetPr>${tabColor}${outline}</sheetPr>` : '')
     + `<dimension ref="A1:${finalColumn}${rows.length}"/>`
     + `<sheetViews><sheetView showGridLines="0" workbookViewId="0">${views}</sheetView></sheetViews>`
-    + `<sheetFormatPr defaultRowHeight="22"/><cols>${columns}</cols><sheetData>${rows.join('')}</sheetData>`
+    + `<sheetFormatPr defaultRowHeight="22"${rowOutlineLevel}/><cols>${columns}</cols><sheetData>${rows.join('')}</sheetData>`
     + (sheet.filter ? `<autoFilter ref="A${sheet.filter.first}:${finalColumn}${sheet.filter.last}"/>` : '')
     + (merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : '')
     + (validation

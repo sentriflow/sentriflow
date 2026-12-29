@@ -259,6 +259,7 @@ const commands = new Proxy(
 
 export const fake = {
   ConfigurationTarget,
+  ViewColumn: { Active: -1 },
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
   EventEmitter,
   TreeItem,
@@ -321,6 +322,7 @@ export const fake = {
       quickPick.options = options;
       return quickPick.answer(items);
     },
+    registerTreeDataProvider: () => ({ dispose() {} }),
     createOutputChannel: () => ({ appendLine() {}, show() {}, clear() {}, dispose() {} }),
     get activeTextEditor(): unknown {
       return editors.active;

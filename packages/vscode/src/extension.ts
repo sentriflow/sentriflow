@@ -67,6 +67,7 @@ import { SuppressionManager } from './services/suppressionManager';
 import { rememberEditor } from './services/recentEditor';
 import { WALKTHROUGH_SHOWN_KEY, shouldOpenWalkthrough, walkthroughRef } from './services/firstRun';
 import { cmdCompareConfiguration } from './commands/compareConfiguration';
+import { registerConsistency } from './consistency/review';
 import { closeSampleConfig, closeSampleConfigs, isSampleConfig, openSampleConfig } from './services/sampleConfig';
 
 // Import handlers
@@ -561,6 +562,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     // Register commands
+    registerConsistency(context);
     context.subscriptions.push(
       vscode.commands.registerCommand('sentriflow.scan', cmdScanFile),
       vscode.commands.registerCommand('sentriflow.generateAssessmentReport', cmdGenerateAssessmentReport),

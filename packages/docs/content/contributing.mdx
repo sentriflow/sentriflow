@@ -26,8 +26,11 @@ cd sentriflow
 
 ### Install Dependencies
 
+Run these commands at the repository root with Bun 1.4.4 or later and Node.js 22 or 24. Use Node.js 24 for the website. The frozen install applies the documentation theme patch.
+
 ```bash
-bun install
+bun install --frozen-lockfile
+bun audit
 ```
 
 ### Create a Feature Branch
@@ -43,7 +46,7 @@ Follow the existing code patterns and TypeScript strict mode requirements.
 ### Run Tests
 
 ```bash
-bun test
+bun run test
 bun run type-check
 ```
 

@@ -15,6 +15,8 @@ export interface InventoryDevice {
   /** Time reported by the collector, with an explicit timezone. */
   capturedAt?: string;
   required: boolean;
+  /** Optional site/role label used by --consistency. */
+  peerGroup?: string;
 }
 
 export type InventoryScanState = 'scanned' | 'partial' | 'unsupported' | 'undetected' | 'error';
@@ -62,8 +64,8 @@ function isCaptureTime(value: unknown): value is string {
   return new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
 }
 
-/** Reads `{ devices: [{ deviceId, path, capturedAt?, required? }] }` as JSON. */
-export function parseInventory(json: string): InventoryDevice[] {
+/** Reads `{ devices: [{ deviceId, path, capturedAt?, required?, peerGroup? }] }` as JSON. */
+export function parseInventory(json: string, includePeerGroups = false): InventoryDevice[] {
   let manifest: unknown;
   try {
     manifest = JSON.parse(json.replace(/^\uFEFF/, ''));
@@ -80,6 +82,12 @@ export function parseInventory(json: string): InventoryDevice[] {
     const label = `Inventory device ${index + 1}`;
     if (!isRecord(entry)) throw new InventoryError(`${label} must be an object`);
     const { capturedAt, required } = entry;
+    // Keep existing manifests and ordinary coverage output unchanged unless requested.
+    const peerGroup = includePeerGroups ? entry.peerGroup : undefined;
+    if (peerGroup !== undefined &&
+        (typeof peerGroup !== 'string' || !peerGroup.trim() || CONTROL.test(peerGroup))) {
+      throw new InventoryError(`${label} peerGroup must be a non-empty string without control characters`);
+    }
     if (typeof entry.deviceId !== 'string' || !entry.deviceId.trim() || CONTROL.test(entry.deviceId)) {
       throw new InventoryError(`${label} deviceId must be a non-empty string without control characters`);
     }
@@ -95,18 +103,22 @@ export function parseInventory(json: string): InventoryDevice[] {
     if (paths.has(path)) throw new InventoryError(`${label} has a duplicate path (${path})`);
     ids.add(deviceId);
     paths.add(path);
-    return { deviceId, path, required: required ?? true, ...(capturedAt !== undefined && { capturedAt }) };
+    return {
+      deviceId, path, required: required ?? true,
+      ...(capturedAt !== undefined && { capturedAt }),
+      ...(peerGroup !== undefined && { peerGroup: peerGroup.trim() }),
+    };
   });
 }
 
-export function loadInventory(filePath: string): InventoryDevice[] {
+export function loadInventory(filePath: string, includePeerGroups = false): InventoryDevice[] {
   let json: string;
   try {
     json = readFileSync(filePath, 'utf8');
   } catch (error) {
     throw new InventoryError(`Cannot read inventory: ${describeLoadError(error, 'read failed')}`);
   }
-  return parseInventory(json);
+  return parseInventory(json, includePeerGroups);
 }
 
 function compare(a: string, b: string): number {

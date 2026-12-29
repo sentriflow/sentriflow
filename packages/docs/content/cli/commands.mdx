@@ -33,7 +33,7 @@ These options are available for all commands and modes.
 | `-f, --format <format>` | Output format: `json`, `human` or `sarif` | `json` |
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
 | `--include-passed` | Include passed checks in SARIF output. SARIF omits passed results by default, with or without `-q` | `false` |
-| `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
+| `--fail-on <level>` | Set the rule failure threshold independently of any consistency policy: `error`, `warning`, `info`, or `never` | `error` |
 | `--gate-rule <id>` | Apply the exit-code 1 threshold only to the specified rule IDs. Repeat the option for more IDs. Requires an explicit `--vendor`. | All active rules |
 | `--suppressions <path>` | Suppression file to use (see [Suppressions](/cli/suppressions)) | `.sentriflow-suppressions.json` in the current directory |
 | `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file | |
@@ -55,10 +55,11 @@ sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 48
 |---|---|
 | `--report <directory>` | Write new files here. Existing reports are protected from replacement. |
 | `--report-format <formats>` | `html` by default. Use `xlsx` for Excel or `html,xlsx` for both. |
+| `--report-scope <scope>` | `complete`, `security` or `consistency`. Applies to saved reports only. |
 | `--report-audience <audience>` | `internal` by default. Also accepts `executive` or `anonymised`. |
 | `--report-title <text>` | Title for internal use. Other audiences use a standard title. |
 
-Save the outputs outside the directory being scanned. Choose a fresh destination. Reporting needs a rule scan and cannot be combined with listing commands, `--ast`, `--compare` or `--changed-only`. Use [device inventory coverage](#device-inventory-coverage) when reviewing a fleet.
+Save the outputs outside the directory being scanned. Choose a fresh destination. Reporting needs a rule scan and cannot be combined with listing commands, `--ast`, `--compare` or `--changed-only`. Use [device inventory coverage](#device-inventory-coverage) when reviewing a fleet. Add [fleet consistency](#export-fleet-consistency-reports) to include peer comparisons in the assessment.
 
 Open `assessment.html` in your browser. In a detailed report, select a finding count under **Actions** or **Coverage** to filter the technical findings. Use the browser’s **Print** command (`Ctrl+P` or `Cmd+P`) to print the summary. To save it as a PDF, select a PDF destination and turn off browser headers and footers to avoid printing a local path.
 
@@ -428,6 +429,8 @@ Only the current working directory is searched; parent directories and the scann
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
+| `--consistency` | Compare Cisco IOS peer settings, with optional inventory groups | Off |
+| `--consistency-policy <file>` | Enforce a JSON policy for Cisco IOS settings and include the advisory comparison | Off |
 | `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
 | `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
@@ -459,6 +462,140 @@ An in-root symlink can match the inventory by the discovered alias or its canoni
 The `required` field defaults to `true` and labels the report. Coverage does not affect the scan exit code. If the selected directory has no configuration files, the CLI still reports missing devices and exits with its usual code 2.
 
 Set `capturedAt` from your collector using a timestamp with a timezone. With `--inventory-max-age-hours`, observed captures are labelled fresh, stale, unknown when there is no timestamp, or future when the collector timestamp is later than the scan start. The CLI does not use file modification time to infer capture time.
+
+### Check configuration consistency
+
+Available in SentriFlow CLI 0.27.0. Choose a folder of **complete Cisco IOS or IOS XE running configurations** for equivalent devices, for example access switches at one site. Include one current export per device. Run a directory scan with `--consistency`.
+
+```bash
+sentriflow -D ./access -v cisco-ios --consistency -f human
+```
+
+The comparison looks at NTP servers, DNS servers, syslog destinations, AAA servers and inbound VTY ACL references. It compares explicit settings in the exports. It cannot establish reachability, the effective permissions of an ACL or whether a server is in use.
+
+The **Inbound VTY ACLs** check also lists observed VTY ranges missing an inbound binding and references with no matching ACL definition in the capture. For example, VTY 0–4 can lack a binding while VTY 5–15 references an undefined ACL 20. The same device appears in both lists and votes once for `vty 5-15 ipv4 20`. JSON includes `vtyIssues` on the `managementAcl` check when evidence exists, with `kind` (`missing` or `undefined`), device ID, range, reason and one-based source lines. Unresolved references include the ACL name or number and address family. These observations are advisory. Version 1 policies compare the declared binding set.
+
+For example, if two switches specify `ntp server 192.0.2.10` and a third uses `192.0.2.11`, the report shows which setting differs and where to inspect it.
+
+```text
+  NTP servers: 2/3 agree (1 outlier) — "192.0.2.10"
+    "access-03.cfg" (line 3) — "192.0.2.11"
+```
+
+Check design intent and any site-specific exceptions before changing a device. All three switches could be using the wrong server. The offline peer comparison is advisory. To make approved expectations affect exit codes, pass [a policy](#enforce-approved-settings).
+
+#### Choose comparable devices
+
+Without an inventory, the selected folder forms one group per supported platform. Use `-R` only if subfolders belong in the comparison. Symlink aliases to one canonical file count once. Historical copies or separate files from the same switch can still bias the result.
+
+For multiple sites or roles, set `peerGroup` on each [inventory device](#device-inventory-coverage). Here, all three exports belong to one site.
+
+```json
+{
+  "devices": [
+    { "deviceId": "s1", "path": "access-01.cfg", "peerGroup": "mel-access" },
+    { "deviceId": "s2", "path": "access-02.cfg", "peerGroup": "mel-access" },
+    { "deviceId": "s3", "path": "access-03.cfg", "peerGroup": "mel-access" }
+  ]
+}
+```
+
+```bash
+sentriflow -D ./access --inventory ./devices.json --consistency -v cisco-ios -f json
+```
+
+Only expected devices vote with an inventory. If any device has a peer group, devices without one are excluded. Labels are trimmed and case-sensitive. A group with fewer than three comparable devices cannot establish a majority. Add capture times and `--inventory-max-age-hours` to exclude stale, future and undated captures.
+
+#### Settings compared in IOS exports
+
+| Setting | Included in the comparison | Scope limits |
+| --- | --- | --- |
+| NTP | Explicit `ntp server` hosts and their VRFs | Server membership only. Options such as `prefer` and the key number do not distinguish servers. |
+| DNS | `ip name-server` IP addresses and VRFs | Order and repeated addresses are ignored. |
+| Syslog | `logging host` destinations, VRFs, TCP or UDP and supported port options | Plain UDP port 514 and an omitted transport compare alike. Classic `logging ADDRESS` accepts IP addresses and dotted names. |
+| AAA | TACACS+ and RADIUS global hosts, named servers with one address and direct group `server-private` IP addresses, including explicit ports | Excludes credentials, group membership, group VRFs and authentication order. Ambiguous placement and unsupported options leave AAA unassessed. |
+| Management | Inbound IPv4 and IPv6 VTY access classes, line ranges 0–99 and supported VRF options | Checks for a matching definition in the capture. Outbound bindings and the contents of ACLs are outside the comparison. |
+
+For example, these declarations give one AAA value, `tacacs+ 192.0.2.7`, with evidence on lines 2 and 4.
+
+```text
+aaa group server tacacs+ MGMT
+ server-private 192.0.2.7
+!
+tacacs-server host 192.0.2.7
+```
+
+If the same server appears twice with different keys, it still counts once. Security rules can flag key storage on both lines. Preserve indentation and check every line listed under **Unassessed**, including global declarations elsewhere in the file.
+
+Use full, unmodified exports. Unsupported command families and abbreviated or incomplete captures can omit evidence without a parser warning.
+
+#### Read the evidence
+
+- Each device casts one vote per setting. Value order and duplicates do not matter. A missing explicit setting is a distinct observation. It does not prove that a feature is disabled.
+- The comparison excludes skipped, partial, unsupported and low-confidence auto-detected inputs. Ambiguous syntax excludes that setting alone. Review exclusions before relying on the counts. Use an explicit vendor only after confirming every export matches.
+- At least three comparable observations and **more than half** in agreement are required. A tie or a plurality yields `no-majority`. Fewer than three yields `insufficient`. Unanimous agreement yields `consistent`. Otherwise the report shows the majority and `outliers` with one-based lines where available.
+- JSON adds a top-level `consistency` object with `groups` and `excluded`. Each group lists `checks` with the status, number compared, majority and outliers when available, and all observed sets in `variants`. Each variant includes its devices and one-based source lines. `frequencies` counts how many devices include each value, and `unassessed` lists reasons and source lines where available. The same evidence is available for ties and selections with fewer than three devices. Evidence can include internal addresses, device IDs and ACL names. Keep it within the authorised team.
+- Use human or JSON output for full directory scans. AST, SARIF and `--changed-only` cannot be combined with `--consistency`.
+
+#### Export fleet consistency reports
+
+Choose the scope of the saved files with `--report-scope`. Use **complete** to include both sections, **security** for rule findings and coverage or **consistency** for fleet analysis alone. Complete and consistency reports require a directory of comparable captures. The consistency-only format uses the standard fleet title and does not accept `--report-title`. Files keep the names `assessment.html` and `assessment.xlsx`.
+
+Without a scope, a scan with `--consistency` or `--consistency-policy` writes a complete report. Other scans write security reports. The scope controls the saved report. Add `--consistency` for peer results on stdout or `--consistency-policy <file>` to enforce expectations, including when saving a security-only report. The regular rule and policy exit codes still apply.
+
+```bash
+sentriflow -D ./access -v cisco-ios --consistency \
+  --report reviews/access-peers --report-scope consistency --report-format html,xlsx
+sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json \
+  --report reviews/access-policy --report-format html,xlsx
+```
+
+Open **Fleet consistency** in `assessment.html`. Internal and anonymised editions include detail filters. Internal and anonymised workbooks include four fleet worksheets.
+
+- **Fleet Summary** shows agreement, coverage and policy counts by peer group and setting. Majority shares and policy match rates use comparable devices.
+- **Configuration Variants** shows each observed set and how many comparable devices use it. Use the **+** beside an Excel variant or expand its device list in HTML to see which switches share it, even when there is no majority.
+- **Device Exceptions** lists peer outliers and policy mismatches. A peer outlier differs from the strict majority. A policy mismatch differs from an explicit expected set, even when the device agrees with its peers.
+- **Coverage Gaps** lists excluded captures, unassessed settings, absent declarations and inbound VTY ACL evidence. An absent declaration can match an expectation of absence. Check **Fleet Summary** for skipped capture totals.
+
+For a combined run, the HTML overview and Excel **Brief** show rule results and fleet counts separately. A switch can appear in several categories, so adding these counts would overstate the number of affected switches.
+
+In internal fleet evidence, **Device** shows the Cisco IOS or IOS XE hostname when the capture has one clear declaration. Otherwise it shows the filename, including the extension. **Source file** keeps the relative path where available. Files with the same hostname still count separately. Inventory scans also show **Inventory ID** separately.
+
+The selected `--report-audience` applies to both parts of the report. Internal reports include capture labels, values and source lines where available. Anonymised reports retain device-level evidence with aliases for capture and group labels and for observed and expected value sets. Executive reports show aggregate results and include only **Fleet Summary** for the fleet portion of the workbook.
+
+#### Enforce approved settings
+
+Use `--consistency-policy` to check each selected capture against approved settings. You can author the JSON file directly or export it from VS Code. The **Current expected settings only** option saves the current expectations, including imported settings you kept. **Fill settings without an expectation from fleet majorities** also fills settings with their strict majority where available. It omits settings without either a current expectation or a strict majority. Both workflows save the same JSON format with fixed expected sets. The CLI uses those sets even when the current peer majority differs or the scan covers a single device.
+
+Save the policy outside the capture directory and restrict access to it. It can contain internal addresses, hostnames and ACL names. This policy requires both NTP servers and expects no explicit syslog destination.
+
+```json
+{
+  "version": 1,
+  "vendor": "cisco-ios",
+  "expected": {
+    "ntp": ["192.0.2.10", "192.0.2.11"],
+    "syslog": []
+  }
+}
+```
+
+Use at least one of `ntp`, `dns`, `syslog`, `aaa` and `managementAcl` in `expected`. Values must use the normalized strings shown in the consistency report. Each array matches the exact set, regardless of order. An empty array expects no explicit setting. Omit a setting to leave it outside the policy.
+
+```bash
+sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f human
+sentriflow -D ./access --glob access-03.cfg -v cisco-ios --consistency-policy ./access-policy.json -f json
+```
+
+The policy applies to every group in the selected scope. Run separate scans with separate policies for sites or roles with different expectations. With `--inventory`, include every expected capture in the scan scope and account for any unexpected capture. If you enable freshness checks, every inventoried capture must be fresh. Both consistency modes require `-D` and human or JSON output.
+
+JSON adds `consistencyPolicy` with `expected`, `status`, `mismatches` and `unassessed`. The report includes device IDs, observed settings and source lines when available. The rule gate and policy gate run independently. Use `--fail-on never` to report rule findings while enforcing the consistency policy. For CI, see [GitHub Actions](/integrations/github-actions/#enforce-configuration-consistency).
+
+| Exit | Policy outcome |
+| --- | --- |
+| `0` | The policy and the configured rule gate both pass. |
+| `1` | At least one setting differs from its expected set, including with `--fail-on never`, or the configured rule gate fails. |
+| `2` | The policy or scan scope is invalid, or coverage is incomplete. Examples include missing, unsupported, stale, unexpected or unassessable captures. Incomplete coverage takes precedence over known mismatches. |
 
 ### Default Extensions
 
@@ -645,9 +782,9 @@ below the summary in human output.
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success - No finding meets the configured rule gate and severity threshold |
-| `1` | Violations found - A finding meets the configured rule gate and `--fail-on` severity (default `error`) |
-| `2` | Error - the run could not complete as asked (see below) |
+| `0` | The scan completes and passes the configured rule gate and any explicit consistency policy. |
+| `1` | A finding meets the rule gate and `--fail-on` severity (default `error`), or an explicit consistency policy detects a mismatch. |
+| `2` | The run failed or coverage is incomplete. This takes precedence over violations. |
 
 Exit code `2` means one of:
 
@@ -661,18 +798,19 @@ Exit code `2` means one of:
 - an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format`, `--fail-on` or `--jobs` value);
 - `--gate-rule` without an explicit supported vendor, outside a rule scan, or with a rule ID inactive for that vendor;
 - `--changed-only` outside a git repository, with an unknown ref, without the history it needs, or without `-D`;
+- an invalid consistency policy or incomplete coverage when enforcing one;
 - a scan worker that fails during a `--jobs` scan.
 
 Parser recovery can also cause a partial scan and exit code 2. Examples include malformed XML, unbalanced braces, unterminated blocks, truncated lines, and set or flat commands that could not be structured. Partial scans keep the findings they could produce. JSON and SARIF also report the parser warnings that made the scan partial. An ignored XML DOCTYPE declaration by itself is advisory.
 
-By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
+By default the rule gate fails on `error`-level findings and reports `warning` and `info` as advisory. Use `--fail-on` to change the rule threshold. Any [explicit consistency policy](#enforce-approved-settings) still applies.
 
 | `--fail-on` | Exit 1 when a failed rule is... |
 |-------------|---------------------------------|
 | `error` (default) | `error` |
 | `warning` | `warning` or `error` |
 | `info` | any severity |
-| `never` | never (always exit 0 unless an error occurs) |
+| `never` | No failed rule triggers exit 1 |
 
 ### Gate on selected rules
 

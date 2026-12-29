@@ -20,8 +20,13 @@ on:
     paths:
       - 'Dockerfile'
       - '.dockerignore'
+      - 'package.json'
+      - 'bun.lock'
+      - 'patches/**'
+      - 'packages/*/package.json'
       - 'packages/core/**'
       - 'packages/cli/**'
+      - 'packages/reports/**'
       - 'packages/rules-default/**'
       - '.github/workflows/docker.yml'
   push:

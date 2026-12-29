@@ -1,14 +1,18 @@
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
-import { RuleSet, type IRule } from '@sentriflow/core';
+import { RuleSet, type ConsistencyPolicyResult, type ConsistencyReport, type IRule } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { isFailedEvaluation } from '../../reports/src/evaluation';
+import { renderFleetHtml } from '../../reports/src/fleet-html';
+import { buildFleetReport, type FleetReport } from '../../reports/src/fleet';
+import { ExcelLimitError } from '../../reports/src/xlsx-ooxml';
 import { renderHtml } from '../../reports/src/html';
 import {
   buildAssessment, ReportInputError, type Assessment, type Audience, type InputFile, type ReportInput,
 } from '../../reports/src/model';
-import { renderXlsx } from '../../reports/src/xlsx';
+import { renderFleetXlsx, renderXlsx } from '../../reports/src/xlsx';
+import { directoryCaptureId } from './consistency';
 import { redactPaths } from './errorText';
 import { ruleSelectionIdentity } from './provenance';
 import type { FileResults } from './sarif';
@@ -23,16 +27,19 @@ const reportOptions = {
   '--report': 'report',
   '--report-format': 'reportFormat',
   '--report-audience': 'reportAudience',
+  '--report-scope': 'reportScope',
   '--report-title': 'reportTitle',
 } as const;
 type ReportOption = keyof typeof reportOptions;
 type ReportArguments = Partial<Record<(typeof reportOptions)[ReportOption], string>>;
 type ReportFormat = 'html' | 'xlsx';
+type ReportScope = 'complete' | 'security' | 'consistency';
 
 interface ReportRequest {
   directory: string;
   formats: ReportFormat[];
   audience: Audience;
+  scope?: ReportScope;
   title?: string;
 }
 
@@ -79,8 +86,15 @@ export function resolveReportRequest(
   if (audience !== 'internal' && audience !== 'executive' && audience !== 'anonymised') {
     throw new AssessmentReportError('--report-audience must be internal, executive, or anonymised');
   }
+  const scope = args.reportScope;
+  if (scope !== undefined && scope !== 'complete' && scope !== 'security' && scope !== 'consistency') {
+    throw new AssessmentReportError('--report-scope must be complete, security, or consistency');
+  }
+  if (scope === 'consistency' && args.reportTitle !== undefined) {
+    throw new AssessmentReportError('--report-title requires a complete or security assessment report');
+  }
   return {
-    directory: args.report, formats, audience,
+    directory: args.report, formats, audience, scope,
     title: audience === 'internal' ? args.reportTitle : undefined,
   };
 }
@@ -94,6 +108,8 @@ interface ReportScan {
   inventory?: ScannedInventory;
   maxAgeHours?: number;
   discoveryWarnings?: number;
+  consistency?: ConsistencyReport;
+  policyResult?: ConsistencyPolicyResult;
 }
 
 const builtIns = new Set(allRules);
@@ -115,7 +131,10 @@ function reportPath(root: string, path: string): string {
   return relativePath.split(sep).join('/');
 }
 
-function toInputFile(file: FileResults, source: Pick<InputFile, 'name' | 'path' | 'state'>, rules: RuleSet): InputFile {
+// Preserve capture identity and its parsed hostname through report label disambiguation.
+type CaptureInput = InputFile & { captureId?: string; hostname?: string };
+
+function toInputFile(file: FileResults, source: Pick<InputFile, 'name' | 'path' | 'state'>, rules: RuleSet): CaptureInput {
   const results: InputFile['results'][number][] = [];
   let evaluationFailed = false;
   for (const result of file.results) {
@@ -138,7 +157,7 @@ function toInputFile(file: FileResults, source: Pick<InputFile, 'name' | 'path' 
   const vendor = file.vendor?.id;
   const noRules = vendor !== undefined && rules.forVendor(vendor).length === 0;
   const state = source.state === 'scanned' && (evaluationFailed || noRules) ? 'partial' : source.state;
-  return { ...source, vendor, state, results, suppressed };
+  return { ...source, vendor, state, results, suppressed, hostname: file.consistencyProfile?.hostname };
 }
 
 /** Scan output counts a capture without statements as an error; the report has its own state for it. */
@@ -146,8 +165,8 @@ function reportState(file: FileResults | undefined, state: InputFile['state']): 
   return state === 'error' && file?.skipped?.code === 'NO_STATEMENTS' ? 'noStatements' : state;
 }
 
-function inventoryFiles(inventory: ScannedInventory, root: string, rules: RuleSet): InputFile[] {
-  const observed = (path: string, scanState: InputFile['state'], deviceId?: string): InputFile => {
+function inventoryFiles(inventory: ScannedInventory, root: string, rules: RuleSet): CaptureInput[] {
+  const observed = (path: string, scanState: InputFile['state'], deviceId?: string): CaptureInput => {
     const file = inventory.filesByPath.get(path);
     const label = reportPath(root, path);
     const state = reportState(file, scanState);
@@ -155,30 +174,31 @@ function inventoryFiles(inventory: ScannedInventory, root: string, rules: RuleSe
     return file ? toInputFile(file, source, rules) : { ...source, results: [] };
   };
   return [
-    ...inventory.coverage.devices.map(({ deviceId, path, state, required, freshness, capturedAt }): InputFile => ({
+    ...inventory.coverage.devices.map(({ deviceId, path, state, required, freshness, capturedAt }): CaptureInput => ({
       ...observed(path, state, deviceId),
       scope: required ? 'required' : 'optional',
       freshness,
       capturedAt,
     })),
-    ...inventory.coverage.unexpected.map(({ path, state }): InputFile => ({
+    ...inventory.coverage.unexpected.map(({ path, state }): CaptureInput => ({
       ...observed(path, state),
       scope: 'unexpected',
     })),
   ];
 }
 
-function scanFileInput(file: FileResults, root: string, rules: RuleSet): InputFile {
+function scanFileInput(file: FileResults, root: string, rules: RuleSet): CaptureInput {
   const { filePath } = file;
   const path = filePath === '<stdin>' ? undefined : reportPath(root, filePath);
-  return toInputFile(file, {
+  const input = toInputFile(file, {
     name: path === undefined ? 'Standard input' : path || 'Configuration',
     path,
     state: reportState(file, inventoryScanState(file)),
   }, rules);
+  return path === undefined ? input : { ...input, captureId: directoryCaptureId(root, filePath) };
 }
 
-function uniqueFileNames(files: readonly InputFile[]): InputFile[] {
+function uniqueFileNames(files: readonly CaptureInput[]): CaptureInput[] {
   const used = new Set(files.map(({ name }) => name));
   const counts = new Map<string, number>();
   return files.map((file) => {
@@ -192,14 +212,14 @@ function uniqueFileNames(files: readonly InputFile[]): InputFile[] {
     while (used.has(name)) name = `${file.name} (${++count})`;
     counts.set(file.name, count);
     used.add(name);
-    return { ...file, name };
+    return { ...file, name, path: file.captureId === undefined ? file.path : name };
   });
 }
 
 /** Reports evidence the model rejects, such as a custom rule's unknown severity, as its own error. */
-function validAssessment(input: ReportInput): Assessment {
+function validAssessment(input: ReportInput, aliases: Map<InputFile, string>): Assessment {
   try {
-    return buildAssessment(input);
+    return buildAssessment(input, { onDeviceAlias: (file, id) => aliases.set(file, id) });
   } catch (error) {
     if (error instanceof ReportInputError) {
       throw new AssessmentReportError(`Cannot build the assessment report. ${error.message}`);
@@ -208,7 +228,8 @@ function validAssessment(input: ReportInput): Assessment {
   }
 }
 
-function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment {
+function reportForScan(request: ReportRequest, scan: ReportScan):
+  { assessment: Assessment; fleet?: FleetReport } | { assessment?: undefined; fleet: FleetReport } {
   if (scan.files.some((file) => file.invalidPassedValue ?? hasInvalidPassedValue(file.results, file.suppressed))) {
     throw new AssessmentReportError('The scan returned a rule result with an invalid passed value');
   }
@@ -220,11 +241,14 @@ function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment
     : [...outcomes.values()].map(({ file }) => scanFileInput(file, scan.root, rules));
   const byId = new Map(scan.rules.map((rule) => [rule.id, rule]));
   const selection = ruleSelectionIdentity(scan.rules);
-  return validAssessment({
-    files: uniqueFileNames(files),
+  const named = uniqueFileNames(files);
+  const aliases = new Map<InputFile, string>();
+  const generatedAt = new Date(scan.beganAt).toISOString();
+  const assessment = request.scope === 'consistency' ? undefined : validAssessment({
+    files: named,
     audience: request.audience,
     title: request.title === undefined ? undefined : reportText(request.title),
-    generatedAt: new Date(scan.beganAt).toISOString(),
+    generatedAt,
     version: scan.version,
     inventory: scan.inventory !== undefined,
     maxAgeHours: scan.maxAgeHours,
@@ -239,7 +263,39 @@ function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment
         remediation: metadata.remediation === undefined ? undefined : reportText(metadata.remediation),
       };
     },
+  }, aliases);
+  if (!scan.consistency || request.scope === 'security') {
+    if (!assessment) throw new AssessmentReportError('No consistency evidence is available');
+    return { assessment };
+  }
+
+  // Inventory IDs identify the peer. Relative paths locate its source. Keep the
+  // two distinct and use the assessment's aliases for the anonymised edition.
+  const deviceAliases = new Map<string, string>();
+  const paths = new Map<string, string>();
+  const hostnames = new Map<string, string>();
+  const inventoryIds = new Set<string>();
+  const excluded = [...scan.consistency.excluded];
+  const inventory = scan.inventory?.coverage.devices;
+  for (const [index, file] of named.entries()) {
+    const unexpected = file.scope === 'unexpected';
+    const deviceId = unexpected ? file.name : inventory?.[index]?.deviceId ?? file.captureId ?? file.path ?? file.name;
+    if (unexpected) excluded.push({ deviceId, reason: 'Capture is not listed in the inventory.' });
+    if (file.path) paths.set(deviceId, file.path);
+    if (request.audience === 'internal') {
+      if (inventory?.[index]) inventoryIds.add(deviceId);
+      if (file.hostname) hostnames.set(deviceId, file.hostname);
+    }
+    const alias = aliases.get(file);
+    if (alias) deviceAliases.set(deviceId, alias);
+  }
+  const fleet = buildFleetReport({
+    report: { ...scan.consistency, excluded }, paths, deviceAliases, hostnames, inventoryIds,
+    audience: request.audience, generatedAt,
+    discoveryWarnings: scan.discoveryWarnings,
+    expected: scan.policyResult?.expected, policyStatus: scan.policyResult?.status,
   });
+  return assessment === undefined ? { fleet } : { assessment, fleet };
 }
 
 // FAT, exFAT, SMB and some FUSE filesystems reject hard links with one of these codes.
@@ -269,14 +325,16 @@ async function publish(staged: string, destination: string): Promise<{ dev: numb
 
 export async function saveAssessmentReport(request: ReportRequest, scan: ReportScan): Promise<void> {
   try {
-    const assessment = assessmentForScan(request, scan);
+    const { assessment, fleet } = reportForScan(request, scan);
     await mkdir(request.directory, { recursive: true });
     const directory = await realpath(request.directory);
     const staged = await mkdtemp(join(directory, '.assessment-'));
     const published: { name: string; dev: number; ino: number }[] = [];
     try {
       for (const format of request.formats) {
-        const contents = format === 'html' ? renderHtml(assessment) : renderXlsx(assessment);
+        const contents = assessment
+          ? (format === 'html' ? renderHtml(assessment, fleet) : renderXlsx(assessment, fleet))
+          : (format === 'html' ? renderFleetHtml(fleet) : renderFleetXlsx(fleet));
         await writeFile(join(staged, `assessment.${format}`), contents, { mode: 0o600 });
       }
       for (const format of request.formats) {
@@ -308,6 +366,9 @@ export async function saveAssessmentReport(request: ReportRequest, scan: ReportS
     }
   } catch (error) {
     if (error instanceof AssessmentReportError) throw error;
+    if (error instanceof ExcelLimitError) {
+      throw new AssessmentReportError(error.message + ' Use --report-format html for the complete report.');
+    }
     throw new AssessmentReportError('Could not write the assessment report to the requested directory');
   }
 }

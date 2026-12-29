@@ -301,6 +301,12 @@ test.skipIf(process.platform === 'win32')('preserves a dangling output symlink',
 test.each([
   ['captures/edge.cfg', '--report'],
   ['captures/edge.cfg', '--report-format=xlsx'],
+  ['captures/edge.cfg', '--report-scope=security'],
+  ['-D', 'captures', '--report=invalid', '--report-scope=unknown'],
+  ['-D', 'captures', '--report=invalid', '--report-scope='],
+  ['-D', 'captures', '--report=invalid', '--report-scope=complete', '--report-scope=security'],
+  ['-D', 'captures', '--report=invalid', '--report-scope=consistency', '--report-title=Unused'],
+  ['captures/edge.cfg', '--report=invalid', '--report-scope=consistency'],
   ['captures/edge.cfg', '--report=invalid', '--report-format=pdf'],
   ['captures/edge.cfg', '--report=invalid', '--report-format=html,html'],
   ['captures/edge.cfg', '--report=invalid', '--report-audience=anonymous'],
@@ -339,3 +345,95 @@ test.each([String.raw`\\sf-report.invalid\share`, '//sf-report.invalid/share'])(
     expect(result.stderr).toContain('UNC paths');
   },
 );
+
+test('directory reports include fleet analysis only on request and preserve policy gates and audience boundaries', () => {
+  const input = join(root, 'fleet');
+  mkdirSync(input);
+  const devices = ['alpha', 'beta', 'gamma'].map((deviceId, i) => {
+    const path = 'capture-' + i + '.cfg';
+    writeFileSync(join(input, path), [
+      'version 17.9', 'hostname Edge-' + deviceId, 'ntp server 192.0.2.' + (i === 2 ? '7' : '9'),
+      'line vty 0 4', ' transport input ssh', 'line vty 5 15', ' access-class PRIVATE-ACL in', '!', 'end',
+    ].join('\n'));
+    return { deviceId, path, peerGroup: 'Confidential campus' };
+  });
+  writeFileSync(join(root, 'private-fleet.json'), JSON.stringify({ devices }));
+  writeFileSync(join(root, 'intent.json'), JSON.stringify({ version: 1, vendor: 'cisco-ios', expected: { ntp: ['192.0.2.7'] } }));
+  const args = ['-D', 'fleet', '--inventory', 'private-fleet.json', '-v', 'cisco-ios', '--quiet', '--fail-on', 'never'];
+  for (const audience of ['internal', 'anonymised', 'executive']) {
+    const result = run([...args, '--consistency-policy', 'intent.json', '--report', audience + '-fleet',
+      '--report-format', 'html,xlsx', '--report-audience', audience]);
+    expect(result.code).toBe(1);
+    const output = JSON.parse(result.stdout);
+    expect(output.consistencyPolicy.mismatches).toHaveLength(2);
+    const folder = join(root, audience + '-fleet');
+    const html = readFileSync(join(folder, 'assessment.html'), 'utf8');
+    const workbook = readFileSync(join(folder, 'assessment.xlsx'));
+    expect(workbook.subarray(0, 2).toString()).toBe('PK');
+    expect(html).toMatch(/fleet (summary|consistency)|configuration consistency/i);
+    if (audience === 'internal') {
+      for (const value of ['Confidential campus', 'Edge-alpha', 'Inventory ID · alpha', 'capture-2.cfg', 'PRIVATE-ACL', '192.0.2.7',
+        'Missing inbound ACL', 'Undefined ACL', 'CISCO-REF-001']) expect(html).toContain(value);
+      expect(html).not.toContain(root);
+    } else {
+      expect(html).not.toMatch(/Confidential campus|capture-2\.cfg|PRIVATE-ACL|192\.0\.2|>alpha<|Edge-alpha|Inventory ID · alpha/);
+    }
+  }
+  const ordinary = run([...args, '--report', 'no-fleet']);
+  expect(ordinary.code).toBe(0);
+  expect(readFileSync(join(root, 'no-fleet/assessment.html'), 'utf8')).not.toMatch(/fleet summary|configuration consistency/i);
+  const advisory = run([...args, '--consistency', '--report', 'advisory-fleet']);
+  expect(advisory.code).toBe(0);
+  expect(readFileSync(join(root, 'advisory-fleet/assessment.html'), 'utf8')).toContain('Missing inbound ACL');
+
+  const complete = run([...args, '--report', 'complete-fleet', '--report-scope=complete']);
+  expect(complete).toEqual(ordinary);
+  expect(html('complete-fleet')).toContain('CISCO-REF-001');
+  expect(html('complete-fleet')).toContain('Confidential campus');
+
+  const security = run([...args, '--consistency-policy', 'intent.json', '--report', 'security-only',
+    '--report-scope', 'security']);
+  const gated = run([...args, '--consistency-policy', 'intent.json']);
+  expect(security).toEqual(gated);
+  expect(security.code).toBe(1);
+  expect(html('security-only')).toContain('CISCO-REF-001');
+  expect(html('security-only')).not.toMatch(/fleet summary|configuration consistency|Confidential campus/i);
+
+  const standalone = run([...args, '--report', 'consistency-only', '--report-scope', 'consistency',
+    '--report-audience', 'anonymised', '--report-format', 'html,xlsx']);
+  expect(standalone).toEqual(ordinary);
+  expect(html('consistency-only')).toContain('<title>SentriFlow Fleet Consistency Report</title>');
+  expect(html('consistency-only')).not.toMatch(/CISCO-REF-001|Confidential campus|capture-2\.cfg|PRIVATE-ACL|192\.0\.2|Edge-alpha/);
+  const workbook = readFileSync(join(root, 'consistency-only/assessment.xlsx'));
+  expect(workbook.subarray(0, 2).toString()).toBe('PK');
+  expect(workbook.includes('xl/worksheets/sheet4.xml')).toBe(true);
+  expect(workbook.includes('xl/worksheets/sheet5.xml')).toBe(false);
+}, 30000);
+
+test.skipIf(process.platform === 'win32')('joins fleet evidence to its canonical capture when a symlink target shares a basename', () => {
+  const scanRoot = join(root, 'linked-fleet');
+  const outside = join(root, 'outside-linked-fleet');
+  mkdirSync(scanRoot);
+  mkdirSync(outside);
+  writeFileSync(join(scanRoot, 'edge.cfg'), 'version 17.9\nhostname Direct-edge\nntp server 192.0.2.9\nend\n');
+  writeFileSync(join(outside, 'edge.cfg'), 'version 17.9\nhostname Linked-edge\nip http server\n!\nntp server 192.0.2.7\nend\n');
+  symlinkSync('../outside-linked-fleet/edge.cfg', join(scanRoot, 'alias.cfg'));
+
+  const args = ['-D', 'linked-fleet', '--consistency', '-v', 'cisco-ios', '--fail-on', 'never'];
+  expect(run([...args, '--report', 'linked-fleet-internal']).code).toBe(0);
+  const internal = html('linked-fleet-internal');
+  const directPath = internal.match(/Direct-edge<span class="meta">(edge\.cfg(?: \(2\))?)<\/span><span class="meta">Source line 3<\/span>/)?.[1];
+  const linkedPath = internal.match(/Linked-edge<span class="meta">(edge\.cfg(?: \(2\))?)<\/span><span class="meta">Source line 5<\/span>/)?.[1];
+  expect(new Set([directPath, linkedPath])).toEqual(new Set(['edge.cfg', 'edge.cfg (2)']));
+  expect(internal).toContain('<strong>edge.cfg</strong>');
+  expect(internal).toContain('<strong>edge.cfg (2)</strong>');
+  expect(internal).not.toContain('../outside-linked-fleet');
+
+  expect(run([...args, '--report', 'linked-fleet-anonymised', '--report-audience', 'anonymised']).code).toBe(0);
+  const anonymised = html('linked-fleet-anonymised');
+  const httpFinding = anonymised.match(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?NET-MGMT-005(?:(?!<\/tr>)[\s\S])*?<\/tr>/)?.[0];
+  const linkedDevice = httpFinding?.match(/<a href="#device-\d+">(D\d+)<\/a>/)?.[1];
+  expect(linkedDevice).toMatch(/^D\d+$/);
+  expect(anonymised).toContain(`<li>${linkedDevice}<span class="meta">Source line 5</span></li>`);
+  expect(anonymised).not.toMatch(/<li>F\d+|Linked-edge|Direct-edge|outside-linked-fleet|edge\.cfg/);
+}, 30000);

@@ -13,9 +13,12 @@ import {
   getAvailableVendors,
   extractIPSummary,
   filterIPSummary,
+  formatConsistency,
+  formatConsistencyPolicy,
+  ConsistencyPolicyError,
   InputValidationError,
 } from '@sentriflow/core';
-import type { VendorSchema } from '@sentriflow/core';
+import type { ConsistencyReport, ConsistencyPolicyResult, VendorSchema } from '@sentriflow/core';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
 import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
@@ -30,6 +33,13 @@ import {
 } from './src/assessmentReport';
 import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
+import {
+  directoryConsistency,
+  directoryConsistencyPolicy,
+  loadConsistencyPolicy,
+  readConsistencyPolicyArgument,
+  resolveConsistencyPolicyArgument,
+} from './src/consistency';
 import { compareScans, formatComparison } from './src/compareScans';
 import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
 import {
@@ -227,6 +237,7 @@ async function exitIfVendorUndetected(): Promise<void> {
 
 const program = new Command();
 let reportArguments: ReturnType<typeof readReportArguments>;
+let consistencyPolicyArgument: ReturnType<typeof readConsistencyPolicyArgument>;
 
 const cliVersion = resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined);
 const coreVersion = resolveVersion(
@@ -255,6 +266,7 @@ program
   .option('--report <directory>', 'Save a local assessment report alongside ordinary scan output')
   .option('--report-format <format>', 'Assessment files to save (html, xlsx, or html,xlsx; default html)')
   .option('--report-audience <audience>', 'Assessment audience (internal, executive, or anonymised; default internal)')
+  .option('--report-scope <scope>', 'Saved report content: complete, security, or consistency')
   .option('--report-title <title>', 'Custom title for an internal assessment')
   .option(
     '-f, --format <format>',
@@ -348,6 +360,8 @@ program
   .option('--explain-vendor', 'Show vendor auto-detection evidence on stderr')
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
+  .option('--consistency', 'Compare Cisco IOS peer settings in a directory (advisory, human or JSON)')
+  .option('--consistency-policy <file>', 'Enforce an explicit Cisco IOS settings policy (implies --consistency)')
   .option('--inventory <path>', 'Report directory scan coverage against a JSON device inventory (JSON or human output)')
   .option('--inventory-max-age-hours <hours>', 'Report captures older than this many hours (with --inventory)')
   .option(
@@ -407,6 +421,7 @@ program
   .action(async (files: string[], options) => {
     try {
       const assessmentRequest = resolveReportRequest(reportArguments, options);
+      const consistencyPolicyPath = resolveConsistencyPolicyArgument(consistencyPolicyArgument, options.consistencyPolicy);
       if (assessmentRequest && (options.ast || options.compare !== undefined || options.changedOnly !== undefined ||
           options.listVendors || options.listRules || options.listCategories || (!options.directory && files.length === 0))) {
         throw new AssessmentReportError('--report requires a full rule scan of files, a directory, or standard input');
@@ -423,6 +438,17 @@ program
         console.error('Error: --gate-rule requires a rule scan.');
         return exitAfterOutput(2);
       }
+      const consistencyRequested = options.consistency || consistencyPolicyPath !== undefined;
+      if (consistencyRequested && (!options.directory || files.length > 0 || options.changedOnly !== undefined ||
+          options.ast || options.format === 'sarif' || options.listVendors || options.listRules || options.listCategories)) {
+        const flag = consistencyPolicyPath === undefined ? '--consistency' : '--consistency-policy';
+        throw new InventoryError(`${flag} requires a directory scan (-D) with human or JSON output`);
+      }
+      const reportNeedsConsistency = assessmentRequest?.scope === 'complete' || assessmentRequest?.scope === 'consistency';
+      if (reportNeedsConsistency && (!options.directory || files.length > 0)) {
+        throw new AssessmentReportError(`--report-scope ${assessmentRequest.scope} requires a directory scan (-D) without positional files`);
+      }
+      const collectConsistency = consistencyRequested || reportNeedsConsistency;
       if (options.inventoryMaxAgeHours !== undefined && options.inventory === undefined) {
         throw new InventoryError('--inventory-max-age-hours requires --inventory');
       }
@@ -475,6 +501,9 @@ program
       // SEC-011: Enforce CWD boundary by default (use --allow-external to bypass)
       const workingDir = process.cwd();
       const allowedBaseDirs = options.allowExternal ? undefined : [workingDir];
+      const consistencyPolicy = consistencyPolicyPath === undefined
+        ? undefined
+        : await loadConsistencyPolicy(consistencyPolicyPath, allowedBaseDirs);
       let inventory: InventoryDevice[] | undefined;
       let inventoryFreshness: InventoryFreshnessPolicy | undefined;
       if (options.inventory !== undefined) {
@@ -489,7 +518,7 @@ program
         if (!validation.valid || !validation.canonicalPath) {
           throw new InventoryError(`--inventory: ${redactPaths(validation.error ?? 'invalid inventory path')}`);
         }
-        inventory = loadInventory(validation.canonicalPath);
+        inventory = loadInventory(validation.canonicalPath, collectConsistency);
       }
 
       // FR-003: Validate and compile regex exclusion patterns at startup
@@ -692,11 +721,13 @@ program
         root = workingDir,
         inventory?: ScannedInventory,
         discoveryWarnings?: number,
+        consistency?: ConsistencyReport,
+        policyResult?: ConsistencyPolicyResult,
       ): Promise<void> => {
         if (!assessmentRequest) return;
         const maxAgeHours = inventoryFreshness && inventoryFreshness.maxAgeMs / 3_600_000;
         await saveAssessmentReport(assessmentRequest, {
-          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours,
+          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult,
           version: cliVersion, beganAt: runStartedAt,
         });
       };
@@ -731,6 +762,7 @@ program
           ...(options.explainVendor && { explainVendor: true }),
           filterSpecialIps,
           checkPassedValues: assessmentRequest !== undefined,
+          consistency: collectConsistency,
           allowedBaseDirs,
           ...(options.format === 'sarif' && {
             maskedLines: options.includePassed ? ('all' as const) : ('failed' as const),
@@ -921,8 +953,9 @@ program
           } else {
             console.error(`Searched extensions: ${(mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS).join(', ')}`);
           }
-          if (inventory === undefined) {
-            await saveReport([], rules, canonicalDir, undefined, scanResult.errors.length);
+          if (inventory === undefined && !consistencyPolicy) {
+            await saveReport([], rules, canonicalDir, undefined, scanResult.errors.length,
+              collectConsistency ? directoryConsistency([], canonicalDir) : undefined);
             process.exit(2);
           }
         }
@@ -1046,7 +1079,17 @@ program
         const scannedInventory = inventory === undefined
           ? undefined
           : reconcileScannedInventory(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
-        const coverage = scannedInventory?.coverage;
+        const inventoryCoverage = scannedInventory?.coverage;
+        // Peer groups read for the saved artifact do not appear in ordinary scan output.
+        const coverage = inventoryCoverage && reportNeedsConsistency && !consistencyRequested
+          ? { ...inventoryCoverage, devices: inventoryCoverage.devices.map(({ peerGroup: _peerGroup, ...device }) => device) }
+          : inventoryCoverage;
+        const consistency = collectConsistency
+          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory)
+          : undefined;
+        const policyResult = consistencyPolicy && consistency
+          ? directoryConsistencyPolicy(consistency, consistencyPolicy, canonicalDir, scanResult.errors, scannedInventory)
+          : undefined;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const provenance = provenanceFor(rules);
@@ -1079,9 +1122,13 @@ program
             const coverageReport = formatInventoryCoverage(coverage);
             await stdout().writeLine(withHumanProvenance(coverageReport, noConfigurationFiles ? provenance : undefined));
           }
+          if (consistencyRequested && consistency) await stdout().writeLine(formatConsistency(consistency));
+          if (policyResult) await stdout().writeLine(formatConsistencyPolicy(policyResult));
         } else {
           // Combined JSON output with summary (default)
           const output = {
+            ...(consistencyRequested && consistency && { consistency }),
+            ...(policyResult && { consistencyPolicy: policyResult }),
             ...(coverage && { coverage }),
             ...(provenance && { provenance }),
             summary: {
@@ -1120,9 +1167,13 @@ program
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
-        await saveReport(allFileResults, rules, canonicalDir, scannedInventory, scanResult.errors.length);
-        if (noConfigurationFiles || partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
+        await saveReport(allFileResults, rules, canonicalDir, scannedInventory, scanResult.errors.length,
+          consistency, policyResult);
+        if (noConfigurationFiles || partial || filesSkipped > 0 || policyResult?.status === 'incomplete') {
+          await exitAfterOutput(2);
+        }
+        if (policyResult?.status === 'mismatch' ||
+          allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1546,6 +1597,8 @@ program
       // Structured error handling (L-1 fix)
       if (error instanceof SentriflowError) {
         console.error(`Error: ${error.toUserMessage()}`);
+      } else if (error instanceof ConsistencyPolicyError) {
+        console.error(`Error: --consistency-policy: ${error.message}`);
       } else if (error instanceof InventoryError || error instanceof AssessmentReportError) {
         console.error(`Error: ${error.message}`);
       } else if (error instanceof InputValidationError) {
@@ -1585,15 +1638,22 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       pluginPackLoaders = loaders;
     })
     .then(async () => {
-      reportArguments = readReportArguments(process.argv.slice(2));
-      if (!reportArguments) {
+      const args = process.argv.slice(2);
+      reportArguments = readReportArguments(args);
+      consistencyPolicyArgument = readConsistencyPolicyArgument(args);
+      if (!reportArguments && consistencyPolicyArgument === undefined) {
         program.parse();
         return;
       }
       // Commander has already printed its error before invoking this callback.
       program.exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2));
       program.hook('preSubcommand', () => {
-        throw new AssessmentReportError('--report requires a rule scan and cannot be used with a subcommand');
+        if (reportArguments) {
+          throw new AssessmentReportError('--report requires a rule scan and cannot be used with a subcommand');
+        }
+        if (consistencyPolicyArgument !== undefined) {
+          throw new ConsistencyPolicyError('Requires a directory scan (-D) with human or JSON output');
+        }
       });
       await program.parseAsync();
     })
@@ -1601,7 +1661,8 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       // A requested plugin that is broken must not be skipped: the run would
       // proceed without the pack formats or checks it provides.
       const message = error instanceof Error ? error.message : String(error);
-      console.error(error instanceof AssessmentReportError ? `Error: ${message}` : message);
+      console.error(error instanceof ConsistencyPolicyError ? `Error: --consistency-policy: ${message}`
+        : error instanceof AssessmentReportError ? `Error: ${message}` : message);
       process.exit(2);
     });
 }

@@ -143,6 +143,8 @@ describe('isValidIPv6', () => {
   test('should accept valid IPv6 addresses', () => {
     expect(isValidIPv6('2001:db8::1')).toBe(true);
     expect(isValidIPv6('::1')).toBe(true);
+    expect(isValidIPv6('2001:db8::')).toBe(true);
+    expect(isValidIPv6('fe80::%eth0')).toBe(true);
     expect(isValidIPv6('::')).toBe(true);
     expect(isValidIPv6('fe80::1')).toBe(true);
     expect(isValidIPv6('2001:0db8:85a3:0000:0000:8a2e:0370:7334')).toBe(true);
@@ -151,6 +153,9 @@ describe('isValidIPv6', () => {
 
   test('should reject invalid IPv6 addresses', () => {
     expect(isValidIPv6('')).toBe(false);
+    expect(isValidIPv6(':1::2')).toBe(false);
+    expect(isValidIPv6('1::2:')).toBe(false);
+    expect(isValidIPv6('1::2:%eth0')).toBe(false);
     expect(isValidIPv6('2001:db8::1::2')).toBe(false); // multiple ::
     expect(isValidIPv6('2001:db8:::1')).toBe(false); // triple colon
     expect(isValidIPv6('gggg::1')).toBe(false); // invalid hex

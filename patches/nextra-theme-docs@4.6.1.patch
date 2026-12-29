@@ -1,0 +1,22 @@
+diff --git a/dist/layout.js b/dist/layout.js
+index 57a511faacf75820f822be305d66c61494ca998a..8e57df31b4d9696ebd3c9c137410cfa32fdbffdc 100644
+--- a/dist/layout.js
++++ b/dist/layout.js
+@@ -6,6 +6,8 @@ import { z } from "zod";
+ import { MobileNav } from "./components/sidebar";
+ import { LayoutPropsSchema } from "./schemas";
+ import { ConfigProvider, ThemeConfigProvider } from "./stores";
++// Layout removes children before validating the theme configuration.
++const ThemeConfigSchema = LayoutPropsSchema.omit({ children: true });
+ const Layout = (t0) => {
+   const $ = _c(26);
+   let children;
+@@ -27,7 +29,7 @@ const Layout = (t0) => {
+     const {
+       data: t12,
+       error
+-    } = LayoutPropsSchema.safeParse(themeConfig);
++    } = ThemeConfigSchema.safeParse(themeConfig);
+     data = t12;
+     if (error) {
+       throw z.prettifyError(error);

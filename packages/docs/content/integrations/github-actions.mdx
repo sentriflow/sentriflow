@@ -66,7 +66,7 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
 | `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
 
-The action also exposes an `exit-code` output (`0` ok, `1` findings, `2` error).
+The action exposes an `exit-code` output (`0` passed, `1` a configured rule gate or explicit policy failed, `2` error or incomplete policy coverage).
 When findings were suppressed, the job summary shows how many, split into inline comments and the suppression file.
 
 <Callout type="warning">
@@ -88,6 +88,40 @@ Suppressions decide what fails the job, so treat them like code:
 <Callout type="warning">
 **Upgrading to 0.8.0 from an earlier release:** Review new findings before they fail your pull requests. 0.8.0 adds FortiGate, Juniper and PAN-OS rules (some at `error` level), reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Its SARIF fingerprints also include the finding message, so Code Scanning closes the existing SentriFlow alerts and opens them again as new alerts once (see [SARIF Output](/cli/sarif)).
 </Callout>
+
+## Enforce configuration consistency
+
+Use CLI 0.27.0 to enforce an [approved settings policy](/cli/commands/#enforce-approved-settings) against saved Cisco IOS and IOS XE captures. Select a directory containing comparable devices and store the policy outside it. This job scans the entire directory on each run, including subdirectories. For sites or roles with different expectations, run a job for each directory and policy.
+
+{/* site-snippet:github-consistency */}
+```yaml filename=".github/workflows/sentriflow-consistency.yml"
+name: Access switch consistency
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  consistency:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check approved access switch settings
+        uses: sentriflow/sentriflow@cli-v0.27.0
+        with:
+          path: configs/access/
+          format: json
+          upload-sarif: 'false'
+          sarif-file: sentriflow-consistency.json
+          fail-on: never
+          args: -v cisco-ios --consistency-policy policies/access.json
+```
+
+With `fail-on: never`, security findings are reported and the policy still fails the job on a mismatch (exit `1`). A scan error, invalid policy or incomplete policy coverage exits `2`. Remove that input to enforce the default rule threshold too. For peer review without a policy gate, replace `--consistency-policy policies/access.json` with `--consistency`. Both modes require a directory scan with human or JSON output. Run the full scope each time.
+
+The Action writes JSON to the configured `sarif-file` path and prints it in the job log. Restrict access to the logs, captures and policy file. JSON can contain internal hostnames, device identifiers, addresses and ACL names. If JSON should stay out of the job log, run the CLI directly and redirect stdout to a protected file.
 
 ## Pull Requests: Scan Changed Files Only
 
@@ -393,7 +427,7 @@ The Actions workflow run page shows:
 
 ## Controlling Exit Codes
 
-SentriFlow exits with code 0 when no failed rules reach the `--fail-on` severity (default `error`), 1 when some do, and 2 on an error (see [Exit Codes](/cli/commands#exit-codes)). Use `--fail-on warning`, `--fail-on info`, or `--fail-on never` to change the threshold. To fail the workflow only when validation finds issues:
+SentriFlow exits with code 0 when all configured gates pass, 1 when the rule gate or an explicit consistency policy fails, and 2 on an error or incomplete policy coverage (see [Exit Codes](/cli/commands#exit-codes)). Use `--fail-on warning`, `--fail-on info`, or `--fail-on never` to change the threshold. To fail the workflow only when validation finds issues:
 
 ```yaml filename="Fail on issues"
 - name: Validate (fail if issues found)

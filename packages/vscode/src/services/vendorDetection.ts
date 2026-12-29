@@ -97,7 +97,7 @@ export function resolveExplicitVendor(
       reason: `Vendor chosen for this file: ${override}`,
     };
   }
-  if (!override && setting !== 'auto' && isValidVendor(setting)) {
+  if (setting !== 'auto' && isValidVendor(setting)) {
     return {
       kind: 'vendor',
       option: getVendor(setting),

@@ -1,7 +1,7 @@
-import { open, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import * as vscode from 'vscode';
-import { isValidVendor, maskSecretText, RuleEngine, scan } from '@sentriflow/core';
+import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
+import { maskSecretText, RuleEngine, scan } from '@sentriflow/core';
 import type { ScanResult, ScanSuppressions } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { isFailedEvaluation } from '../../../reports/src/evaluation';
@@ -31,34 +31,8 @@ const builtinRules = new Set(allRules);
 
 class ReportError extends Error {}
 
-export function canSaveAssessmentReport(): boolean {
-  return vscode.workspace.isTrusted === true && typeof vscode.env.remoteName !== 'string';
-}
-
-async function writeReport(
-  destination: string,
-  content: string | Uint8Array,
-  validate: () => void,
-): Promise<void> {
-  const file = await open(destination, 'wx', 0o600).catch((error: unknown) => {
-    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
-      throw new ReportError('A file already exists at the selected path. Choose a new filename.');
-    }
-    throw error;
-  });
-  try {
-    try {
-      validate();
-      await file.writeFile(content);
-    } finally {
-      await file.close();
-    }
-  } catch (error) {
-    await unlink(destination).catch(() => {
-      throw new ReportError('The incomplete report could not be removed. Check the selected path.');
-    });
-    throw error;
-  }
+export function canSaveAssessmentReport(scope: readonly vscode.Uri[] = []): boolean {
+  return vscode.workspace.isTrusted === true && typeof vscode.env.remoteName !== 'string' && scope.every(isLocalReportFile);
 }
 
 async function exportReport(
@@ -90,7 +64,7 @@ async function exportReport(
     });
     if (!picked) return;
     validate();
-    if (picked.scheme !== 'file' || picked.authority) {
+    if (!isLocalReportFile(picked)) {
       throw new ReportError('Choose a local destination for the assessment report.');
     }
     if (extname(picked.fsPath).toLowerCase() !== `.${format.extension}`) {
@@ -102,6 +76,9 @@ async function exportReport(
   } catch (error) {
     // The model's messages name what it rejected without repeating the values.
     const message = error instanceof ReportError ? error.message
+      : error instanceof ReportWriteError ? (error.reason === 'exists'
+        ? 'A file already exists at the selected path. Choose a new filename.'
+        : 'The incomplete report could not be removed. Check the selected path.')
       : error instanceof ReportInputError ? `Cannot build the assessment report. ${error.message}`
         : 'Could not save the assessment report. Choose a new filename in a writable folder.';
     void vscode.window.showWarningMessage(`SentriFlow: ${message}`);
@@ -121,7 +98,7 @@ async function exportReport(
 
 /** Export a completed scan snapshot without reading the active editor. */
 export async function saveAssessmentReport(input: ReportInput): Promise<void> {
-  const folder = vscode.workspace.workspaceFolders?.find(({ uri }) => uri.scheme === 'file' && !uri.authority);
+  const folder = vscode.workspace.workspaceFolders?.find(({ uri }) => isLocalReportFile(uri));
   await exportReport(() => input, undefined, folder?.uri.fsPath);
 }
 
@@ -148,15 +125,37 @@ export function clearRetainedScanReports(): void {
 }
 
 /** Export a retained scan. A scan that is no longer retained is never rescanned or replaced. */
-export async function saveRetainedAssessmentReport(key: number): Promise<void> {
-  const input = retainedScans.get(key);
-  if (!input) {
+export async function saveRetainedAssessmentReport(key: number, reviewScope?: readonly vscode.Uri[]): Promise<void> {
+  const scan = retainedScans.get(key);
+  if (!scan) {
     void vscode.window.showWarningMessage('SentriFlow: This scan is no longer available for export. Run the scan again.');
     return;
   }
+  if (!canSaveAssessmentReport()) {
+    void vscode.window.showWarningMessage('SentriFlow: Assessment reports require a trusted local workspace.');
+    return;
+  }
   retainedScans.delete(key);
-  retainedScans.set(key, input);
-  await saveAssessmentReport(input);
+  retainedScans.set(key, scan);
+  if (!reviewScope?.length) return saveAssessmentReport(scan);
+  // Bulk diagnostics may include unsaved text. Only an explicit new review can
+  // compare peers, so never combine a retained scan with a later comparison.
+  const choice = await vscode.window.showQuickPick([
+    { label: 'Security assessment', action: 'export',
+      detail: 'Export this completed scan, including any edits present at scan time.' },
+    { label: 'Review security and consistency…', action: 'review',
+      detail: 'Run both checks on saved files in this selection. Export a combined report from the review.' },
+  ], { title: 'SentriFlow: Generate report', placeHolder: 'Choose the source for this report' });
+  if (!choice || !canSaveAssessmentReport()) return;
+  if (retainedScans.get(key) !== scan) {
+    void vscode.window.showWarningMessage('SentriFlow: This scan is no longer available for export. Run the scan again.');
+    return;
+  }
+  if (choice.action === 'review') {
+    await vscode.commands.executeCommand('sentriflow.checkConsistency', undefined, [...reviewScope]);
+  } else if (choice.action === 'export') {
+    await saveAssessmentReport(scan);
+  }
 }
 
 function scanDocumentForReport(document: vscode.TextDocument): ReportInput {
@@ -171,7 +170,7 @@ function scanDocumentForReport(document: vscode.TextDocument): ReportInput {
   const state = getState();
   const setting = vscode.workspace.getConfiguration('sentriflow', document.uri).get<string>('defaultVendor', 'auto');
   const override = state.documentVendorOverrides.get(document.uri.toString());
-  const vendor = resolveExplicitVendor(override && isValidVendor(override) ? override : undefined, setting)?.option ?? 'auto';
+  const vendor = resolveExplicitVendor(override, setting)?.option ?? 'auto';
   const rules = ruleSource();
   let failed = false;
   const onFailure = (): void => { failed = true; };
@@ -240,7 +239,7 @@ function scanDocumentForReport(document: vscode.TextDocument): ReportInput {
 /** Scan the active editor's current text after the user has picked a destination. */
 export async function cmdGenerateAssessmentReport(): Promise<void> {
   const document = vscode.window.activeTextEditor?.document;
-  if (!document || document.uri.scheme !== 'file' || document.uri.authority || document.isClosed) {
+  if (!document || !isLocalReportFile(document.uri) || document.isClosed) {
     void vscode.window.showWarningMessage('SentriFlow: Open a saved local configuration to generate an assessment report.');
     return;
   }

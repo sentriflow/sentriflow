@@ -2,7 +2,7 @@
   "name": "sentriflow-vscode",
   "displayName": "SentriFlow — Network Config Linter",
   "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
-  "version": "0.19.3",
+  "version": "0.20.0",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -86,6 +86,10 @@
     "views": {
       "sentriflow": [
         {
+          "id": "sentriflow.consistency",
+          "name": "Consistency"
+        },
+        {
           "id": "sentriflowRules",
           "name": "Rules",
           "type": "tree"
@@ -132,6 +136,36 @@
     ],
     "commands": [
       {
+        "command": "sentriflow.showConsistency",
+        "title": "SentriFlow: Show Consistency Report",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "sentriflow.refreshConsistency",
+        "title": "SentriFlow: Refresh Consistency Report",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sentriflow.importConsistencyPolicy",
+        "title": "SentriFlow: Import Consistency Policy (JSON)…",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "sentriflow.detachConsistencyPolicy",
+        "title": "SentriFlow: Detach Consistency Policy…",
+        "icon": "$(close)"
+      },
+      {
+        "command": "sentriflow.exportReport",
+        "title": "SentriFlow: Export Report (HTML or Excel)…",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "sentriflow.exportConsistencyPolicy",
+        "title": "SentriFlow: Export Consistency Policy (JSON)…",
+        "icon": "$(json)"
+      },
+      {
         "command": "sentriflow.scan",
         "title": "SentriFlow: Scan Configuration",
         "icon": "$(search)"
@@ -153,6 +187,10 @@
       {
         "command": "sentriflow.sanitiseFolder",
         "title": "SentriFlow: Sanitise Folder Copies…"
+      },
+      {
+        "command": "sentriflow.checkConsistency",
+        "title": "SentriFlow: Check Configuration Consistency"
       },
       {
         "command": "sentriflow.compareConfiguration",
@@ -408,6 +446,11 @@
           "when": "explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote"
         },
         {
+          "command": "sentriflow.checkConsistency",
+          "group": "navigation@4",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote"
+        },
+        {
           "command": "sentriflow.scanMatchingFiles",
           "group": "navigation@2",
           "when": "explorerResourceIsFolder"
@@ -429,6 +472,26 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "sentriflow.showConsistency",
+          "when": "sentriflow.hasConsistency"
+        },
+        {
+          "command": "sentriflow.refreshConsistency",
+          "when": "sentriflow.hasConsistency"
+        },
+        {
+          "command": "sentriflow.detachConsistencyPolicy",
+          "when": "sentriflow.hasPolicy"
+        },
+        {
+          "command": "sentriflow.exportReport",
+          "when": "sentriflow.hasConsistency"
+        },
+        {
+          "command": "sentriflow.exportConsistencyPolicy",
+          "when": "sentriflow.hasConsistency"
+        },
         {
           "command": "sentriflow.generateAssessmentReport",
           "when": "isWorkspaceTrusted"
@@ -520,6 +583,36 @@
       ],
       "view/title": [
         {
+          "command": "sentriflow.showConsistency",
+          "when": "view == sentriflow.consistency && sentriflow.hasConsistency",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sentriflow.refreshConsistency",
+          "when": "view == sentriflow.consistency && sentriflow.hasConsistency",
+          "group": "review@1"
+        },
+        {
+          "command": "sentriflow.importConsistencyPolicy",
+          "when": "view == sentriflow.consistency && !sentriflow.hasConsistency",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sentriflow.detachConsistencyPolicy",
+          "when": "view == sentriflow.consistency && sentriflow.hasPolicy",
+          "group": "policy@2"
+        },
+        {
+          "command": "sentriflow.exportReport",
+          "when": "view == sentriflow.consistency && sentriflow.hasConsistency",
+          "group": "navigation@5"
+        },
+        {
+          "command": "sentriflow.exportConsistencyPolicy",
+          "when": "view == sentriflow.consistency && sentriflow.hasConsistency",
+          "group": "navigation@4"
+        },
+        {
           "command": "sentriflow.createCustomRulesFile",
           "when": "view == sentriflowRules",
           "group": "navigation@1"
@@ -553,6 +646,11 @@
           "command": "sentriflow.clearAllSuppressions",
           "when": "view == sentriflowSuppressions",
           "group": "navigation@1"
+        },
+        {
+          "command": "sentriflow.importConsistencyPolicy",
+          "when": "view == sentriflow.consistency && sentriflow.hasConsistency",
+          "group": "policy@1"
         }
       ],
       "view/item/context": [
@@ -946,6 +1044,13 @@
           }
         ]
       }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "sentriflow.consistency",
+        "contents": "[Check configurations…](command:sentriflow.checkConsistency)\n[Import policy (JSON)…](command:sentriflow.importConsistencyPolicy)",
+        "when": "!sentriflow.hasConsistency"
+      }
     ]
   },
   "repository": {
@@ -963,7 +1068,8 @@
     "@sentriflow/rules-default": "workspace:*",
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.80.0",
-    "@vscode/vsce": "^3.7.1",
-    "esbuild": "^0.27.0"
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.4.0",
+    "esbuild": "^0.28.2"
   }
 }

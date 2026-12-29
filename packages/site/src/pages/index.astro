@@ -46,7 +46,7 @@ const claims = [
   {
     title: 'It says what it does not do',
     link: { href: '/compare/', label: 'Where it fits' },
-    text: "It reads one device's config at a time. It does not model your network, simulate routing or certify compliance with anything. Some findings on lab configs are expected.",
+    text: "The linter checks each device file. The consistency review compares selected settings across saved IOS and IOS XE captures. SentriFlow leaves network modelling, routing simulation and compliance certification to other tools.",
   },
 ];
 const ciHref = CI_PAGE ? '/ci/' : links.docsCi;
@@ -81,7 +81,7 @@ const jsonLd = [
   <Fragment slot="intro">
     <h1>A linter for network device configs.</h1>
     <p class="home-intro">SentriFlow checks router, switch and firewall configurations for mistakes and risky settings. Each finding shows the line number, explains the problem and suggests a fix.</p>
-    <p class="home-intro">Try the sample below or paste your own config. You can also <a href="#install">run SentriFlow in a terminal, in CI or in VS Code</a>. Open source under Apache-2.0.</p>
+    <p class="home-intro">Try the sample below, <a href="#install">install SentriFlow</a>, or <a href="#configuration-consistency">check configuration consistency</a> across a fleet. Open source under Apache-2.0.</p>
   </Fragment>
 </Playground>
 
@@ -92,6 +92,34 @@ const jsonLd = [
     <div class="term"><div class="term-head">Terminal</div><pre id="cli-output" tabindex="0" aria-label="Terminal output" set:html={transcriptBlock} /></div>
   </details>
 </div>
+
+<section class="section" id="configuration-consistency" aria-labelledby="consistency-h"><div class="wrap">
+  <div class="section-head">
+    <h2 id="consistency-h">Find differences across your switch fleet</h2>
+    <p class="lede">Compare NTP, DNS, syslog, AAA and inbound VTY ACL references across saved Cisco IOS and IOS XE configurations.</p>
+  </div>
+  <div class="split">
+    <div class="file fleet-example">
+      <div class="file-head" id="fleet-example-title">Example · Access switches</div>
+      <table aria-labelledby="fleet-example-title">
+        <thead><tr><th scope="col">Device</th><th scope="col">NTP server</th><th scope="col">Peer comparison</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">access-01</th><td><code>192.0.2.10</code></td><td>Majority</td></tr>
+          <tr><th scope="row">access-02</th><td><code>192.0.2.10</code></td><td>Majority</td></tr>
+          <tr><th scope="row">access-03</th><td><code>192.0.2.11</code></td><td><strong>Outlier</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="way">
+      <h3>Review the evidence locally</h3>
+      <p>Open <strong>Consistency</strong> in the SentriFlow sidebar. Inspect each observed set, follow evidence to the source and export an HTML or Excel report. Save approved settings as a JSON policy to enforce in CI.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href={links.docsConsistency}>VS Code walkthrough</a>
+        <a class="btn btn-quiet" href={links.docsConsistencyCli}>CLI guide</a>
+      </div>
+    </div>
+  </div>
+</div></section>
 
 <section class="section band" id="install" aria-labelledby="install-h"><div class="wrap">
   <div class="section-head"><h2 id="install-h">Run it where you already work</h2>
