@@ -34,10 +34,8 @@
     "packages/core": {
       "name": "@sentriflow/core",
       "version": "0.29.0",
-      "dependencies": {
-        "@noble/hashes": "2.5.1",
-      },
       "devDependencies": {
+        "@noble/hashes": "2.5.1",
         "@types/node": "^20.0.0",
         "bun-types": "latest",
       },

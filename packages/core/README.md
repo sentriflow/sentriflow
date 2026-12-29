@@ -24,7 +24,7 @@ bun add @sentriflow/core
 - **Rule helpers**: Vendor-specific helper functions for rule authors (`@sentriflow/core/helpers/<vendor>`)
 - **IP/Subnet Extraction**: Extract and deduplicate IP addresses and CIDR subnets from configurations
 - **Configuration consistency**: Extract declared NTP, DNS, syslog, AAA endpoints and supported management settings from Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS captures with `extractConsistency`. Management settings vary by platform and include notice fingerprints, SSH, AAA methods, session timeouts and SNMP security. Cisco IOS and IOS XE also provide inbound VTY ACL evidence. Use `groupPeers` to group captures by directory, configured hostname, site, role or explicit inventory. `analyzeConsistency` compares devices independently per platform and peer group. Use `parsePolicyDocument` to read either policy version. `analyzePeerPolicy` and `evaluatePeerPolicy` apply version 2 grouping, platform defaults and group overrides. `parseConsistencyPolicy` and `evaluateConsistencyPolicy` also support the existing single-platform version 1 workflow. These APIs operate locally on the supplied documents and include source evidence in the result. [Consistency settings and scope](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
-- **Zero runtime dependencies**: Nothing beyond the Node.js/Bun standard library
+- **Zero runtime dependencies**. The package bundles `@noble/hashes` for notice fingerprints.
 - **TypeScript native**: Full type safety with comprehensive type definitions
 
 ## Supported Vendors

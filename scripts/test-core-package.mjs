@@ -11,14 +11,18 @@ try {
   execFileSync('npm', ['install', '--prefix', consumer, '--no-audit', '--no-fund', '--ignore-scripts',
     '--legacy-peer-deps', resolve('packages/core/dist/core.tgz')], { cwd: consumer });
   const installed = JSON.parse(readFileSync(join(consumer, 'node_modules/@sentriflow/core/package.json'), 'utf8'));
+  assert.deepEqual(installed.dependencies ?? {}, {});
   assert.deepEqual(Object.keys(installed.exports), Object.keys(manifest.exports));
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
+    import { createHash } from 'node:crypto';
     import {
-      ConfigDocument, RuleSet, CiscoIOSSchema, scan, extractConsistency, analyzeConsistency,
+      noticeKeysFor, ConfigDocument, RuleSet, CiscoIOSSchema, scan, extractConsistency, analyzeConsistency,
       parseConsistencyPolicy, evaluateConsistencyPolicy, compareConsistencyCheck, formatConsistencyPolicy,
     } from '@sentriflow/core';
     import { readFileSync } from 'node:fs';
+    const notice = 'Authorized use only.';
+    assert.equal(noticeKeysFor(notice).exact, 'sha256:' + createHash('sha256').update(notice).digest('hex'));
     assert.equal(typeof ConfigDocument.prototype.hasGlobalBoundary, 'function');
     assert.ok(new RuleSet([]) instanceof RuleSet);
     const { document } = scan('hostname edge\\nntp server 192.0.2.10\\n', {

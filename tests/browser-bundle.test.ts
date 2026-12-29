@@ -108,13 +108,13 @@ function expectBrowserSafe(code: string): void {
   expect(code).not.toMatch(/\bprocess\.(env|argv|cwd|platform|exit)\b|\bBuffer\.|(?<![.\w])require\s*\(/);
 }
 
-/** Runs an ESM bundle in a worker-like context with URL but no Node or DOM globals and returns its exports. */
+/** Runs an ESM bundle in a worker-like context with URL and text codecs but no Node or DOM globals and returns its exports. */
 function loadBundle<T>(file: string): T {
   const code = readFileSync(file, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
     const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
     return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
   });
-  const context = vm.createContext({ URL });
+  const context = vm.createContext({ URL, TextEncoder, TextDecoder });
   vm.runInContext(code, context);
   return (context as { __bundle: T }).__bundle;
 }
@@ -461,8 +461,8 @@ describe('playground engine worker', () => {
     };
     const code = readFileSync(workerOutfile, 'utf-8');
     expect(code.match(/\bimport\(/g)?.length).toBe(1);
-    // URL is a worker global (WorkerGlobalScope), not a Node one.
-    vm.runInContext(code.replace(/\bimport\(/, '__import('), vm.createContext({ self, URL, __import }));
+    // Workers provide URL and the standard text codecs.
+    vm.runInContext(code.replace(/\bimport\(/, '__import('), vm.createContext({ self, URL, TextEncoder, TextDecoder, __import }));
     return {
       posted,
       imported,
