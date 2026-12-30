@@ -17,7 +17,8 @@ Follow the on-screen steps in these silent walkthroughs of sample network config
 - [Fix a Telnet finding (14 seconds)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4). Jump from **Problems** to the affected line and allow only SSH.
 - [Turn a folder scan into a report (23 seconds)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4). Scan three files in **Explorer** and export an executive HTML report.
 - [Sanitise a configuration (18 seconds)](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4). Create a separate copy and review the replacements before sharing.
-- [Preview a fleet policy (23 seconds)](#preview-a-fleet-policy). Group device configurations and check what the proposed policy would flag in CI.
+- [Preview a fleet policy (30 seconds)](#preview-a-fleet-policy). Find the two campus switches still using the old NTP server.
+- [Compare 404 sample configurations (23 seconds)](#compare-404-sample-configurations). Check how grouping by site and role affects a policy preview.
 
 ## Getting started
 
@@ -86,13 +87,24 @@ To migrate from the private preview, import your exported JSON in a release that
 
 ### Preview a fleet policy
 
-[![SentriFlow compares peer grouping methods, shows NTP coverage and agreement, and previews the policy-only CLI result.](https://www.sentriflow.com.au/vscode-demos/fleet-policy-preview.gif)](https://docs.sentriflow.com.au/guides/fleet-policy/)
+Two of the three Cisco IOS switches on campus use `192.0.2.10`. Only the third uses the approved NTP server, `192.0.2.11`.
+
+[![SentriFlow previews the NTP policy in VS Code. Two campus switches differ, while both branch switches match their override.](https://www.sentriflow.com.au/vscode-demos/ntp-policy-preview.gif)](https://docs.sentriflow.com.au/guides/fleet-policy/)
+
+1. Run **Check Configuration Consistency** on the sample `fleet/` folder. In **Peer groups…**, group by **Directory** to compare campus and branch switches separately.
+2. In the Cisco IOS `campus` group, open **NTP servers**. Set **Edit expectations for** to **Platform default** and choose **Set platform default** beside `192.0.2.11`.
+3. Switch to `branch`. Set **Edit expectations for** to **This peer group** and choose **Set group override** beside `192.0.2.20`.
+4. Choose **Export policy (JSON)…** → **Current platform defaults and group overrides**. Two campus switches differ. Expand the NTP differences and select **Line 3** to open the command in either file.
+
+[Follow the fleet policy tutorial](https://docs.sentriflow.com.au/guides/fleet-policy/) · [View the NTP example as a still image](https://www.sentriflow.com.au/vscode-demos/ntp-policy-still.png)
+
+### Compare 404 sample configurations
+
+[Watch the separate 404-device walkthrough (23 seconds)](https://www.sentriflow.com.au/vscode-demos/fleet-policy-preview.gif) · [View the policy impact screenshot](https://www.sentriflow.com.au/vscode-demos/fleet-policy-still.png)
 
 1. Compare grouping methods on 404 sample captures. Grouping by **Site and role** yields 12 peer groups and keeps all 404 devices in groups of at least three. Check the membership preview before applying the grouping.
 2. Check coverage and agreement separately. SentriFlow compares NTP on all 33 devices in the Melbourne Arista EOS leaf group. Only 22 agree on the most common setting. Review whether that value is appropriate before approving an expectation.
 3. Preview **Fill gaps using each peer group’s majority** under **Export policy (JSON)…**. The policy targets 404 devices, with 270 matching and 134 differing. The policy-only CLI preview shows exit code 1. Expand the differences to open the relevant configuration lines and review any weak majorities before saving.
-
-[View the policy impact screenshot](https://www.sentriflow.com.au/vscode-demos/fleet-policy-still.png) · [Follow the fleet policy tutorial](https://docs.sentriflow.com.au/guides/fleet-policy/)
 
 ## Share a sanitised configuration
 
