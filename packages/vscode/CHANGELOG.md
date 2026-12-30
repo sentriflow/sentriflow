@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1]
+
+### Changed
+
+- The README now shows how to spot two campus switches using the old NTP server. Follow the 30-second walkthrough or use the still image and step-by-step instructions.
+
 ## [0.23.0]
 
 ### Added
