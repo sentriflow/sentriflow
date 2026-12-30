@@ -32,6 +32,8 @@ jobs:
       # Every page has its own canonical URL and share tags; a failure stops the deploy.
       - run: bun run check:head
         working-directory: packages/docs
+      - run: bun run check:search
+        working-directory: packages/docs
       - run: echo "docs.sentriflow.com.au" > packages/docs/out/CNAME
       - uses: peaceiris/actions-gh-pages@v4
         with:

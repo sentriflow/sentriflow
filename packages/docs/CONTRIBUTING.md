@@ -160,9 +160,10 @@ sentriflow check router.conf --format sarif
 ```bash
 bun run build
 bun run check:head
+bun run check:search
 ```
 
-This generates a static site in the `out/` directory.
+The build exports HTML to `out/` and runs Pagefind on those pages. Publish the entire directory, including `out/_pagefind/`. Nextra loads the search client from `/_pagefind/pagefind.js` when a visitor searches. The search check queries the exported index for the configuration consistency and SARIF guides before deployment.
 
 The root workspace applies a Bun patch to `nextra-theme-docs` 4.6.1 for [shuding/nextra#4989](https://github.com/shuding/nextra/issues/4989). The layout extracts its children before validating the remaining theme options. This lets current Zod validate the options without requiring an already extracted field. When upgrading the theme, try removing the patch and verify the static build and metadata checks.
 
@@ -177,6 +178,8 @@ bun run type-check
 ```bash
 bun run start
 ```
+
+After a production build, this command refreshes the search index and serves `out/` locally. Open the URL printed by Pagefind and search for `consistency`. Select **Configuration Consistency** and verify that the VS Code guide opens. Use this preview for search testing because `bun run dev` does not serve the exported index.
 
 ## Submitting Changes
 
