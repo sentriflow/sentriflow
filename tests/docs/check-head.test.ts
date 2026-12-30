@@ -18,6 +18,7 @@ interface Page {
 const PAGES: Page[] = [
     { path: '/', title: 'Home page', description: 'What the home page is about.' },
     { path: '/guides/cisco-ios-hardening-checklist/', title: 'Checklist', description: 'What the checklist covers.' },
+    { path: '/guides/fleet-policy/', title: 'Fleet policy', description: 'How to assess and enforce a fleet policy.' },
     { path: '/getting-started/installation/', title: 'Installation', description: 'How to install it.' },
 ];
 
@@ -61,7 +62,7 @@ const home = (p: Page): boolean => p.path === '/';
 describe('check-head', () => {
     test('passes on a correct export', () => {
         const r = check();
-        expect(r.out).toContain('Head check passed: 3 pages');
+        expect(r.out).toContain(`Head check passed: ${PAGES.length} pages`);
         expect(r.code).toBe(0);
     });
 
@@ -82,9 +83,9 @@ describe('check-head', () => {
         expect(r.code).toBe(1);
     });
 
-    test('fails when a required page is missing', () => {
-        const r = check(undefined, PAGES.filter((p) => p.path !== '/getting-started/installation/'));
-        expect(r.out).toContain('/getting-started/installation/: page not found');
+    test.each(PAGES.map((p) => p.path))('fails when the required page %s is missing', (path) => {
+        const r = check(undefined, PAGES.filter((p) => p.path !== path));
+        expect(r.out).toContain(`${path}: page not found`);
         expect(r.code).toBe(1);
     });
 
