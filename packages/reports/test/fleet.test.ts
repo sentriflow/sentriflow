@@ -32,7 +32,7 @@ test('fleet review separates exceptions from drift, absence and gaps on a matchi
   const result = buildFleetReport({ report, audience: 'internal', expected, paths: new Map([['gamma', 'access/site.cfg']]) });
   expect(result).toMatchObject({ devices: 3, groups: 1, outlierDevices: 1, mismatchDevices: 2,
     gapDevices: 3, expectedSettings: 3, policyStatus: 'Mismatch' });
-  expect(result.summary[0]).toMatchObject({ majorityCount: 2, matches: 1, mismatches: 2, outliers: 1 });
+  expect(result.summary[0]).toMatchObject({ status: 'Weak agreement', majorityCount: 2, matches: 1, mismatches: 2, outliers: 1 });
   expect(result.summary[1]).toMatchObject({ majority: 'No explicit setting', expected: 'No explicit setting', matches: 3 });
   expect(result.summary[3]).toMatchObject({ compared: 2, unassessed: 1, status: 'Insufficient evidence' });
   expect(result.summary[4]).toMatchObject({ matches: 3, gapDevices: 3, outliers: 0 });

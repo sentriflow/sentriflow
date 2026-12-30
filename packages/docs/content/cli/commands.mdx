@@ -479,7 +479,7 @@ On Cisco IOS and IOS XE, **Inbound VTY ACLs** also lists observed VTY ranges mis
 For example, if two switches specify `ntp server 192.0.2.10` and a third uses `192.0.2.11`, the report shows which setting differs and where to inspect it.
 
 ```text
-  NTP servers: 2/3 agree (1 outlier) — "192.0.2.10"
+  NTP servers: 2/3 agree (1 outlier) · Weak agreement · 3/3 comparable — "192.0.2.10"
     "access-03.cfg" (line 3) — "192.0.2.11"
 ```
 
@@ -501,6 +501,10 @@ sentriflow -D ./fleet -R --peer-group-by directory -f human
 | `site` or `role` | Use the explicit inventory field. With no explicit site or role, infer both from a configured hostname such as `MEL-EDGE-02`. |
 | `site-role` | Use both fields, such as `mel · edge`. An explicit site or role can contain hyphens. The separator ` · ` is reserved. |
 | `inventory` | Use each device’s explicit `peerGroup`. Supply `--inventory` or embed members in a version 2 policy. |
+
+The human output shows a suggestion and the comparison for each method. JSON puts the same comparison in `peerGrouping` with `suggestion` and `comparisons`. Each entry contains the method (`by`), the number of vendor-separated `groups`, `comparable` devices in groups of at least three, `insufficient` devices in smaller groups, and `excluded` unassigned, missing or otherwise ineligible captures.
+
+Suggestions use capture metadata and group sizes. A subdivision must preserve platform coverage and form at least two comparable groups within a platform. The preference order is inventory, site-role, site, role, directory and hostname. The fallback is platform. If two sites have four devices each but grouping by site-role leaves only two devices per group, site can be the recommendation. The active grouping still comes from the default, the explicit option or the version 2 policy.
 
 Hostname inference uses `-`, `_` or `.` as delimiters and lowercases the inferred labels. Hostname patterns like `{"pattern":"MEL-EDGE-*","group":"mel-access"}` match the configured hostname. Use `*` for zero or more characters and `?` for one. Each capture must match exactly one pattern. If a capture has explicit site or role metadata, supply all fields needed by the selected method. Missing fields, conflicting metadata and ambiguous pattern matches exclude the capture.
 
@@ -590,6 +594,7 @@ Use full, unmodified exports. Unsupported command families and abbreviated or in
 - Each device casts one vote per setting. Value order and duplicates do not matter. A missing explicit setting is a distinct observation. It does not prove that a feature is disabled.
 - The comparison excludes skipped, partial, unsupported and low-confidence auto-detected inputs. Ambiguous syntax excludes that setting alone. Review exclusions before relying on the counts. Use an explicit vendor only after confirming every export matches.
 - At least three comparable observations and **more than half** in agreement are required. A tie or a plurality yields `no-majority`. Fewer than three yields `insufficient`. Unanimous agreement yields `consistent`. Otherwise the report shows the majority and `outliers` with one-based lines where available.
+- For a majority, JSON adds `agreement`. The levels are **Unanimous** at 100%, **Strong** at 95% or more, **High** at 80% or more and **Weak** for any other strict majority. Human output shows the agreement level, the agreeing fraction and how many eligible group members had comparable observations.
 - JSON adds a top-level `consistency` object with `groups` and `excluded`. Each group lists `checks` with the status, number compared, majority and outliers when available, and all observed sets in `variants`. Each variant includes its devices and one-based source lines. `frequencies` counts how many devices include each value, and `unassessed` lists reasons and source lines where available. The same evidence is available for ties and selections with fewer than three devices. Evidence can include internal addresses, device IDs and ACL names. Keep it within the authorised team.
 - Use human or JSON output for full directory scans. AST, SARIF and `--changed-only` cannot be combined with `--consistency`.
 
@@ -689,7 +694,11 @@ Optional `grouping.members` embeds an exact capture selection. Each entry contai
 
 ##### Policy results and exit codes
 
-JSON adds `consistencyPolicy` with `status`, `mismatches` and `unassessed`. Version 1 includes `vendor` and `expected`. Version 2 includes `grouping` and `platforms`, and identifies the vendor on result rows when known. The report includes device IDs, observed settings and source lines when available. The rule gate and policy gate run independently. Use `--fail-on never` to report rule findings while enforcing the consistency policy. For CI, see [GitHub Actions](/integrations/github-actions/#enforce-configuration-consistency).
+JSON adds `consistencyPolicy` with `status`, `mismatches` and `unassessed`. Version 1 includes `vendor` and `expected`. Version 2 includes `grouping` and `platforms`, and identifies the vendor on result rows when known. The report includes device IDs, observed settings and source lines when available. Both versions also emit `policyImpact`. The human output summarizes the same policy outcome and device counts.
+
+In `policyImpact`, `devices` counts targeted eligible devices. Each counts once in `matched`, `mismatched` or `unassessed`. A device counts as unassessed if any targeted setting is unassessed, otherwise it counts as mismatched if any setting differs. `untargeted` counts eligible devices outside the effective expectations. The `rows` break down outcomes by vendor, group and dimension. The `gaps` list coverage findings outside individual settings, such as a missing capture or expected peer group.
+
+The summary's `status` and `exitCode` reflect the policy gate. In CI, use the process exit code as the gate because the configured rule threshold also applies. Use `--fail-on never` to report rule findings while using the explicit policy to gate changes. Keep the policy and JSON output outside the capture tree. [GitHub Actions](/integrations/github-actions/#enforce-configuration-consistency)
 
 | Exit | Policy outcome |
 | --- | --- |

@@ -179,9 +179,11 @@ async function setupExport() {
   await commands.get('sentriflow.checkConsistency')!(undefined, selection);
   await receive({ type: 'ready' });
   await commands.get('sentriflow.importConsistencyPolicy')!();
-  const exportPolicy = (revision = update.revision) => receive({
-    type: 'export', mode: 'selected', revision, expectationsRevision: update.expectationsRevision,
-  });
+  const exportPolicy = async (revision = update.revision) => {
+    const request = { requestId: 5, mode: 'selected', revision, expectationsRevision: update.expectationsRevision };
+    await receive({ type: 'previewPeerExport', ...request });
+    await receive({ type: 'export', ...request });
+  };
   return { exportPolicy, close: () => close() };
 }
 

@@ -16,6 +16,15 @@ Compare declared settings in Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juni
 
 For example, a majority of 231 out of 404 means 231 devices have exactly the displayed set. The other 173 may still share one server with the majority. Each comparable device contributes one vote. A majority requires at least three comparable devices and agreement from more than half. A tie or split without a majority still shows every variant.
 
+| Agreement | Share of comparable devices using the same set |
+| --- | --- |
+| Unanimous | 100% |
+| Strong | At least 95% and below 100% |
+| High | At least 80% and below 95% |
+| Weak | More than half and below 80% |
+
+Check coverage alongside the label. Even unanimous agreement among three devices tells you little about a group of 30 if the other 27 captures were unassessed. The same labels appear in the CLI, HTML and Excel summaries.
+
 The overview shows actual majority values alongside the expected values and matching device counts. **No inbound VTY ACL configured** describes the saved captures. **Expect no inbound VTY ACL** is a deliberate requirement for absence. **No expectation** leaves the setting unchecked. Use **Clear expectation** to undo a choice.
 
 For Cisco IOS and IOS XE, under **Inbound VTY ACLs**, **Missing inbound ACL** lists observed VTY ranges without an inbound binding. **Undefined ACL** lists bindings whose matching ACL definition is absent from the capture. A switch with no binding on VTY 0–4 and an unresolved `access-class 20 in` on VTY 5–15 appears in both lists. Open the first header or the second range’s access-class command from the report. The switch still contributes one vote for its observed bindings.
@@ -47,6 +56,10 @@ For inventory grouping, the local JSON has a `devices` array. Use one normalized
   ]
 }
 ```
+
+**Compare grouping methods** shows how many devices fall into groups of three or more, smaller groups or unavailable captures. Counts are separate for each platform. For example, dividing eight switches equally across two sites and two roles creates four pairs. Grouping by site instead creates two groups of four. A specific setting still needs three reliable observations before a majority is possible.
+
+Suggestions use membership, metadata and coverage. The comparison ignores which values agree. Review the assignments against your network design, especially if roles have different requirements. A pair of switches can still be checked against an approved policy.
 
 The preview accounts for listed captures missing from the selection and excludes captures absent from the inventory. Switching methods keeps the inventory filter until you choose **Remove inventory** and apply the preview. Without an inventory, site and role can come from hostnames such as `syd-access-01`. **Platform** without inventory or an attached peer policy keeps the original single-platform policy export. [Grouping conventions and CLI inventory](/cli/commands/#choose-comparable-devices)
 
@@ -97,6 +110,26 @@ In a version 1 review, choose the platform to export. That format saves one plat
 
 - **Current expected settings only** saves the current expectations, including imported settings you kept. This is the default when you have expectations.
 - **Fill settings without an expectation from this platform’s majorities** fills untouched settings with a strict majority. This is preselected when there are no expectations. It skips ties, insufficient evidence and new management settings whose observations are all empty. Choose the empty variant explicitly to enforce absence.
+
+### Preview the policy before saving
+
+**Export policy (JSON)…** evaluates the proposed file against the current saved captures. Select either export mode to recalculate the preview. Generated values stay in the preview until you save the file. They do not change the review.
+
+| Policy result | CLI policy exit | Meaning |
+| --- | --- | --- |
+| Pass | 0 | Every assessed requirement matches and policy coverage is complete. A grouping-only file can also return 0 without checking any settings. |
+| Mismatch | 1 | At least one expected value differs. |
+| Incomplete | 2 | A capture, targeted group or required observation is unavailable. Known mismatches remain visible. |
+
+The preview covers the consistency policy only. A CLI scan can also fail its security rules, inventory freshness or file checks. Use the same saved captures, folder root and policy when comparing results. Include subfolders with `-R`. Use `--fail-on never` to isolate the policy gate from rule findings.
+
+Each targeted device counts once. If any of its required settings is unassessed, the device counts as unassessed. Otherwise any difference puts it in the mismatch count. Untargeted devices have no applicable expectation. The preview also lists coverage gaps such as an absent inventory member. Per-setting totals can overlap.
+
+1. Expand a setting’s matches, differences or unassessed devices. Open a file or source line to inspect the evidence.
+2. Use **Revise setting** to return to the relevant group and update its expected value. Reopen the export preview after editing.
+3. Check the proposed expectations. If automatic filling adds weak majorities, review them and acknowledge the selection before saving. To avoid those suggestions, approve individual values in the report and export just your selections. Explicitly chosen values do not require this extra step.
+
+For example, two of three comparable switches use the same NTP server. Automatic filling proposes it with weak agreement. The preview shows two matches, one difference and policy exit 1. An engineer who approves a different server can select its variant in the review and preview the revised policy before saving.
 
 Use **Save as…** to create a new local JSON file. Save it outside the captures directory and keep it private. It contains approved settings, which may include internal hostnames, addresses and ACL names. Use the [CLI policy option](/cli/commands/#enforce-approved-settings) in CI. See the [GitHub Actions workflow](/integrations/github-actions/#enforce-configuration-consistency). The saved policy remains fixed even when the next fleet majority changes.
 

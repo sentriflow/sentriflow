@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
-  analyzeConsistency, analyzePeerPolicy, ConsistencyPolicyError, consistencyVendors, effectivePeerExpected,
+  analyzeConsistency, analyzePeerPolicy, comparePeerGroupings, ConsistencyPolicyError, consistencyVendors, effectivePeerExpected,
   evaluatePeerPolicy, groupPeers, noticeKeysFor, parsePeerGrouping, parsePeerInventory, parsePeerPolicy,
   parsePolicyDocument, suggestPeerGrouping,
   type ConsistencyDevice, type ConsistencyObservation, type ConsistencyPolicy, type ConsistencyVendor, type PeerGrouping,
@@ -86,10 +86,38 @@ test('conflicting embedded and capture metadata exclude a peer regardless of gro
 });
 
 test('suggests groups from complete metadata with multiple coherent peer cohorts', () => {
-  const peers = ['LON-CORE-01', 'LON-CORE-02', 'SIN-EDGE-01', 'SIN-EDGE-02'].map(host => capture(host));
+  const peers = ['LON-CORE-01', 'LON-CORE-02', 'LON-CORE-03', 'SIN-EDGE-01', 'SIN-EDGE-02', 'SIN-EDGE-03']
+    .map(host => capture(host));
   expect(suggestPeerGrouping(peers)).toEqual({ by: 'site-role' });
   expect(suggestPeerGrouping(peers.map(device => ({ ...device, profile: { ...device.profile!, ntp: null } })))).toEqual({ by: 'site-role' });
   expect(suggestPeerGrouping(peers.slice(0, 3))).toEqual({ by: 'platform' });
+});
+
+test('recommends site when site-role would leave every device with insufficient peers', () => {
+  const peers = ['lon', 'sin'].flatMap(site => ['core', 'edge'].flatMap(role =>
+    ['01', '02'].map(index => capture(`${site}-${role}-${index}`))));
+  const result = comparePeerGroupings(peers);
+  expect(result.suggestion).toBe('site');
+  expect(result.comparisons).toContainEqual({ by: 'site', groups: 2, comparable: 8, insufficient: 0, excluded: 0 });
+  expect(result.comparisons).toContainEqual({ by: 'site-role', groups: 4, comparable: 0, insufficient: 8, excluded: 0 });
+});
+
+test('compares configured groups and hostname patterns within each vendor and retains missing inventory captures', () => {
+  const hosts = ['lon-edge-01', 'lon-edge-02', 'lon-edge-03', 'sin-edge-01', 'sin-edge-02', 'sin-edge-03'];
+  const peers = [
+    ...hosts.map(host => capture(host)),
+    capture('lon-core-01', 'lon-core-01.cfg', 'cisco-nxos'),
+    capture('unexpected'),
+  ];
+  const members = peers.slice(0, -1).map(({ path }) => ({ path: path!, peerGroup: path!.slice(0, 3) }));
+  members.push({ path: 'missing.cfg', peerGroup: 'lon' });
+  const patterns = [{ pattern: 'lon-*', group: 'London' }, { pattern: 'sin-*', group: 'Singapore' }];
+  const result = comparePeerGroupings(peers, members, patterns);
+  expect(result.suggestion).toBe('inventory');
+  expect(suggestPeerGrouping(peers, members)).toEqual({ by: 'inventory', members });
+  for (const by of ['inventory', 'hostname'] as const) {
+    expect(result.comparisons).toContainEqual({ by, groups: 3, comparable: 6, insufficient: 1, excluded: 2 });
+  }
 });
 
 test('evaluates separate vendor and group overrides with exact-set replacements', () => {

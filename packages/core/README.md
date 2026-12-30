@@ -27,6 +27,12 @@ bun add @sentriflow/core
 - **Zero runtime dependencies**. The package bundles `@noble/hashes` for notice fingerprints.
 - **TypeScript native**: Full type safety with comprehensive type definitions
 
+## Peer advice and policy impact
+
+- `comparePeerGroupings(devices, members?, patterns?)` returns a suggested method and coverage counts per method. Within each method, cohorts are vendor-separated. `comparable` counts devices in cohorts of at least three, `insufficient` counts those in smaller cohorts, and `excluded` includes unassigned and missing members. A suggested subdivision preserves platform coverage and exclusions and forms at least two comparable cohorts for a vendor. The preference order is explicit inventory, site-role, site, role, directory and hostname, with platform as the fallback. `suggestPeerGrouping(devices, members?)` returns the corresponding grouping input for callers to review or apply.
+- `agreementLevel(count, compared)` classifies a strict majority from at least three comparable observations. `analyzeConsistency` adds the resulting `agreement` to those checks. Thresholds are **Unanimous** at 100%, **Strong** at 95% or more, **High** at 80% or more and **Weak** for the remaining strict majorities. Compare `compared` with the group's eligible device count to gauge coverage.
+- `buildPolicyImpact(report, result)` summarizes an evaluated version 1 or version 2 policy. Top-level outcomes partition targeted devices, with unassessed expectations taking precedence over mismatches. Each row counts device outcomes for a vendor, group and expected setting. Untargeted eligible devices and coverage gaps have separate fields. `getPolicyImpactEvidence(report, result, row, bucket)` retrieves the source lines and reasons available for that row and outcome. Policy status maps to exit codes 0 for pass, 1 for mismatch and 2 for incomplete coverage.
+
 ## Supported Vendors
 
 | Vendor | Platform | Status |

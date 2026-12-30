@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Compare candidate peer groups and see agreement strength across all six consistency platforms. Preview how a proposed VS Code policy would affect the fleet and inspect device evidence before exporting it for CI.
+
 ## [0.29.0] - 2026-12-29
 
 ### Added

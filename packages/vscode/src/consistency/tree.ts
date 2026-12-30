@@ -59,6 +59,7 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
     const vtyDevices = new Set(vtyIssues.map(issue => issue.deviceId));
     let summary = check.majority ? check.majority.count + '/' + check.compared + ' majority'
       : check.status === 'insufficient' ? 'Too few peers' : 'No majority';
+    if (check.agreement) summary += ' · ' + check.agreement + ' agreement';
     if (check.outliers.length) summary += ' · ' + check.outliers.length + ' outliers';
     if (check.unassessed.length) summary += ' · ' + check.unassessed.length + ' unassessed';
     if (vtyDevices.size) summary += ' · VTY issues on ' + vtyDevices.size + (vtyDevices.size === 1 ? ' device' : ' devices');

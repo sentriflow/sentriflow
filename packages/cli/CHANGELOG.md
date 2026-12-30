@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Consistency output includes grouping comparisons and majority strength. Policy scans include unique device totals, per-setting results and coverage gaps in `policyImpact`.
+
 ## [0.29.0] - 2026-12-29
 
 ### Added

@@ -1,6 +1,6 @@
 import {
-  analyzePeerPolicy, consistencyDimensions, effectivePeerExpected, groupPeers, implicitAccessSetting, isConsistencyVendor,
-  parsePeerGrouping, parsePeerPolicy, suggestPeerGrouping, type ConsistencyDevice, type ConsistencyDimension,
+  analyzePeerPolicy, comparePeerGroupings, groupPeers, isConsistencyVendor,
+  parsePeerGrouping, type ConsistencyDevice, type ConsistencyDimension,
   type ConsistencyPolicy, type ConsistencyReport, type ConsistencyVendor, type NoticeModes, type PeerGrouping,
   type PeerMember, type PeerPolicy,
 } from '@sentriflow/core';
@@ -9,14 +9,6 @@ import type { AttachedPeerPolicy } from './policyImport';
 type Expected = ConsistencyPolicy['expected'];
 type Platforms = PeerPolicy['platforms'];
 export type Defaults = Partial<Record<ConsistencyVendor, Expected>>;
-export type ExportMode = 'selected' | 'merged';
-type PreviewRow = {
-  vendor: ConsistencyVendor;
-  group?: string;
-  dimension: ConsistencyDimension;
-  values: string[];
-  source: 'platform' | 'group' | 'majority';
-};
 
 function targets(document: PeerPolicy) {
   return Object.entries(document.platforms) as [ConsistencyVendor, NonNullable<Platforms[ConsistencyVendor]>][];
@@ -141,11 +133,22 @@ export class PeerReview {
     const members = this.members === null ? undefined : this.members ?? this.grouping.members;
     const useMembers = typeof request.by === 'string' && ['site', 'role', 'site-role', 'inventory'].includes(request.by);
     const by = inventory && !useMembers ? 'inventory' : request.by;
-    const patterns = request.patterns ?? (by === 'hostname' ? this.grouping.patterns : undefined);
+    const patterns = request.patterns ?? this.grouping.patterns;
+    const custom = patterns && !(Array.isArray(patterns) && !patterns.length);
     const grouping = parsePeerGrouping({
       by, ...(members ? { members } : {}),
-      ...(by === 'hostname' && patterns && !(Array.isArray(patterns) && !patterns.length) ? { patterns } : {}),
+      ...(by === 'hostname' && custom ? { patterns } : {}),
     });
+    // A draft glob belongs to the hostname comparison even while another method is selected.
+    // An unfinished pattern must neither block other methods nor suggest inferred hostnames.
+    let comparisonPatterns = grouping.patterns;
+    if (by !== 'hostname' && custom) {
+      try {
+        comparisonPatterns = parsePeerGrouping({ by: 'hostname', patterns }).patterns;
+      } catch {
+        comparisonPatterns = [];
+      }
+    }
     const eligible = new Set(devices.filter(device => !device.excluded && device.profile && isConsistencyVendor(device.vendor))
       .map(device => device.deviceId));
     const rows = groupPeers(devices, grouping).map(({ deviceId, vendor, group, excluded, profile }) => ({
@@ -156,7 +159,7 @@ export class PeerReview {
     const hasOverrides = this.hasOverrides && !sameGrouping(this.grouping, grouping);
     if (canApply) this.draft = { grouping, requestId: request.requestId };
     return {
-      by, patterns: grouping.patterns, rows, suggestion: suggestPeerGrouping(devices, members).by, canApply, hasOverrides,
+      by, patterns: grouping.patterns, rows, ...comparePeerGroupings(devices, members, comparisonPatterns), canApply, hasOverrides,
       hasInventory: !!members, warning: !canApply
         ? by === 'inventory' && !members ? 'Load an inventory with a peerGroup for each capture.'
           : 'No captures match. Check the selected method, names and inventory paths.'
@@ -177,42 +180,5 @@ export class PeerReview {
     this.modes.clear();
     this.grouping = grouping;
     this.scope = 'group';
-  }
-
-  export(report: ConsistencyReport, defaults: Defaults, mode: ExportMode) {
-    const document = this.document(defaults);
-    const rows: PreviewRow[] = [];
-    for (const [vendor, { expected, groups }] of targets(document)) {
-      for (const dimension of consistencyDimensions(vendor)) {
-        const values = expected[dimension];
-        if (values) rows.push({ vendor, dimension, values, source: 'platform' });
-      }
-      for (const [group, settings] of Object.entries(groups)) {
-        for (const dimension of consistencyDimensions(vendor)) {
-          const values = settings[dimension];
-          if (values) rows.push({ vendor, group, dimension, values, source: 'group' });
-        }
-      }
-    }
-    if (mode === 'merged') {
-      for (const { vendor, group, checks } of report.groups) {
-        if (!isConsistencyVendor(vendor)) continue;
-        const required = effectivePeerExpected(document, vendor, group);
-        for (const check of checks) {
-          const { dimension, majority } = check;
-          if (!majority || required[dimension] || implicitAccessSetting(check)) continue;
-          const platform = document.platforms[vendor] ??= { expected: {}, groups: {} };
-          const existing = Object.hasOwn(platform.groups, group) ? platform.groups[group] : undefined;
-          platform.groups[group] = { ...existing, [dimension]: majority.values };
-          rows.push({ vendor, group, dimension, values: majority.values, source: 'majority' });
-        }
-      }
-    }
-    const policy = parsePeerPolicy(JSON.stringify(document));
-    const { by, members, patterns } = policy.grouping;
-    const preview = {
-      mode, rows, by, groupCount: report.groups.length, memberCount: members?.length ?? 0, patternCount: patterns?.length ?? 0,
-    };
-    return { policy, preview };
   }
 }
