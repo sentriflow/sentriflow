@@ -182,6 +182,10 @@ jobs:
         working-directory: packages/docs
         run: bun run check:head
 
+      - name: Search the exported documentation
+        working-directory: packages/docs
+        run: bun run check:search
+
   site:
     runs-on: ubuntu-latest
     env:

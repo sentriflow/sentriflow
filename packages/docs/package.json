@@ -4,11 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && bun run index:search",
+    "index:search": "pagefind --site out --output-subdir _pagefind",
+    "start": "bun run index:search --serve",
     "type-check": "tsc --noEmit",
     "generate-sitemap": "bun run scripts/generate-sitemap.ts",
     "check:head": "bun run scripts/check-head.ts",
+    "check:search": "bun run scripts/check-search.ts",
     "prebuild": "bun run generate-sitemap"
   },
   "dependencies": {
@@ -32,6 +34,7 @@
     "@types/node": "^25.0.8",
     "@types/react": "^19.0.0",
     "autoprefixer": "^10.0.0",
+    "pagefind": "1.6.0",
     "postcss": "^8.0.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.0.0"
