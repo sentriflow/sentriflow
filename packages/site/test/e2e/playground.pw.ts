@@ -1861,25 +1861,40 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
 
   test('a hover popup re-placed by an arrow-key scroll over "Check config" lets the click through to the button', async ({ page }) => {
     const at = await hoverRest(page);
-    // The page scrolls up: no room below the line any more, so the popup moves above it, over the toolbar.
-    for (let i = 0; i < 6 && (await tip(page).isVisible()); i++) {
-      await page.keyboard.press('ArrowUp');
-      await page.waitForTimeout(150);
-      const [t, c] = await Promise.all([tip(page).boundingBox(), page.locator('#check').boundingBox()]);
-      if (t && c && t.y < c.y + c.height / 2 && t.y + t.height > c.y + c.height / 2) break;
-    }
-    const [t, c] = await Promise.all([tip(page).boundingBox(), page.locator('#check').boundingBox()]);
-    test.skip(!t || !c || !(t.y < c.y + c.height / 2 && t.y + t.height > c.y + c.height / 2), 'the popup did not come over the button');
-    if (!t || !c) return;
+    // Put the popup just inside the bottom edge. A single ArrowUp then flips it
+    // above the line. Rest the pointer near the top so it is over both positions.
+    await tip(page).evaluate((el) => {
+      window.scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 10, behavior: 'instant' });
+    });
+    const before = await tip(page).boundingBox();
+    if (!before) throw new Error('Missing popup before scrolling');
+    await page.mouse.move(at.x, before.y + 3);
+    await page.keyboard.press('ArrowUp');
+    const button = page.locator('#check');
+    // Wait for the button to stop moving before choosing the click coordinates.
+    let previousY: number | undefined;
+    await expect.poll(async () => {
+      const [popup, control] = await Promise.all([page.locator('#gtip').boundingBox(), button.boundingBox()]);
+      if (!popup || !control) return false;
+      const mid = control.y + control.height / 2;
+      const stable = control.y === previousY;
+      previousY = control.y;
+      return stable && popup.y < mid && mid < popup.y + popup.height;
+    }).toBe(true);
+    const [t, c] = await Promise.all([tip(page).boundingBox(), button.boundingBox()]);
+    if (!t || !c) throw new Error('Missing popup or Check config button');
     expect(await passesThrough(page)).toBe(true);
     await page.evaluate(() => {
       const w = window as unknown as { runs: number };
       w.runs = 0;
       document.getElementById('check')?.addEventListener('click', () => w.runs++);
     });
-    const x = Math.max(c.x + 4, Math.min(c.x + c.width - 4, t.x + t.width / 2));
-    void at;
+    const left = Math.max(c.x, t.x);
+    const right = Math.min(c.x + c.width, t.x + t.width);
+    expect(right).toBeGreaterThan(left);
+    const x = (left + right) / 2;
     await page.mouse.move(x, c.y + c.height / 2, { steps: 3 });
+    await expect(tip(page)).toBeVisible();
     await page.mouse.click(x, c.y + c.height / 2);
     expect(await page.evaluate(() => (window as unknown as { runs: number }).runs)).toBe(1);
   });
