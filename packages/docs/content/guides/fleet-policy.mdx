@@ -11,7 +11,7 @@ Review six saved configurations, decide which NTP settings to approve, and run t
 
 <a href="/examples/fleet-policy.zip" download>Download the example fleet and policy (ZIP)</a>
 
-Extract the ZIP and open the extracted directory in a trusted local VS Code workspace. It contains the six saved captures in `fleet/` and a completed policy in `fleet-policy.json`. The configurations are synthetic and use documentation addresses.
+[Install the SentriFlow extension](/vscode/installation/), extract the ZIP and open the extracted directory in a trusted local VS Code workspace. It contains the six saved captures in `fleet/` and a completed policy in `fleet-policy.json`. The configurations are synthetic and use documentation addresses.
 
 Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
 
@@ -28,9 +28,9 @@ sentriflow --version
 
 ## 2. Assess saved captures and group comparable devices
 
-1. Run **SentriFlow: Check Configuration Consistency** from the Command Palette, choose **Choose a folder…**, and select `fleet/`. The initial review compares each platform independently.
+1. Run **SentriFlow: Check Configuration Consistency** from the Command Palette, select **Choose a folder…**, and select `fleet/`. The initial review compares each platform independently.
 2. Open **Peer groups…**, set **Group by** to **Directory**, and check **Membership preview**. Verify the three campus IOS captures and two branch IOS captures have separate peer groups. The campus EOS capture remains in its own platform group. Choose **Apply grouping**.
-3. Select Cisco IOS and the `campus` peer group, then open **NTP servers**. Expand each variant and open a source line to verify the saved declaration. Two of three campus switches use `192.0.2.10`. The report labels this **Weak agreement**. The branch switches agree with each other but have only two comparable captures. At least three comparable captures and more than half in agreement are required to establish a majority.
+3. Select Cisco IOS and the `campus` peer group, then open **NTP servers**. Expand each variant and open a source line to verify the saved declaration. Two of three campus switches use `192.0.2.10`. The **Weak** badge describes that level of agreement. The branch switches agree with each other but have only two comparable captures. At least three comparable captures and more than half in agreement are required to establish a majority.
 
 Run the equivalent advisory comparison in the CLI. The scan also runs rules. In this exercise, `--fail-on never` keeps rule findings advisory, and `--no-config` makes the example independent of any local CLI configuration.
 
@@ -92,8 +92,8 @@ jobs:
   fleet-policy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm install -g @sentriflow/cli@0.30.0
@@ -101,7 +101,7 @@ jobs:
         run: |
           sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \
             --fail-on never -f json > policy-impact.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: policy-impact

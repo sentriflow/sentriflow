@@ -12,7 +12,7 @@ It does not check command syntax and does not connect to devices. Everything run
 
 [![SentriFlow flags Telnet in VS Code. Switching to SSH only clears the error.](https://www.sentriflow.com.au/vscode-demos/fix-telnet-preview.gif)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4)
 
-Follow the on-screen steps in these silent walkthroughs of sample Cisco IOS configurations.
+Follow the on-screen steps in these silent walkthroughs of sample network configurations.
 
 - [Fix a Telnet finding (14 seconds)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4). Jump from **Problems** to the affected line and allow only SSH.
 - [Turn a folder scan into a report (23 seconds)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4). Scan three files in **Explorer** and export an executive HTML report.
