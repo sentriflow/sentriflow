@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { ConsistencyPolicyError, parsePeerInventoryJsonText } from '@sentriflow/core';
+import { ConsistencyPolicyError, parsePeerInventoryJsonText, validGroupLabel } from '@sentriflow/core';
 import { isAbsolute, posix, relative, sep } from 'node:path';
 import { describeLoadError } from './errorText';
 import type { FileResults } from './sarif';
@@ -67,7 +67,11 @@ function isCaptureTime(value: unknown): value is string {
   return new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
 }
 
-function groupingLabel(value: unknown, label: string): string | undefined {
+function groupingLabel(value: unknown, label: string, advisory = false): string | undefined {
+  if (advisory) {
+    const normalized = typeof value === 'string' && !CONTROL.test(value) ? value.trim() : undefined;
+    return validGroupLabel(normalized) ? normalized : undefined;
+  }
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !value.trim() || CONTROL.test(value)) {
     throw new InventoryError(`${label} must be a non-empty string without control characters`);
@@ -76,7 +80,7 @@ function groupingLabel(value: unknown, label: string): string | undefined {
 }
 
 /** Reads a device inventory, including requested grouping metadata. */
-export function parseInventory(json: string, includePeerGroups = false, includeSiteRole = false): InventoryDevice[] {
+export function parseInventory(json: string, includePeerGroups = false, includeSiteRole: boolean | 'advisory' = false): InventoryDevice[] {
   let manifest: unknown;
   try {
     manifest = parsePeerInventoryJsonText(json);
@@ -95,8 +99,8 @@ export function parseInventory(json: string, includePeerGroups = false, includeS
     const { capturedAt, required } = entry;
     // Keep existing manifests and ordinary coverage output unchanged unless requested.
     const peerGroup = includePeerGroups ? groupingLabel(entry.peerGroup, label + ' peerGroup') : undefined;
-    const site = includeSiteRole ? groupingLabel(entry.site, label + ' site') : undefined;
-    const role = includeSiteRole ? groupingLabel(entry.role, label + ' role') : undefined;
+    const site = includeSiteRole ? groupingLabel(entry.site, label + ' site', includeSiteRole === 'advisory') : undefined;
+    const role = includeSiteRole ? groupingLabel(entry.role, label + ' role', includeSiteRole === 'advisory') : undefined;
     if (typeof entry.deviceId !== 'string' || !entry.deviceId.trim() || CONTROL.test(entry.deviceId)) {
       throw new InventoryError(`${label} deviceId must be a non-empty string without control characters`);
     }
@@ -122,7 +126,7 @@ export function parseInventory(json: string, includePeerGroups = false, includeS
   });
 }
 
-export function loadInventory(filePath: string, includePeerGroups = false, includeSiteRole = false): InventoryDevice[] {
+export function loadInventory(filePath: string, includePeerGroups = false, includeSiteRole: boolean | 'advisory' = false): InventoryDevice[] {
   let json: string;
   try {
     json = readFileSync(filePath, 'utf8');

@@ -429,7 +429,7 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
   function* rows(): Iterable<Row> {
     yield* introduction(fleetSummaryName, `Configuration consistency · ${fleet.audience} · ${fleet.generatedAt}`,
       widths.length, tabs, fleetSummaryName);
-    yield wholeRow('Compare at least three peers. Rates use comparable devices. An absent setting may be intentional. Verify observed differences against the intended design before changing configuration.',
+    yield wholeRow('Compare at least three peers. Weak majority below 80%, high from 80%, strong from 95%, unanimous at 100%. Verify observed differences against the intended design.',
       widths.length, 'subtitle');
     yield {
       cells: ['Peer groups', count(fleet.groups), 'Eligible devices', count(fleet.devices), 'Excluded captures', count(fleet.excluded),

@@ -55,7 +55,11 @@ test('opt-in report uses peer groups with the same gates, counts and evidence fo
   const result = cli(...command);
   expect(result.exit).toBe(0);
   const output = JSON.parse(result.stdout);
-  const { consistency, coverage, ...ordinary } = output;
+  const { consistency, coverage, peerGrouping, ...ordinary } = output;
+  expect(peerGrouping).toMatchObject({ suggestion: 'platform', comparisons: expect.arrayContaining([
+    { by: 'platform', groups: 1, comparable: 4, insufficient: 0, excluded: 1 },
+    { by: 'inventory', groups: 1, comparable: 3, insufficient: 0, excluded: 2 },
+  ]) });
   const { coverage: previousCoverage, ...previous } = JSON.parse(normal.stdout);
   expect(ordinary).toEqual(previous);
   expect(previousCoverage.devices[0]).not.toHaveProperty('peerGroup');
@@ -66,7 +70,7 @@ test('opt-in report uses peer groups with the same gates, counts and evidence fo
   expect(report.groups).toHaveLength(1);
   expect(report.groups[0]!.group).toBe('campus/access');
   expect(report.groups[0]!.checks[0]).toEqual({
-    dimension: 'ntp', status: 'outliers', compared: 3, unknown: [],
+    dimension: 'ntp', status: 'outliers', compared: 3, unknown: [], agreement: 'Weak',
     majority: { count: 2, values: ['192.0.2.1'] },
     outliers: [{ deviceId: 'c', values: ['192.0.2.2'], lines: [3] }],
     variants: [
@@ -87,10 +91,13 @@ test('opt-in report uses peer groups with the same gates, counts and evidence fo
   const parallel = cli(...command, '--jobs', '2');
   expect(parallel.exit).toBe(0);
   expect(parallel.stderr).not.toMatch(/fall(?:ing)? back|could not start/i);
-  expect(JSON.parse(parallel.stdout).consistency).toEqual(consistency);
+  expect(JSON.parse(parallel.stdout)).toMatchObject({ consistency, peerGrouping });
   const human = cli(...command, '-f', 'human', '--quiet');
   expect(human.exit).toBe(0);
   expect(human.stdout).toContain('2/3 agree');
+  expect(human.stdout).toContain('Weak agreement · 3/3 comparable');
+  expect(human.stdout).toContain('Peer grouping suggestion · platform');
+  expect(human.stdout).toContain('inventory · 1 group · 3 comparable · 0 in groups below three · 2 excluded');
   expect(human.stdout).toContain('Missing inbound ACL — 3 devices');
   expect(human.stdout).toContain('Undefined ACL in capture — 3 devices');
   expect(human.stdout).toContain('"c" (line 3)');
@@ -143,7 +150,7 @@ test('damaged and binary captures cannot vote even under a forced vendor', () =>
   const ordinary = cli('-D', 'damaged');
   const result = cli('-D', 'damaged', '--consistency');
   expect(result.exit).toBe(ordinary.exit);
-  const { consistency, ...scan } = JSON.parse(result.stdout);
+  const { consistency, peerGrouping: _peerGrouping, ...scan } = JSON.parse(result.stdout);
   expect(scan).toEqual(JSON.parse(ordinary.stdout));
   expect(consistency.groups[0].checks[0]).toMatchObject({ compared: 1, status: 'insufficient' });
   expect(consistency.excluded).toHaveLength(2);
@@ -165,6 +172,10 @@ test('enforces an explicit set for one capture and preserves the ordinary rule g
   const output = JSON.parse(match.stdout);
   expect(output.consistency.groups[0].checks[0]).toMatchObject({ dimension: 'ntp', status: 'insufficient' });
   expect(output.consistencyPolicy).toMatchObject({ status: 'pass', mismatches: [], unassessed: [] });
+  expect(output.policyImpact).toEqual({
+    status: 'pass', exitCode: 0, devices: 1, matched: 1, mismatched: 0, unassessed: 0, untargeted: 0, gaps: [],
+    rows: [{ vendor: 'cisco-ios', group: 'selection', dimension: 'ntp', matched: 1, mismatched: 0, unassessed: 0 }],
+  });
   expect(cli(...selected, ...policyArgs, '--fail-on', 'warning').exit).toBe(1);
 
   const mismatch = cli('-D', 'switches', '--glob', 'c.cfg', '--consistency-policy=policy.json');
@@ -176,6 +187,8 @@ test('enforces an explicit set for one capture and preserves the ordinary rule g
   const human = cli('-D', 'switches', '--glob', 'c.cfg', ...policyArgs, '-f', 'human');
   expect(human.exit).toBe(1);
   expect(human.stdout).toContain('Configuration consistency policy · mismatch');
+  expect(human.stdout).toContain('Policy impact · mismatch · policy exit code 1');
+  expect(human.stdout).toContain('Targeted devices · 1 total · 0 matched · 1 mismatched · 0 unassessed');
   expect(human.stdout).toContain('"c.cfg" (line 3)');
 });
 
@@ -222,8 +235,12 @@ test('enforces policy in each peer group with serial and worker parity', () => {
 test('fails closed on incomplete inventory while preserving known mismatches', () => {
   const incomplete = cli(...args, ...policyArgs);
   expect(incomplete.exit).toBe(2);
-  const result = JSON.parse(incomplete.stdout).consistencyPolicy;
+  const { consistencyPolicy: result, policyImpact } = JSON.parse(incomplete.stdout);
   expect(result.status).toBe('incomplete');
+  expect(policyImpact).toMatchObject({
+    exitCode: 2, status: 'incomplete', devices: 3, matched: 2, mismatched: 1,
+    gaps: expect.arrayContaining([{ deviceId: 'missing', reason: 'missing', lines: [] }]),
+  });
   expect(result.mismatches).toContainEqual(expect.objectContaining({ deviceId: 'c', lines: [3] }));
   expect(result.unassessed).toContainEqual({ deviceId: 'missing', reason: 'missing', lines: [] });
   expect(result.unassessed).toContainEqual({
@@ -381,8 +398,11 @@ test.each([
 ] as const)('groups advisory peers by %s with one vote per inventory device', (method, expectedGroups) => {
   const result = cli(...groupingArgs, '--peer-group-by', method);
   expect(result.exit).toBe(0);
-  const { consistency, consistencyPolicy } = JSON.parse(result.stdout);
+  const { consistency, consistencyPolicy, peerGrouping } = JSON.parse(result.stdout);
   expect(consistencyPolicy).toBeUndefined();
+  expect(peerGrouping).toMatchObject({ suggestion: 'inventory', comparisons: expect.arrayContaining([
+    { by: 'site', groups: 2, comparable: 8, insufficient: 0, excluded: 0 },
+  ]) });
   expect(consistency.excluded).toEqual([]);
   expect(consistency.groups.map(({ group }: { group: string }) => group)).toEqual([...expectedGroups]);
   expect(consistency.groups.map(({ devices }: { devices: number }) => devices)).toEqual(method === 'platform' ? [8] : [4, 4]);
@@ -399,12 +419,19 @@ const peerGateArgs = [...groupingArgs, '--consistency-policy', 'peer-policy.json
 test('enforces group overrides and preserves worker parity with explicit compatible grouping', () => {
   const serial = cli(...peerGateArgs, '--jobs', '1');
   expect(serial.exit).toBe(0);
-  const { consistency, consistencyPolicy } = JSON.parse(serial.stdout);
+  const { consistency, consistencyPolicy, policyImpact } = JSON.parse(serial.stdout);
   expect(consistencyPolicy).toEqual({ ...peerPolicy, status: 'pass', mismatches: [], unassessed: [] });
+  expect(policyImpact).toMatchObject({
+    status: 'pass', exitCode: 0, devices: 8, matched: 8, mismatched: 0, unassessed: 0, gaps: [],
+    rows: [
+      { vendor: 'cisco-ios', group: 'North', dimension: 'ntp', matched: 4 },
+      { vendor: 'cisco-ios', group: 'South', dimension: 'ntp', matched: 4 },
+    ],
+  });
   const parallel = cli(...peerGateArgs, '--peer-group-by=site', '--jobs', '2');
   expect(parallel.exit).toBe(0);
   expect(parallel.stderr).not.toMatch(/fall(?:ing)? back|could not start/i);
-  expect(JSON.parse(parallel.stdout)).toMatchObject({ consistency, consistencyPolicy });
+  expect(JSON.parse(parallel.stdout)).toMatchObject({ consistency, consistencyPolicy, policyImpact });
 }, 30000);
 
 test('reports group-specific mismatches and uncovered policy scope', () => {
@@ -434,9 +461,14 @@ test('reports group-specific mismatches and uncovered policy scope', () => {
   writeFileSync(join(root, 'peer-absent.json'), JSON.stringify(absent));
   const incomplete = cli(...groupingArgs, '--consistency-policy', 'peer-absent.json');
   expect(incomplete.exit).toBe(2);
-  expect(JSON.parse(incomplete.stdout).consistencyPolicy).toMatchObject({
+  const { consistencyPolicy: incompletePolicy, policyImpact } = JSON.parse(incomplete.stdout);
+  expect(incompletePolicy).toMatchObject({
     status: 'incomplete', mismatches: consistencyPolicy.mismatches,
     unassessed: [{ vendor: 'cisco-ios', group: 'West', reason: expect.stringContaining('no eligible captures') }],
+  });
+  expect(policyImpact).toMatchObject({
+    exitCode: 2, status: 'incomplete', devices: 8, matched: 4, mismatched: 4,
+    gaps: [{ vendor: 'cisco-ios', group: 'West', reason: expect.stringContaining('no eligible captures'), lines: [] }],
   });
 }, 30000);
 
@@ -483,4 +515,30 @@ test('applies version 1 expectations to an explicit advisory grouping', () => {
   expect(consistencyPolicy).toMatchObject({ ...policy, status: 'mismatch', unassessed: [] });
   expect(consistencyPolicy.mismatches).toHaveLength(4);
   expect(consistencyPolicy.mismatches.every(({ group }: { group: string }) => group === 'Edge')).toBe(true);
+});
+
+
+test('advisory grouping uses valid inventory metadata without exposing it in ordinary coverage', () => {
+  const devices = groupingInventory.map(({ peerGroup: _peerGroup, ...entry }, index) => ({
+    ...entry,
+    site: index === 0 ? null : index % 2 ? 'east' : 'west',
+    role: index === 0 ? '' : index % 4 < 2 ? 'core' : 'edge',
+  }));
+  writeFileSync(join(root, 'optional-grouping.json'), JSON.stringify({ devices }));
+  const args = ['-D', 'grouping', '-R', '--inventory', 'optional-grouping.json', '--quiet'];
+  for (const options of [['--consistency'], policyArgs]) {
+    const result = cli(...args, ...options);
+    expect(result.exit).toBe(options === policyArgs ? 1 : 0);
+    const { coverage, peerGrouping } = JSON.parse(result.stdout);
+    expect(peerGrouping.comparisons).toContainEqual({ by: 'site', groups: 3, comparable: 7, insufficient: 1, excluded: 0 });
+    for (const device of coverage.devices) {
+      expect(device).not.toHaveProperty('site');
+      expect(device).not.toHaveProperty('role');
+    }
+  }
+  for (const options of [['--peer-group-by', 'site'], ['--consistency-policy', 'peer-policy.json']]) {
+    const result = cli(...args, ...options);
+    expect(result.exit).toBe(2);
+    expect(result.stderr).toContain('site must be a non-empty string');
+  }
 });

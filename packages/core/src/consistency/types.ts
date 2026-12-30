@@ -118,6 +118,18 @@ export interface ConsistencyOutlier extends ConsistencyObservation {
   deviceId: string;
 }
 
+export type AgreementLevel = 'Unanimous' | 'Strong' | 'High' | 'Weak';
+
+/** Classify a strict majority among at least three comparable observations. */
+export function agreementLevel(count: number, compared: number): AgreementLevel | undefined {
+  if (!Number.isInteger(count) || !Number.isInteger(compared) ||
+      compared < 3 || count > compared || count * 2 <= compared) return undefined;
+  if (count === compared) return 'Unanimous';
+  if (count * 100 >= compared * 95) return 'Strong';
+  if (count * 100 >= compared * 80) return 'High';
+  return 'Weak';
+}
+
 export interface ConsistencyCheck {
   dimension: ConsistencyDimension;
   noticeMode?: NoticeMode;
@@ -131,6 +143,7 @@ export interface ConsistencyCheck {
   frequencies: { value: string; count: number }[];
   unassessed: (ConsistencyIssue & { deviceId: string })[];
   vtyIssues?: (ConsistencyVtyIssue & { deviceId: string })[];
+  agreement?: AgreementLevel;
   majority?: { count: number; values: string[] };
   outliers: ConsistencyOutlier[];
 }

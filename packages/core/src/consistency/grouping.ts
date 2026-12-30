@@ -149,23 +149,82 @@ export function groupPeers(devices: readonly ConsistencyDevice[], grouping: Peer
   return grouped;
 }
 
-/** Suggest a complete grouping with at least two peer cohorts, using metadata alone. */
-export function suggestPeerGrouping(devices: readonly ConsistencyDevice[], members?: PeerMember[]): PeerGrouping {
-  const counts = new Map<string, number>();
-  for (const { deviceId } of devices) counts.set(deviceId, (counts.get(deviceId) ?? 0) + 1);
-  const eligible = devices.filter(device =>
-    counts.get(device.deviceId) === 1 && !device.excluded && isConsistencyVendor(device.vendor) && device.profile);
-  const methods: GroupingMethod[] = ['inventory', 'site-role', 'site', 'role', 'directory', 'hostname'];
-  for (const by of methods) {
-    const grouping = { by, ...(members ? { members } : {}) };
-    const peers = groupPeers(eligible, grouping);
-    if (peers.some(peer => peer.excluded) || new Set(peers.map(peer => peer.group)).size < 2) continue;
-    const cohorts = new Map<string, number>();
-    for (const { vendor, group } of peers) {
-      const key = JSON.stringify([vendor, group]);
-      cohorts.set(key, (cohorts.get(key) ?? 0) + 1);
-    }
-    if ([...cohorts.values()].every(count => count >= 2)) return grouping;
+export interface PeerGroupingComparison {
+  by: GroupingMethod;
+  /** Each vendor and group combination counts separately. */
+  groups: number;
+  comparable: number;
+  insufficient: number;
+  excluded: number;
+}
+
+export interface PeerGroupingAdvice {
+  suggestion: GroupingMethod;
+  comparisons: PeerGroupingComparison[];
+}
+
+const recommendationOrder: readonly GroupingMethod[] = ['inventory', 'site-role', 'site', 'role', 'directory', 'hostname'];
+
+/** Compare the available peer scopes using capture metadata and cohort sizes. */
+export function comparePeerGroupings(
+  devices: readonly ConsistencyDevice[],
+  members?: readonly PeerMember[],
+  patterns?: readonly NonNullable<PeerGrouping['patterns']>[number][],
+): PeerGroupingAdvice {
+  const seenIds = new Set<string>();
+  const duplicateIds = new Set<string>();
+  for (const { deviceId } of devices) {
+    if (seenIds.has(deviceId)) duplicateIds.add(deviceId);
+    seenIds.add(deviceId);
   }
-  return { by: 'platform', ...(members ? { members } : {}) };
+  const hasUsefulSplit = new Set<GroupingMethod>();
+  const configuredMembers = members && [...members];
+  const hostnamePatterns = patterns && [...patterns];
+  const comparisons = groupingMethods.map(by => {
+    const grouped = groupPeers(devices, {
+      by,
+      members: configuredMembers,
+      patterns: by === 'hostname' ? hostnamePatterns : undefined,
+    });
+    const vendors = new Map<string, Map<string, number>>();
+    let excluded = 0;
+    for (const { deviceId, group, vendor, excluded: reason } of grouped) {
+      if (reason || duplicateIds.has(deviceId) || group === undefined || vendor === undefined) {
+        excluded++;
+        continue;
+      }
+      const cohorts = vendors.get(vendor) ?? new Map<string, number>();
+      cohorts.set(group, (cohorts.get(group) ?? 0) + 1);
+      vendors.set(vendor, cohorts);
+    }
+    let groups = 0;
+    let comparable = 0;
+    let insufficient = 0;
+    for (const cohorts of vendors.values()) {
+      groups += cohorts.size;
+      let comparableGroups = 0;
+      for (const size of cohorts.values()) {
+        if (size >= 3) {
+          comparable += size;
+          comparableGroups++;
+        } else {
+          insufficient += size;
+        }
+      }
+      if (comparableGroups > 1) hasUsefulSplit.add(by);
+    }
+    return { by, groups, comparable, insufficient, excluded };
+  });
+  const platform = comparisons[0]!;
+  const candidates = new Set(comparisons.filter(comparison =>
+    comparison.comparable >= platform.comparable &&
+    comparison.excluded <= platform.excluded &&
+    hasUsefulSplit.has(comparison.by),
+  ).map(({ by }) => by));
+  return { suggestion: recommendationOrder.find(by => candidates.has(by)) ?? 'platform', comparisons };
+}
+
+/** Suggest peer cohorts using metadata alone. */
+export function suggestPeerGrouping(devices: readonly ConsistencyDevice[], members?: PeerMember[]): PeerGrouping {
+  return { by: comparePeerGroupings(devices, members).suggestion, ...(members ? { members } : {}) };
 }

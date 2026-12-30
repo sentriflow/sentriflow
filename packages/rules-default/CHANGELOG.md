@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-30
+
+### Changed
+
+- Align the bundled rule pack with CLI and core 0.30.0. All 613 built-in rule definitions are unchanged.
+
 ## [0.29.0] - 2026-12-29
 
 ### Changed

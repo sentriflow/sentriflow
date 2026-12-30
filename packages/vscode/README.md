@@ -12,11 +12,12 @@ It does not check command syntax and does not connect to devices. Everything run
 
 [![SentriFlow flags Telnet in VS Code. Switching to SSH only clears the error.](https://www.sentriflow.com.au/vscode-demos/fix-telnet-preview.gif)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4)
 
-Follow the on-screen steps in these silent walkthroughs of sample Cisco IOS configurations.
+Follow the on-screen steps in these silent walkthroughs of sample network configurations.
 
 - [Fix a Telnet finding (14 seconds)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4). Jump from **Problems** to the affected line and allow only SSH.
 - [Turn a folder scan into a report (23 seconds)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4). Scan three files in **Explorer** and export an executive HTML report.
 - [Sanitise a configuration (18 seconds)](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4). Create a separate copy and review the replacements before sharing.
+- [Preview a fleet policy (23 seconds)](#preview-a-fleet-policy). Group device configurations and check what the proposed policy would flag in CI.
 
 ## Getting started
 
@@ -43,7 +44,7 @@ A diagnostic reads like this, with the rule id linked to its page in the rule ca
 
 Save one complete, current configuration capture per device. Supported platforms are Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Import and export require a trusted local workspace. Run **SentriFlow: Check Configuration Consistency** from the Command Palette or choose **Check configurations…** in the **Consistency** welcome view in the SentriFlow sidebar. Use **Choose a folder…** to discover configurations in that folder and its subfolders, or **Select files…** to compare only the selected files. You can also right-click files or folders in Explorer and choose **SentriFlow → Check Configuration Consistency**. Choose a **Platform group** in the report when the selection includes several supported platforms. Folder discovery uses the same configuration filenames as the bulk scan. You can select a file with any name directly. A strict majority requires at least three comparable devices.
 
-Open **Peer groups…** in a trusted local workspace. Choose **Group by**, use **Load inventory…** for explicit memberships or **Use suggestion** to preview a grouping based on capture metadata. Review **Membership preview** before choosing **Apply grouping**. Use the platform and peer-group selectors to inspect the result. Under **Edit expectations for**, approve a **Platform default** or set an override for **This peer group**. An override replaces the default for that setting. An approved empty variant requires absence. [Grouping methods and inventory format](https://docs.sentriflow.com.au/vscode/consistency/#group-comparable-devices)
+Open **Peer groups…** in a trusted local workspace. Choose **Group by**, use **Load inventory…** for explicit memberships or **Use suggestion** to preview a grouping based on capture metadata. Compare the number of devices in groups of three or more, smaller groups and unavailable captures. Review **Membership preview** before choosing **Apply grouping**. Use the platform and peer-group selectors to inspect the result. Under **Edit expectations for**, approve a **Platform default** or set an override for **This peer group**. An override replaces the default for that setting. An approved empty variant requires absence. [Grouping methods and inventory format](https://docs.sentriflow.com.au/vscode/consistency/#group-comparable-devices)
 
 The report compares declared NTP, DNS, syslog and AAA endpoints plus supported management notices, SSH, AAA methods, timeouts and SNMP security. Cisco IOS and IOS XE also include inbound VTY access classes. Select a setting to compare observed sets and individual frequencies, search devices, filter by status or jump to the source lines. **Unassessed** explains why evidence was ambiguous. The overview shows actual majority values alongside the expected values and matching device counts. **No inbound VTY ACL configured** describes the saved captures. **Expect no inbound VTY ACL** is a deliberate requirement for absence. **No expectation** leaves the setting unchecked. Use **Clear expectation** to undo a choice. Reopen the report from the Consistency tree and use **Refresh captures** after saving changes.
 
@@ -55,7 +56,11 @@ Under **Inbound VTY ACLs**, **Missing inbound ACL** lists observed VTY ranges wi
 
 A policy match compares declared bindings only. Check the complete saved file with **SentriFlow: Scan Configuration** for rule diagnostics. **Scan Selected Text** skips reference resolution because a selection can omit definitions.
 
-Choose **Export policy (JSON)…** to preview the reviewed settings. A grouped review exports a version 2 policy with **Current platform defaults and group overrides** or **Fill gaps using each peer group’s majority**. You can also save a grouping without settings. In a version 1 review, the export covers the selected platform and offers **Current expected settings only** or **Fill settings without an expectation from this platform’s majorities**. The file can contain internal addresses and ACL names. Keep it private and use it with [the CLI](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency) via `--consistency-policy`. Switching platform groups keeps each group’s manual choices in the open review. Export before reloading VS Code or changing the file or folder selection.
+A strict majority is weak below 80% agreement, high from 80%, strong from 95% and unanimous at 100%. Check the number compared against the group size. Evaluate the security of each setting separately.
+
+Choose **Export policy (JSON)…** to [preview the policy](https://docs.sentriflow.com.au/vscode/consistency/#preview-the-policy-before-saving) against the saved captures. Check the policy-only CLI exit code, expand counts for evidence and choose **Revise setting** to make changes. Acknowledge any weak majorities filled automatically before saving. The preview excludes security rule gates.
+
+A grouped review exports a version 2 policy with **Current platform defaults and group overrides** or **Fill gaps using each peer group’s majority**. You can also save a grouping without settings. In a version 1 review, the export covers the selected platform and offers **Current expected settings only** or **Fill settings without an expectation from this platform’s majorities**. The file can contain internal addresses and ACL names. Keep it private and use it with [the CLI](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency) via `--consistency-policy`. Switching platform groups keeps each group’s manual choices in the open review. Export before reloading VS Code or changing the file or folder selection.
 
 To start with a saved policy, run **SentriFlow: Import Consistency Policy (JSON)…** from the Command Palette or choose **Import policy (JSON)…** in the **Consistency** welcome view. Open the policy JSON first, then choose **Choose a folder…** or **Select files…** to identify the captures. A version 1 policy applies to its matching platform. A version 2 policy carries its grouping and expectations together. Choose **This report only** (the default) or **Remember for this exact selection**. Review the scope and the version 1 values or version 2 grouping and counts. Choose **Apply and scan**. For version 2, check the membership summary and confirm with **Apply groups**. The window-wide default is available for version 1 from an open review. The extension saves a link after finding matching captures and revalidating the policy file.
 
@@ -78,6 +83,16 @@ Choose **Internal** for named evidence, **Anonymised** for aliases shared across
 In internal fleet evidence, **Device** shows the configured hostname when the capture has one clear declaration. Otherwise it shows the filename, including the extension. **Source file** keeps the relative path where available. Files with the same hostname still count separately.
 
 To migrate from the private preview, import your exported JSON in a release that supports your policy version, choose the original folder roots or original set of files, and use **Remember for this exact selection**. Export from the preview first if your expectations are still only in an open review. See [Configuration consistency](https://docs.sentriflow.com.au/vscode/consistency/).
+
+### Preview a fleet policy
+
+[![SentriFlow compares peer grouping methods, shows NTP coverage and agreement, and previews the policy-only CLI result.](https://www.sentriflow.com.au/vscode-demos/fleet-policy-preview.gif)](https://docs.sentriflow.com.au/guides/fleet-policy/)
+
+1. Compare grouping methods on 404 sample captures. Grouping by **Site and role** yields 12 peer groups and keeps all 404 devices in groups of at least three. Check the membership preview before applying the grouping.
+2. Check coverage and agreement separately. SentriFlow compares NTP on all 33 devices in the Melbourne Arista EOS leaf group. Only 22 agree on the most common setting. Review whether that value is appropriate before approving an expectation.
+3. Preview **Fill gaps using each peer group’s majority** under **Export policy (JSON)…**. The policy targets 404 devices, with 270 matching and 134 differing. The policy-only CLI preview shows exit code 1. Expand the differences to open the relevant configuration lines and review any weak majorities before saving.
+
+[View the policy impact screenshot](https://www.sentriflow.com.au/vscode-demos/fleet-policy-still.png) · [Follow the fleet policy tutorial](https://docs.sentriflow.com.au/guides/fleet-policy/)
 
 ## Share a sanitised configuration
 

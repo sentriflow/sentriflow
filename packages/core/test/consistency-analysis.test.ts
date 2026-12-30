@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { analyzeConsistency, formatConsistency } from '../src/consistency/analyze';
-import type { ConsistencyDevice, ConsistencyProfile } from '../src/consistency/types';
+import { agreementLevel, type ConsistencyDevice, type ConsistencyProfile } from '../src/consistency/types';
 
 function peer(deviceId: string, values: string[] | null, group?: string, vendor = 'cisco-ios'): ConsistencyDevice {
   const profile: ConsistencyProfile = {
@@ -16,7 +16,7 @@ test('one vote per device, independent settings, deduplicated set values, determ
   const report = analyzeConsistency(peers);
   expect(report).toEqual(analyzeConsistency([...peers].reverse()));
   expect(report.groups[0]!.checks[0]).toEqual({
-    dimension: 'ntp', compared: 3, status: 'outliers', unknown: ['d'],
+    dimension: 'ntp', compared: 3, status: 'outliers', unknown: ['d'], agreement: 'Weak',
     majority: { count: 2, values: ['t1', 't2'] },
     outliers: [{ deviceId: 'c', values: ['t3'], lines: [6, 8] }],
     variants: [
@@ -29,6 +29,7 @@ test('one vote per device, independent settings, deduplicated set values, determ
   expect(report.groups[0]!.checks[1]).toMatchObject({ compared: 4, status: 'consistent', majority: { count: 4, values: [] } });
   expect(report.groups[0]!.checks[2]).toMatchObject({ compared: 0, status: 'insufficient' });
   expect(peers[0]!.profile!.ntp!.values).toEqual(['t2', 't1', 't1']);
+  expect(formatConsistency(report)).toContain('Weak agreement · 3/4 comparable');
   expect(formatConsistency(report)).toContain('"c" (lines 6, 8)');
 });
 
@@ -57,9 +58,23 @@ test('neither a plurality nor a tie implies a majority, and two peers are insuff
     const check = analyzeConsistency(peers).groups[0]!.checks[0]!;
     expect(check.status).toBe(peers.length < 3 ? 'insufficient' : 'no-majority');
     expect(check.majority).toBeUndefined();
+    expect(check.agreement).toBeUndefined();
     expect(check.outliers).toEqual([]);
     expect(check.variants.flatMap((variant) => variant.devices).length).toBe(peers.length);
   }
+});
+
+test.each([
+  [3, 3, 'Unanimous'],
+  [2, 2, undefined],
+  [95, 100, 'Strong'],
+  [94, 100, 'High'],
+  [80, 100, 'High'],
+  [79, 100, 'Weak'],
+  [51, 100, 'Weak'],
+  [50, 100, undefined],
+] as const)('classifies exact agreement for %i of %i votes', (count, compared, expected) => {
+  expect(agreementLevel(count, compared)).toBe(expected);
 });
 
 test('retains every variant and per-device frequency in a 404-peer report', () => {

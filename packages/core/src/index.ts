@@ -12,8 +12,10 @@ export {
 export type {
   ConsistencyPolicy, ConsistencyPolicyMismatch, ConsistencyPolicyResult, ConsistencyPolicyUnassessed,
 } from './consistency/policy';
-export { groupPeers, suggestPeerGrouping } from './consistency/grouping';
-export type { GroupingMethod, PeerGrouping, PeerMember } from './consistency/grouping';
+export { buildPolicyImpact, getPolicyImpactEvidence } from './consistency/impact';
+export type { PolicyImpact, PolicyImpactRow, PolicyImpactBucket, PolicyImpactEvidence, PolicyImpactGap } from './consistency/impact';
+export { comparePeerGroupings, groupPeers, suggestPeerGrouping, validGroupLabel } from './consistency/grouping';
+export type { GroupingMethod, PeerGrouping, PeerGroupingAdvice, PeerGroupingComparison, PeerMember } from './consistency/grouping';
 export {
   analyzePeerPolicy, effectivePeerExpected, evaluatePeerPolicy, parsePeerGrouping, parsePeerInventory, parsePeerInventoryJsonText,
   parsePeerPolicy, parsePolicyDocument,

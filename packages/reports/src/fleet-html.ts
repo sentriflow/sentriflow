@@ -7,15 +7,15 @@ import { reportStyles } from './html-style';
 
 const searchThreshold = 16;
 const percentage = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 });
-const method = 'A peer majority requires at least three comparable devices in the same group and platform, with more than half sharing the same set of values. Verify differences against the intended design before making changes.';
+const method = 'A peer majority requires at least three comparable devices in the same group and platform, with more than half sharing the same set of values. Agreement is weak below 80%, high from 80%, strong from 95% and unanimous at 100%. Verify differences against the intended design before making changes.';
 const coverageMethod = 'Absent settings count as comparable. Unassessed settings are excluded from comparable counts. Device totals can overlap across settings and evidence categories.';
 const gapMethod = 'No explicit setting means the setting was absent from an interpreted capture. Unassessed means the setting could not be interpreted reliably. The comparison omits excluded devices.';
 
 function badge(label: string): string {
   let colour = '';
-  if (['Unanimous', 'Majority', 'Matches'].includes(label)) colour = ' included';
+  if (['Unanimous', 'Strong agreement', 'High agreement', 'Majority', 'Matches'].includes(label)) colour = ' included';
   if (['Outlier', 'Mismatch', 'Missing inbound ACL', 'Undefined ACL'].includes(label)) colour = ' error';
-  if (['No majority', 'Insufficient evidence', 'Incomplete', 'Excluded', 'Unassessed'].includes(label)) colour = ' warning';
+  if (['Weak agreement', 'No majority', 'Insufficient evidence', 'Incomplete', 'Excluded', 'Unassessed'].includes(label)) colour = ' warning';
   return `<span class="badge${colour}">${escapeHtml(label)}</span>`;
 }
 
@@ -229,7 +229,8 @@ function printSettings(fleet: FleetReport): string {
     if (!checks.length) return [];
     const [single] = checks;
     const agreement = checks.length === 1 && single?.majorityCount !== undefined
-      ? `${ratio(single.majorityCount, single.compared)} agree` : ['Unanimous', 'Majority', 'No majority', 'Insufficient evidence']
+      ? `${escapeHtml(single.status)} · ${ratio(single.majorityCount, single.compared)} agree`
+      : ['Unanimous', 'Strong agreement', 'High agreement', 'Weak agreement', 'Majority', 'No majority', 'Insufficient evidence']
       .map((status) => [status, checks.filter((row) => row.status === status).length] as const)
       .filter(([, count]) => count > 0).map(([status, count]) => `${status} (${count})`).join(' · ');
     const compared = checks.reduce((total, row) => total + row.compared, 0);

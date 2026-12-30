@@ -3,13 +3,14 @@ import * as vscode from 'vscode';
 import {
   MAX_CONFIG_SIZE, displayConsistencyValue, implicitAccessSetting, isNoticeDimension, noticeModes,
   type PeerPolicy, compareConsistencyCheck, consistencyDimensions, consistencyLabels, consistencyVendors, ConsistencyPolicyError,
-  isConsistencyVendor, parseConsistencyPolicy, sameConsistencyValues, type ConsistencyPolicy, type ConsistencyVendor,
+  isConsistencyVendor, getPolicyImpactEvidence, sameConsistencyValues, type ConsistencyPolicy, type ConsistencyDimension, type ConsistencyVendor,
 } from '@sentriflow/core';
 import { cmdCheckConsistency, printConsistency, openSource, pickConsistencyScope, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { explorerSelection } from '../services/explorerFiles';
 import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
 import { PolicyBindings, policyFilesAvailable, policyInfo, requirePolicyFiles, scopeLabel, pickPeerInventory, type PolicyAttachment, type AttachedPolicy } from './policyImport';
-import { PeerReview, type ExportMode, type Defaults } from './peerReview';
+import { PeerReview, type Defaults } from './peerReview';
+import { previewPolicy, type ExportDraft } from './policyPreview';
 import { NoticeViewer } from './noticeViewer';
 import { consistencyHtml } from './report';
 import { saveConsistencyReport, securityCoverage } from './saveReport';
@@ -74,7 +75,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   let activeVendor: ConsistencyVendor | undefined;
   let expectedByVendor: Defaults = {};
   let peers = new PeerReview();
-  let exportDraft: { requestId: unknown; mode: ExportMode; document: PeerPolicy } | undefined;
+  let exportDraft: ExportDraft | undefined;
   const viewer = new NoticeViewer(prefix.toLowerCase() + '-notice');
   let revision = 0;
   let scopeChanged = false;
@@ -137,7 +138,12 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     snapshot = { ...snapshot, report: peers.analyze(snapshot.devices, expectedByVendor) };
   }
 
-  function update(): void {
+  function clearDrafts(): void {
+    exportDraft = undefined;
+    peers.cancel();
+  }
+
+  function update(focusDimension?: ConsistencyDimension, revealOnly = false): void {
     if (!snapshot || !panel) return;
     const { report, skipped } = snapshot;
     const local = policyFilesAvailable(snapshot.scope);
@@ -157,10 +163,9 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     }
     const policyMatches = Object.fromEntries(checks.map(check =>
       [check.dimension, compareConsistencyCheck(check, expected[check.dimension])]));
-    exportDraft = undefined;
-    peers.cancel();
+    if (!revealOnly || !local) clearDrafts();
     void panel.webview.postMessage({
-      type: 'report', report, skipped, labels: consistencyLabels, expected, policyMatches, revision, expectationsRevision, scopeChanged, preview,
+      type: 'report', report, skipped, focusDimension, labels: consistencyLabels, expected, policyMatches, revision, expectationsRevision, scopeChanged, preview,
       activeVendor, vendors: consistencyVendors, retainedVendors: retainedVendors(snapshot),
       grouping: { by: peers.grouping.by }, activeGroup: peers.active, groupPicker, peerMode: peers.enabled,
       missingGroups: groupPicker.filter(item => !item.count), scopeMode: peers.enabled ? peers.scope : 'platform',
@@ -207,6 +212,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     scopeChanged = newScope;
     peers.select(next.report, activeVendor, previous === activeVendor && !newScope);
     revision++;
+    clearDrafts();
     changed.fire();
     await vscode.commands.executeCommand('setContext', prefix + '.hasConsistency', true);
     await vscode.commands.executeCommand('setContext', prefix + '.hasPolicy', !!(policy ?? peers.file));
@@ -373,37 +379,62 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       update();
       return;
     }
+    if (message.type === 'cancelExport') {
+      exportDraft = undefined;
+      return;
+    }
+    if (message.type === 'impactEvidence' || message.type === 'editImpact') {
+      if (!exportDraft || message.requestId !== exportDraft.requestId || !policyFilesAvailable(snapshot.scope) ||
+          typeof message.row !== 'number' || !Number.isSafeInteger(message.row)) return;
+      const row = exportDraft.preview.impact.rows[message.row];
+      if (!row || !isConsistencyVendor(row.vendor)) return;
+      if (message.type === 'editImpact') {
+        activeVendor = row.vendor;
+        peers.active = row.group;
+        peers.scope = row.source === 'platform' ? 'platform' : 'group';
+        expectationsRevision++;
+        update(row.dimension);
+        return;
+      }
+      const bucket = message.bucket;
+      if (bucket !== 'matched' && bucket !== 'mismatched' && bucket !== 'unassessed') return;
+      const { report, sources } = snapshot;
+      const evidence = getPolicyImpactEvidence(report, exportDraft.result, row, bucket)
+        .map(item => ({ ...item, canOpen: !!item.deviceId && sources.has(item.deviceId) }));
+      void sourcePanel.webview.postMessage({
+        type: 'impactEvidence', requestId: message.requestId, revision, expectationsRevision, row: message.row, bucket, evidence,
+      });
+      return;
+    }
     if (message.type === 'previewPeerExport' || message.type === 'export') {
       if (message.mode !== 'selected' && message.mode !== 'merged') return;
       busy = true;
       try {
         requirePolicyFiles(snapshot.scope);
         if (message.type === 'previewPeerExport') {
-          if (!peers.enabled || !Number.isSafeInteger(message.requestId)) return;
           exportDraft = undefined;
-          const { policy: document, preview: data } = peers.export(snapshot.report, expectedByVendor, message.mode);
-          exportDraft = { requestId: message.requestId, mode: message.mode, document };
+          if (typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)) return;
+          const original = peers.enabled ? peers.document(expectedByVendor)
+            : activeVendor && { version: 1 as const, vendor: activeVendor, expected: expectations(activeVendor) };
+          if (!original) return;
+          const { report, sources } = snapshot;
+          const proposal = previewPolicy(report, original, message.mode);
+          exportDraft = { requestId: message.requestId, ...proposal };
+          const { impact } = proposal.preview;
+          const gaps = impact.gaps.map(gap => ({ ...gap, canOpen: !!gap.deviceId && sources.has(gap.deviceId) }));
           void sourcePanel.webview.postMessage({
-            type: 'peerExport', requestId: message.requestId, revision, expectationsRevision, ...data,
+            type: 'peerExport', requestId: message.requestId, revision, expectationsRevision,
+            ...proposal.preview, impact: { ...impact, gaps },
           });
-        } else if (peers.enabled) {
-          if (!exportDraft || message.requestId !== exportDraft.requestId || message.mode !== exportDraft.mode) return;
+        } else {
+          if (!exportDraft || message.requestId !== exportDraft.requestId || message.mode !== exportDraft.preview.mode) return;
+          if (exportDraft.preview.weakCount && message.acknowledgeWeak !== true) {
+            void vscode.window.showWarningMessage('SentriFlow: Review and acknowledge weak majorities before saving.');
+            return;
+          }
           const draft = exportDraft;
           exportDraft = undefined;
           await savePolicy(snapshot, draft.document, current);
-        } else if (activeVendor) {
-          const merged = { ...expectations(activeVendor) };
-          if (message.mode === 'merged') {
-            for (const check of groupFor(snapshot, activeVendor)?.checks ?? []) {
-              if (check.majority && !implicitAccessSetting(check)) merged[check.dimension] ??= check.majority.values;
-            }
-          }
-          if (!Object.keys(merged).length) {
-            void vscode.window.showWarningMessage('SentriFlow: Choose at least one expected setting before exporting.');
-            return;
-          }
-          const parsed = parseConsistencyPolicy(JSON.stringify({ version: 1, vendor: activeVendor, expected: merged }));
-          await savePolicy(snapshot, parsed, current);
         }
       } catch (error) {
         const reason = error instanceof ConsistencyPolicyError ? error.message : 'Could not prepare a policy preview.';
@@ -471,7 +502,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     preview = exportPreview;
     if (panel) {
       panel.reveal();
-      update();
+      update(undefined, true);
       return;
     }
     const current = vscode.window.createWebviewPanel(prefix + '.consistencyReport',
@@ -479,7 +510,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true });
     panel = current;
     const listener = current.webview.onDidReceiveMessage(data => receive(current, data));
-    current.onDidDispose(() => { listener.dispose(); if (panel === current) panel = undefined; });
+    current.onDidDispose(() => { listener.dispose(); if (panel === current) { panel = undefined; clearDrafts(); } });
     current.webview.html = consistencyHtml(randomBytes(18).toString('hex'));
   }
 

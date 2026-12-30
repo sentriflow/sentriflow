@@ -23,7 +23,7 @@ import { dirname, join, relative, sep } from 'node:path';
 const ORIGIN = 'https://docs.sentriflow.com.au';
 const SUFFIX = ' – SentriFlow Docs';
 const OUT = process.argv[2] ?? join(dirname(import.meta.path), '..', 'out');
-const REQUIRED = ['/', '/guides/cisco-ios-hardening-checklist/', '/getting-started/installation/'];
+const REQUIRED = ['/', '/guides/cisco-ios-hardening-checklist/', '/guides/fleet-policy/', '/getting-started/installation/'];
 /** Tags a page must have exactly once. */
 const ONCE = ['title', 'description', 'canonical', 'og:title', 'og:description', 'og:url', 'twitter:title', 'twitter:description'];
 /** Site-wide values a page must not show as its own: the old shared share tags and the layout's defaults. */

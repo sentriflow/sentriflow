@@ -17,6 +17,7 @@ export const links = {
   docsConsistency: `${DOCS}/vscode/consistency/`,
   docsConsistencyCli: `${DOCS}/cli/commands/#check-configuration-consistency`,
   docsConsistencyCi: `${DOCS}/integrations/github-actions/#enforce-configuration-consistency`,
+  docsFleetPolicy: `${DOCS}/guides/fleet-policy/`,
   vscodeTelnetDemo: `${DOCS}/vscode-demos/fix-telnet.mp4`,
   docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,

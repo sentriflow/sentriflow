@@ -12,6 +12,11 @@ import type { ReviewItem } from '../src/consistency/tree';
 
 const { registerConsistency } = await import('../src/consistency/review');
 
+async function savePreview(action: ReturnType<typeof setup>['action'], mode: 'selected' | 'merged') {
+  await action('previewPeerExport', { requestId: 95, mode });
+  await action('export', { requestId: 95, mode, acknowledgeWeak: true });
+}
+
 interface ReportMessage {
   generatedAt: string;
   securityCoverage: string;
@@ -305,8 +310,9 @@ describe('configuration consistency Explorer review', () => {
     await action('setNoticeMode', { dimension, mode: 'exact' });
     expect(check().noticeMode).toBe('hostname+fields');
     expect(report().expected.loginBanner?.[0]).toMatch(/^sha256\+hostname\+fields:[a-f0-9]{64}$/);
-    await action('export', { mode: 'selected' });
-    expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual(report().expected);
+    const selected = report().expected;
+    await savePreview(action, 'selected');
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual(selected);
     await action('remove', { dimension });
     await action('setNoticeMode', { dimension, mode: 'exact' });
     expect(check().variants).toHaveLength(3);
@@ -398,7 +404,7 @@ describe('configuration consistency Explorer review', () => {
     save.target = uri(join(root, 'eos.json'));
     await action('export', { mode: 'merged', expectationsRevision: eosRevision });
     expect(save.calls).toBe(0);
-    await action('export', { mode: 'merged' });
+    await savePreview(action, 'merged');
     expect(JSON.parse(readFileSync(save.target.path, 'utf8'))).toEqual({
       version: 1, vendor: 'arista-eos', expected: { ntp: ['198.51.100.20'], dns: [], syslog: [], aaa: [] },
     });
@@ -1004,7 +1010,7 @@ describe('configuration consistency Explorer review', () => {
     expect(report().expected).toEqual({ ntp: ['192.0.2.20'] });
     expect(report().policy?.modified).toBe(true);
     expect(report().policy?.dimensions).toEqual([]);
-    await action('export', { mode: 'selected' });
+    await savePreview(action, 'selected');
     expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual({ ntp: ['192.0.2.20'] });
     expect(readFileSync(file.path, 'utf8')).toBe(originalBytes);
 
@@ -1030,15 +1036,15 @@ describe('configuration consistency Explorer review', () => {
     expect(report().preview).toBe(true);
     await action('export', { mode: 'invalid' });
     await action('export', { mode: 'merged', revision: revision - 1 });
-    await action('export', { mode: 'selected' });
+    await savePreview(action, 'selected');
     expect(save.calls).toBe(0);
     await action('choose', { dimension: 'ntp', variant: 1 });
-    await action('export', { mode: 'selected' });
+    await savePreview(action, 'selected');
     expect(JSON.parse(readFileSync(save.target.path, 'utf8'))).toEqual({
       version: 1, vendor: 'cisco-ios', expected: { ntp: [] },
     });
     save.target = uri(join(save.target.path, '..', 'merged.json'));
-    await action('export', { mode: 'merged' });
+    await savePreview(action, 'merged');
     expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual({
       ntp: [], syslog: [], aaa: [], managementAcl: [],
     });
@@ -1064,7 +1070,7 @@ describe('configuration consistency Explorer review', () => {
     await action('refresh');
     expect(report().report.groups).toEqual([]);
     expect(report().expected).toEqual({ ntp: ['192.0.2.20'] });
-    await action('export', { mode: 'merged' });
+    await savePreview(action, 'merged');
     expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected).toEqual({ ntp: ['192.0.2.20'] });
   });
 
@@ -1094,6 +1100,86 @@ describe('configuration consistency Explorer review', () => {
     });
   });
 
+  it('preserves drafts on a command reveal and keeps the same hostname pattern coverage across methods', async () => {
+    const { scan, action, report, command, save } = setup();
+    await scan();
+    const patterns = [{ pattern: '*', group: 'Access' }];
+    const hostname = expect.objectContaining({ by: 'hostname', comparable: 3, groups: 1 });
+    for (const by of ['hostname', 'directory']) {
+      await action('previewGroups', { requestId: 41, patterns, by });
+      expect(report()).toMatchObject({ comparisons: expect.arrayContaining([hostname]) });
+    }
+    await command('showConsistency');
+    await action('applyGroups', { requestId: 41 });
+    expect(report()).toMatchObject({ grouping: { by: 'directory' } });
+    await action('previewPeerExport', { requestId: 42, mode: 'merged' });
+    await command('exportConsistencyPolicy');
+    await action('export', { requestId: 42, mode: 'merged', acknowledgeWeak: true });
+    expect(save.calls).toBe(1);
+  });
+
+  it('requires a current preview and explicit acknowledgement only for weak inferred settings', async () => {
+    const { scan, action, report, save, empty, captures } = setup();
+    captures.set(empty.path, ios('four', '192.0.2.10'));
+    await scan();
+    await action('export', { mode: 'merged', requestId: 1, acknowledgeWeak: true });
+    expect(save.calls).toBe(0);
+    await action('previewPeerExport', { requestId: 2, mode: 'merged' });
+    expect(report()).toMatchObject({
+      type: 'peerExport', weakCount: 1,
+      impact: { status: 'mismatch', exitCode: 1, devices: 4, matched: 3, mismatched: 1, unassessed: 0, gaps: [] },
+    });
+    const preview = report() as unknown as { rows: unknown[]; impact: { rows: { dimension: string }[] } };
+    expect(preview.rows).toContainEqual(expect.objectContaining({
+      dimension: 'ntp', source: 'majority', agreement: 'Weak', count: 3, compared: 4, devices: 4,
+    }));
+    const row = preview.impact.rows.findIndex(item => item.dimension === 'ntp');
+    expect(row).toBeGreaterThanOrEqual(0);
+    await action('impactEvidence', { requestId: 2, row, bucket: 'mismatched' });
+    expect(report()).toMatchObject({ type: 'impactEvidence', evidence: [
+      { deviceId: expect.stringContaining('gamma.cfg'), lines: [11], canOpen: true },
+    ] });
+    for (const value of [undefined, false, 'true']) {
+      await action('export', { requestId: 2, mode: 'merged', acknowledgeWeak: value });
+      expect(save.calls).toBe(0);
+    }
+    await action('export', { requestId: 2, mode: 'merged', acknowledgeWeak: true });
+    expect(save.calls).toBe(1);
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected.ntp).toEqual(['192.0.2.10']);
+    await action('export', { requestId: 2, mode: 'merged', acknowledgeWeak: true });
+    expect(save.calls).toBe(1);
+  });
+
+  it('keeps evidence and approval scoped to a single export and lets engineers revise the selected group', async () => {
+    const { scan, action, report, save } = setup();
+    await scan();
+    await action('previewGroups', { requestId: 1, by: 'directory' });
+    expect(report()).toMatchObject({ comparisons: expect.arrayContaining([
+      expect.objectContaining({ by: 'directory', groups: 1, comparable: 3, insufficient: 0, excluded: 1 }),
+    ]) });
+    await action('applyGroups', { requestId: 1 });
+    await action('previewPeerExport', { requestId: 2, mode: 'merged' });
+    expect(report()).toMatchObject({ weakCount: 1,
+      impact: { status: 'incomplete', exitCode: 2, mismatched: 1, gaps: [expect.objectContaining({ canOpen: false })] } });
+    const first = report();
+    await action('impactEvidence', { requestId: 1, row: 0, bucket: 'mismatched' });
+    await action('impactEvidence', { requestId: 2, row: -1, bucket: 'mismatched' });
+    expect(report()).toBe(first);
+    await action('editImpact', { requestId: 2, row: 0 });
+    expect(report()).toMatchObject({ type: 'report', scopeMode: 'group', focusDimension: 'ntp', expected: {} });
+    await action('choose', { dimension: 'ntp', variant: 0, scopeMode: 'group' });
+    await action('export', { mode: 'merged', requestId: 2, acknowledgeWeak: true });
+    expect(save.calls).toBe(0);
+    await action('previewPeerExport', { requestId: 3, mode: 'selected' });
+    expect(report()).toMatchObject({ weakCount: 0, impact: { rows: [expect.objectContaining({ source: 'group' })] } });
+    await action('cancelExport', { requestId: 3 });
+    await action('export', { mode: 'selected', requestId: 3 });
+    expect(save.calls).toBe(0);
+    await action('previewPeerExport', { requestId: 4, mode: 'selected' });
+    await action('export', { mode: 'selected', requestId: 4 });
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8')).platforms['cisco-ios'].groups['.'].ntp).toEqual(['192.0.2.10']);
+  });
+
   it('discards a stale policy preview after a settings change in the same snapshot', async () => {
     const { scan, action, save } = setup();
     const { expectationsRevision } = await scan();
@@ -1107,11 +1193,11 @@ describe('configuration consistency Explorer review', () => {
     const { scan, action, save } = setup();
     await scan();
     writeFileSync(save.target.path, 'existing policy');
-    await action('export', { mode: 'merged' });
+    await savePreview(action, 'merged');
     expect(readFileSync(save.target.path, 'utf8')).toBe('existing policy');
     expect(messages.at(-1)?.text).toMatch(/already exists/);
     save.target = uri(save.target.path + '.txt');
-    await action('export', { mode: 'merged' });
+    await savePreview(action, 'merged');
     expect(existsSync(save.target.path)).toBe(false);
     expect(messages.at(-1)?.text).toContain('local JSON');
   });
@@ -1170,7 +1256,7 @@ describe('configuration consistency report export', () => {
     expect(shown).toEqual(lines.map(line => line - 1));
 
     await action('choose', { dimension: 'aaa', variant: 0 });
-    await action('export', { mode: 'selected' });
+    await savePreview(action, 'selected');
     const policy = readFileSync(save.target.path, 'utf8');
     expect(JSON.parse(policy)).toEqual({ version: 1, vendor: 'cisco-ios', expected: { aaa: values } });
 

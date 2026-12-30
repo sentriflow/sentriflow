@@ -295,7 +295,8 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       const label = (values: string[]) => labelFor(dimension, values);
       const majority = check.majority && label(check.majority.values);
       const required = target && label(target);
-      const status = statusLabels[check.status];
+      const status = check.status === 'outliers' && check.agreement
+        ? check.agreement + ' agreement' : statusLabels[check.status];
       const affected = new Set<string>();
       const missingVty = new Set(check.vtyIssues?.filter(issue => issue.kind === 'missing').map(issue => issue.deviceId));
       const gap = (id: string, lines: number[], kind: string, reason: string, generic: string) => {

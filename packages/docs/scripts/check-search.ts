@@ -7,6 +7,7 @@ await pagefind.options({ baseUrl: '/' });
 for (const [query, route] of [
   ['consistency', '/vscode/consistency/'],
   ['SARIF', '/cli/sarif/'],
+  ['fleet assessment', '/guides/fleet-policy/'],
 ] as const) {
   const { results } = await pagefind.search(query);
   let found = false;

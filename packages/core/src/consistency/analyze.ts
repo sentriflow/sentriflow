@@ -1,6 +1,6 @@
 import { displayConsistencyValue } from './notices';
 import type { ConsistencyPolicyResult } from './policy';
-import { implicitAccessSetting, consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor, isNoticeDimension, type NoticeMode, type NoticeModes, type NoticePreferences } from './types';
+import { agreementLevel, implicitAccessSetting, consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor, isNoticeDimension, type NoticeMode, type NoticeModes, type NoticePreferences } from './types';
 import type {
   ConsistencyCheck, ConsistencyDevice, ConsistencyDimension, ConsistencyGroup,
   ConsistencyProfile, ConsistencyReport,
@@ -64,7 +64,8 @@ function checkSetting(peers: Peer[], dimension: ConsistencyDimension, mode?: Not
   };
   if (compared < 3) return { ...base, status: 'insufficient', outliers: [] };
   const largest = variants[0];
-  if (!largest || largest.devices.length * 2 <= compared) {
+  const agreement = largest && agreementLevel(largest.devices.length, compared);
+  if (!largest || !agreement) {
     return { ...base, status: 'no-majority', outliers: [] };
   }
   const outliers = variants.slice(1).flatMap(({ values, devices }) =>
@@ -73,6 +74,7 @@ function checkSetting(peers: Peer[], dimension: ConsistencyDimension, mode?: Not
   return {
     ...base,
     status: outliers.length ? 'outliers' : 'consistent',
+    agreement,
     majority: { count: largest.devices.length, values: largest.values },
     outliers,
   };
@@ -149,13 +151,15 @@ export function formatConsistency({ groups, excluded }: ConsistencyReport): stri
   for (const { group, vendor, devices, checks } of groups) {
     lines.push('', `Group ${label(group)} · ${label(vendor)} · ${devices} eligible`);
     for (const check of checks) {
-      const { dimension, compared, majority, outliers, variants, frequencies, unassessed, vtyIssues } = check;
+      const { dimension, compared, majority, agreement, outliers, variants, frequencies, unassessed, vtyIssues } = check;
       const name = consistencyLabels[dimension];
       if (majority) {
         const status = outliers.length
           ? `${outliers.length} outlier${outliers.length === 1 ? '' : 's'}`
           : vtyIssues?.length ? 'identical bindings' : 'consistent';
-        lines.push(`  ${name}: majority, ${majority.count}/${compared} agree (${status}) — ${setting(majority.values, dimension)}`);
+        const confidence = agreement ?? agreementLevel(majority.count, compared);
+        const evidence = confidence ? ` · ${confidence} agreement · ${compared}/${devices} comparable` : '';
+        lines.push(`  ${name}: majority, ${majority.count}/${compared} agree (${status})${evidence} — ${setting(majority.values, dimension)}`);
       } else {
         const reason = compared < 3 ? 'insufficient evidence' : 'no majority';
         lines.push(`  ${name}: ${reason} (${compared} comparable)`);

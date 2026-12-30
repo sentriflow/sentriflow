@@ -12,6 +12,7 @@ import {
   getVendor,
   getAvailableVendors,
   extractIPSummary,
+  buildPolicyImpact,
   filterIPSummary,
   formatConsistency,
   formatConsistencyPolicy,
@@ -36,6 +37,9 @@ import { formatHuman, formatMultiFileHuman } from './src/human';
 import {
   directoryConsistency,
   directoryConsistencyPolicy,
+  directoryGroupingAdvice,
+  formatDirectoryGroupingAdvice,
+  formatDirectoryPolicyImpact,
   loadConsistencyPolicy,
   formatDirectoryPeerPolicy,
   parsePeerGrouping,
@@ -535,7 +539,8 @@ program
         if (!validation.valid || !validation.canonicalPath) {
           throw new InventoryError(`--inventory: ${redactPaths(validation.error ?? 'invalid inventory path')}`);
         }
-        inventory = loadInventory(validation.canonicalPath, collectConsistency, groupBy !== undefined);
+        const includeSiteRole = groupBy !== undefined || (consistencyRequested ? 'advisory' : false);
+        inventory = loadInventory(validation.canonicalPath, collectConsistency, includeSiteRole);
       }
 
       // FR-003: Validate and compile regex exclusion patterns at startup
@@ -1095,16 +1100,28 @@ program
           ? undefined
           : reconcileScannedInventory(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
         const inventoryCoverage = scannedInventory?.coverage;
-        // Peer groups read for the saved artifact do not appear in ordinary scan output.
-        const coverage = inventoryCoverage && reportNeedsConsistency && !consistencyRequested
-          ? { ...inventoryCoverage, devices: inventoryCoverage.devices.map(({ peerGroup: _peerGroup, ...device }) => device) }
+        const hidePeerGroups = reportNeedsConsistency && !consistencyRequested;
+        const coverage = inventoryCoverage && (hidePeerGroups || (consistencyRequested && groupBy === undefined))
+          ? {
+            ...inventoryCoverage,
+            devices: inventoryCoverage.devices.map(({ peerGroup, site, role, ...device }) => ({
+              ...device,
+              ...(!hidePeerGroups && peerGroup !== undefined && { peerGroup }),
+              ...(groupBy !== undefined && site !== undefined && { site }),
+              ...(groupBy !== undefined && role !== undefined && { role }),
+            })),
+          }
           : inventoryCoverage;
         const consistency = collectConsistency
           ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, groupBy)
           : undefined;
+        const peerGrouping = consistencyRequested
+          ? directoryGroupingAdvice(allFileResults, canonicalDir, scannedInventory, consistencyPolicy)
+          : undefined;
         const policyResult = consistencyPolicy && consistency
           ? directoryConsistencyPolicy(consistency, consistencyPolicy, canonicalDir, scanResult.errors, scannedInventory)
           : undefined;
+        const policyImpact = consistency && policyResult ? buildPolicyImpact(consistency, policyResult) : undefined;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const provenance = provenanceFor(rules);
@@ -1138,17 +1155,21 @@ program
             await stdout().writeLine(withHumanProvenance(coverageReport, noConfigurationFiles ? provenance : undefined));
           }
           if (consistencyRequested && consistency) await stdout().writeLine(formatConsistency(consistency));
+          if (peerGrouping) await stdout().writeLine(formatDirectoryGroupingAdvice(peerGrouping));
           if (policyResult) {
             const summary = policyResult.version === 2
               ? formatDirectoryPeerPolicy(policyResult)
               : formatConsistencyPolicy(policyResult);
             await stdout().writeLine(summary);
           }
+          if (policyImpact) await stdout().writeLine(formatDirectoryPolicyImpact(policyImpact));
         } else {
           // Combined JSON output with summary (default)
           const output = {
             ...(consistencyRequested && consistency && { consistency }),
+            ...(peerGrouping && { peerGrouping }),
             ...(policyResult && { consistencyPolicy: policyResult }),
+            ...(policyImpact && { policyImpact }),
             ...(coverage && { coverage }),
             ...(provenance && { provenance }),
             summary: {

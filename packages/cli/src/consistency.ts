@@ -3,6 +3,7 @@ import { relative, sep } from 'node:path';
 import {
   analyzeConsistency,
   analyzePeerPolicy,
+  comparePeerGroupings,
   consistencyLabels,
   displayConsistencyValue,
   evaluatePeerPolicy,
@@ -19,8 +20,10 @@ import {
   type ConsistencyReport,
   type ConsistencyDimension,
   type GroupingMethod,
+  type PeerGroupingAdvice,
   type PeerPolicy,
   type PeerPolicyResult,
+  type PolicyImpact,
 } from '@sentriflow/core';
 import { redactPaths } from './errorText';
 import { validateInputFilePath } from './security/pathValidator';
@@ -76,6 +79,22 @@ export function directoryConsistency(
   if (policy?.version === 2) return analyzePeerPolicy(devices, policy);
   const preferences: NoticePreferences = policy ? { [policy.vendor]: expectedNoticeModes(policy.expected) } : {};
   return analyzeConsistency(groupBy ? groupPeers(devices, { by: groupBy }) : devices, preferences);
+}
+
+export function directoryGroupingAdvice(
+  files: readonly FileResults[], root: string, inventory?: ScannedInventory, policy?: PolicyDocument,
+): PeerGroupingAdvice {
+  const devices = directoryPeers(files, root, inventory, false);
+  const grouping = policy?.version === 2 ? policy.grouping : undefined;
+  return comparePeerGroupings(devices, grouping?.members, grouping?.patterns);
+}
+
+export function formatDirectoryGroupingAdvice({ suggestion, comparisons }: PeerGroupingAdvice): string {
+  return [
+    `Peer grouping suggestion · ${suggestion} · based on capture metadata`,
+    ...comparisons.map(({ by, groups, comparable, insufficient, excluded }) =>
+      `  ${by} · ${groups} group${groups === 1 ? '' : 's'} · ${comparable} comparable · ${insufficient} in groups below three · ${excluded} excluded`),
+  ].join('\n');
 }
 
 function directoryPeers(
@@ -203,4 +222,14 @@ export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
     lines.push(`  Unassessed${detail.length ? ' · ' + detail.join(' · ') : ''} — ${label(reason)}`);
   }
   return lines.join('\n');
+}
+
+export function formatDirectoryPolicyImpact(impact: PolicyImpact): string {
+  const { status, exitCode, devices, matched, mismatched, unassessed, untargeted, gaps } = impact;
+  return [
+    `Policy impact · ${status} · policy exit code ${exitCode}`,
+    `  Targeted devices · ${devices} total · ${matched} matched · ${mismatched} mismatched · ${unassessed} unassessed`,
+    `  Untargeted devices · ${untargeted}`,
+    ...(gaps.length ? [`  Coverage gaps · ${gaps.length}`] : []),
+  ].join('\n');
 }

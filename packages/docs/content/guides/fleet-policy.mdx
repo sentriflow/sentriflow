@@ -1,0 +1,111 @@
+---
+title: "From Fleet Assessment to an Enforced Policy"
+description: "Review a sample network fleet in VS Code, approve NTP expectations by platform and site, and enforce the exported policy with SentriFlow in CI."
+---
+
+# From fleet assessment to an enforced policy
+
+Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.23.0 and CLI 0.30.0.
+
+## 1. Open the example fleet
+
+<a href="/examples/fleet-policy.zip" download>Download the example fleet and policy (ZIP)</a>
+
+[Install the SentriFlow extension](/vscode/installation/), extract the ZIP and open the extracted directory in a trusted local VS Code workspace. It contains the six saved captures in `fleet/` and a completed policy in `fleet-policy.json`. The configurations are synthetic and use documentation addresses.
+
+Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
+
+```bash
+npm install -g @sentriflow/cli@0.30.0
+sentriflow --version
+```
+
+| Directory | Platform | Declared NTP servers |
+| --- | --- | --- |
+| `fleet/campus/` | Cisco IOS, three switches | Two use `192.0.2.10`, one uses `192.0.2.11` |
+| `fleet/branch/` | Cisco IOS, two switches | Both use `192.0.2.20` |
+| `fleet/campus/` | Arista EOS, one switch | Uses `192.0.2.30` |
+
+## 2. Assess saved captures and group comparable devices
+
+1. Run **SentriFlow: Check Configuration Consistency** from the Command Palette, select **Choose a folder…**, and select `fleet/`. The initial review compares each platform independently.
+2. Open **Peer groups…**, set **Group by** to **Directory**, and check **Membership preview**. Verify the three campus IOS captures and two branch IOS captures have separate peer groups. The campus EOS capture remains in its own platform group. Choose **Apply grouping**.
+3. Select Cisco IOS and the `campus` peer group, then open **NTP servers**. Expand each variant and open a source line to verify the saved declaration. Two of three campus switches use `192.0.2.10`. The **Weak** badge describes that level of agreement. The branch switches agree with each other but have only two comparable captures. At least three comparable captures and more than half in agreement are required to establish a majority.
+
+Run the equivalent advisory comparison in the CLI. The scan also runs rules. In this exercise, `--fail-on never` keeps rule findings advisory, and `--no-config` makes the example independent of any local CLI configuration.
+
+```bash
+sentriflow --no-config -D ./fleet -R --peer-group-by directory --fail-on never -f human
+```
+
+Expect exit `0`. Under **NTP servers**, look for **2/3 agree** for campus IOS and **insufficient evidence** for branch IOS and campus EOS. Choose groups based on shared design intent. A grouping suggestion uses metadata and group sizes, so it may favor a broader group when several groups are small.
+
+## 3. Approve settings and preview policy impact
+
+For this exercise, the network design specifies `192.0.2.11` as the IOS default and `192.0.2.20` for branch IOS. The campus majority still points at the old server. A majority describes deployed configuration. A change record, approved design or service owner can tell you which values the devices should use. Even unanimous agreement can preserve an obsolete setting.
+
+1. In the `campus` IOS group, under **NTP servers**, set **Edit expectations for** to **Platform default**. On the `192.0.2.11` variant, choose **Set platform default**. The observed minority becomes the approved default.
+2. Select the `branch` IOS group. Set **Edit expectations for** to **This peer group** and choose **Set group override** on the `192.0.2.20` variant. The override replaces the entire default NTP set for the branch. Leave EOS and other settings without expectations for this exercise.
+3. Choose **Export policy (JSON)…**, then **Current platform defaults and group overrides**. The alternative **Fill gaps using each peer group’s majority** proposes values for settings without an effective expectation. Review those proposals against the design before saving.
+4. In the preview, expect **Mismatch** and policy exit `1`. The three matches are `campus-access-03` and the two branch switches. The two differences are `campus-access-01` and `campus-access-02`. The EOS device is untargeted. Expand the campus NTP differences to inspect the source lines. Choose **Save as…** and save `reviewed-policy.json` beside `fleet/`.
+
+The export is a version 2 policy. Its directory grouping, IOS platform default and branch override should match the completed example policy, `fleet-policy.json`. For a CLI-only run, use `./fleet-policy.json` in place of `./reviewed-policy.json` below.
+
+## 4. Export assessment evidence
+
+In VS Code, choose **Export report…**, then **Complete assessment** to include both rule findings and fleet evidence. Choose **Internal** to retain values and source references for the engineering team. Save an HTML report or Excel workbook outside `fleet/`. Start with **Fleet consistency** in HTML or **Fleet Summary** in Excel. Check **Device Exceptions** in Excel for devices that differ from their expected settings.
+
+To write both formats with the CLI, choose a fresh output path. The command writes `review/assessment.html` and `review/assessment.xlsx`. It exits `1` because the policy detects two mismatches.
+
+```bash
+sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json --fail-on never --report ./review --report-scope complete --report-format html,xlsx -f human
+```
+
+## 5. Enforce the approved policy in CI
+
+Use the same scan root and policy that you reviewed. With a version 2 policy, the CLI reads the grouping from the policy. Use `-R` to discover the captures in both site directories.
+
+```bash
+sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json --fail-on never -f json > policy-impact.json
+```
+
+The initial run exits `1`. The JSON `policyImpact` reports `status: "mismatch"`, five targeted devices, three matches, two mismatches, zero unassessed devices, one untargeted device and no coverage gaps. Its rows identify the affected group and setting. Use the process exit code to gate CI.
+
+| Exit | What it means in this exercise | How to reproduce it |
+| --- | --- | --- |
+| `1` | Two captures differ from the policy. | Run against the original sample fleet. |
+| `0` | All five targeted devices match. | Change the NTP server in both `fleet/campus/campus-access-01.cfg` and `fleet/campus/campus-access-02.cfg` to `192.0.2.11`, then rerun with the same policy. |
+| `2` | The policy requires a branch group but its captures are unavailable. | Temporarily move `fleet/branch` outside `fleet/` and rerun, then move it back. Check `policyImpact.gaps` for the missing group. |
+
+On a real fleet, investigate discrepancies, make approved changes through your normal process and collect new captures. For per-device coverage, supply a [device inventory](/cli/commands/#device-inventory-coverage). This example targets groups by directory, so a missing individual capture may leave an otherwise assessable group.
+
+For GitHub Actions, put the reviewed policy and captures in their tested paths in a repository where they can be stored, and add this workflow as `.github/workflows/fleet-policy.yml`. The check fails on either a mismatch or incomplete coverage. The JSON remains available as a workflow artifact after a failed check.
+
+```yaml
+name: Fleet policy
+on: [pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  fleet-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm install -g @sentriflow/cli@0.30.0
+      - name: Enforce reviewed fleet policy
+        run: |
+          sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \
+            --fail-on never -f json > policy-impact.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: policy-impact
+          path: policy-impact.json
+```
+
+Production captures, internal reports and exact policy values can contain sensitive network details. Keep the files and CI artifacts in systems with appropriate access controls. [VS Code export options](/vscode/consistency/#export-a-consistency-report) · [CLI policy reference](/cli/commands/#enforce-approved-settings)
