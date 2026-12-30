@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-30
+
 ### Added
 
 - Compare peer grouping coverage, classify majority strength and compute policy impact and evidence from a version 1 or 2 evaluation.

@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "grouping": { "by": "directory" },
+  "platforms": {
+    "cisco-ios": {
+      "expected": { "ntp": ["192.0.2.11"] },
+      "groups": { "branch": { "ntp": ["192.0.2.20"] } }
+    }
+  }
+}

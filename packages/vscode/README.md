@@ -17,6 +17,7 @@ Follow the on-screen steps in these silent walkthroughs of sample Cisco IOS conf
 - [Fix a Telnet finding (14 seconds)](https://docs.sentriflow.com.au/vscode-demos/fix-telnet.mp4). Jump from **Problems** to the affected line and allow only SSH.
 - [Turn a folder scan into a report (23 seconds)](https://docs.sentriflow.com.au/vscode-demos/folder-report.mp4). Scan three files in **Explorer** and export an executive HTML report.
 - [Sanitise a configuration (18 seconds)](https://docs.sentriflow.com.au/vscode-demos/sanitise-copy.mp4). Create a separate copy and review the replacements before sharing.
+- [Preview a fleet policy (23 seconds)](#preview-a-fleet-policy). Group device configurations and check what the proposed policy would flag in CI.
 
 ## Getting started
 
@@ -82,6 +83,16 @@ Choose **Internal** for named evidence, **Anonymised** for aliases shared across
 In internal fleet evidence, **Device** shows the configured hostname when the capture has one clear declaration. Otherwise it shows the filename, including the extension. **Source file** keeps the relative path where available. Files with the same hostname still count separately.
 
 To migrate from the private preview, import your exported JSON in a release that supports your policy version, choose the original folder roots or original set of files, and use **Remember for this exact selection**. Export from the preview first if your expectations are still only in an open review. See [Configuration consistency](https://docs.sentriflow.com.au/vscode/consistency/).
+
+### Preview a fleet policy
+
+[![SentriFlow compares peer grouping methods, shows NTP coverage and agreement, and previews the policy-only CLI result.](https://www.sentriflow.com.au/vscode-demos/fleet-policy-preview.gif)](https://docs.sentriflow.com.au/guides/fleet-policy/)
+
+1. Compare grouping methods on 404 sample captures. Grouping by **Site and role** yields 12 peer groups and keeps all 404 devices in groups of at least three. Check the membership preview before applying the grouping.
+2. Check coverage and agreement separately. SentriFlow compares NTP on all 33 devices in the Melbourne Arista EOS leaf group. Only 22 agree on the most common setting. Review whether that value is appropriate before approving an expectation.
+3. Preview **Fill gaps using each peer group’s majority** under **Export policy (JSON)…**. The policy targets 404 devices, with 270 matching and 134 differing. The policy-only CLI preview shows exit code 1. Expand the differences to open the relevant configuration lines and review any weak majorities before saving.
+
+[View the policy impact screenshot](https://www.sentriflow.com.au/vscode-demos/fleet-policy-still.png) · [Follow the fleet policy tutorial](https://docs.sentriflow.com.au/guides/fleet-policy/)
 
 ## Share a sanitised configuration
 

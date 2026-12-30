@@ -95,27 +95,42 @@ const jsonLd = [
 
 <section class="section" id="configuration-consistency" aria-labelledby="consistency-h"><div class="wrap">
   <div class="section-head">
-    <h2 id="consistency-h">Find differences across device configurations</h2>
-    <p class="lede">Compare declared endpoints and management settings within peer groups on each supported platform. Review differences in notices, SSH, AAA methods, session timeouts and SNMP security. Cisco IOS and IOS XE also include inbound VTY ACLs.</p>
+    <h2 id="consistency-h">Compare fleet settings and preview policy impact</h2>
+    <p class="lede">Find differences in saved configurations across sites and roles. Review peer agreement and source evidence, then see which devices would match or differ before you put an approved policy in CI.</p>
   </div>
   <div class="split">
     <div class="file fleet-example">
-      <div class="file-head" id="fleet-example-title">Example · Access switches</div>
+      <div class="file-head">
+        <span class="file-name" id="fleet-example-title">NTP policy for access switches</span>
+        <span class="file-meta">Cisco IOS / IOS XE</span>
+      </div>
+      <div class="fleet-expectation">
+        <p><strong>Weak agreement.</strong> Two of three switches use <code>192.0.2.10</code>.</p>
+        <p><strong>Approved NTP server.</strong> The network team chooses <code>192.0.2.11</code>.</p>
+      </div>
       <table aria-labelledby="fleet-example-title">
-        <thead><tr><th scope="col">Device</th><th scope="col">NTP server</th><th scope="col">Peer comparison</th></tr></thead>
+        <thead><tr><th scope="col">Device</th><th scope="col">Observed server</th><th scope="col">Policy result</th></tr></thead>
         <tbody>
-          <tr><th scope="row">access-01</th><td><code>192.0.2.10</code></td><td>Majority</td></tr>
-          <tr><th scope="row">access-02</th><td><code>192.0.2.10</code></td><td>Majority</td></tr>
-          <tr><th scope="row">access-03</th><td><code>192.0.2.11</code></td><td><strong>Outlier</strong></td></tr>
+          <tr><th scope="row">access-01</th><td><code>192.0.2.10</code></td><td><span class="fleet-result fleet-result-differs">Differs</span></td></tr>
+          <tr><th scope="row">access-02</th><td><code>192.0.2.10</code></td><td><span class="fleet-result fleet-result-differs">Differs</span></td></tr>
+          <tr><th scope="row">access-03</th><td><code>192.0.2.11</code></td><td><span class="fleet-result fleet-result-matches">Matches</span></td></tr>
         </tbody>
       </table>
+      <div class="fleet-summary">
+        <strong>1 match · 2 differ</strong>
+        <span class="file-meta">Policy exit code <code>1</code></span>
+      </div>
     </div>
     <div class="way">
-      <h3>Review the evidence locally</h3>
-      <p>Open <strong>Consistency</strong> in the SentriFlow sidebar. Inspect each observed set and follow evidence to the source. In a trusted local workspace, compare notice variants side by side. Export an HTML or Excel report or save platform defaults and peer-group overrides as a JSON policy to enforce in CI.</p>
+      <h3>From peer review to a CI check</h3>
+      <p>Open <strong>Consistency</strong> in VS Code to group saved captures, compare settings and follow differences to their source lines. Use peer agreement as evidence when deciding what to approve.</p>
+      <p>Preview a JSON policy to see its effect on individual devices and identify gaps in coverage. Save the approved platform defaults and group overrides, then enforce them with the CLI in CI.</p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href={links.docsConsistency}>VS Code walkthrough</a>
-        <a class="btn btn-quiet" href={links.docsConsistencyCli}>CLI guide</a>
+        <a class="btn btn-primary" href={links.docsFleetPolicy}>Follow the fleet policy tutorial</a>
+      </div>
+      <div class="demo-links fleet-reference">
+        <a href={links.docsConsistency}>VS Code guide</a>
+        <a href={links.docsConsistencyCli}>CLI reference</a>
       </div>
     </div>
   </div>

@@ -11,7 +11,9 @@
     "generate-sitemap": "bun run scripts/generate-sitemap.ts",
     "check:head": "bun run scripts/check-head.ts",
     "check:search": "bun run scripts/check-search.ts",
-    "prebuild": "bun run generate-sitemap"
+    "predev": "bun run generate:examples",
+    "generate:examples": "bun run scripts/generate-fleet-example.ts",
+    "prebuild": "bun run generate-sitemap && bun run generate:examples"
   },
   "dependencies": {
     "@sentriflow/core": "workspace:*",
@@ -34,6 +36,7 @@
     "@types/node": "^25.0.8",
     "@types/react": "^19.0.0",
     "autoprefixer": "^10.0.0",
+    "fflate": "0.8.3",
     "pagefind": "1.6.0",
     "postcss": "^8.0.0",
     "tailwindcss": "^4.0.0",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0]
+
 ### Added
 
 - Compare grouping methods and check majority strength. Preview policy outcomes, navigate to evidence and revise expectations before export. Weak majorities filled automatically require acknowledgement.

@@ -638,6 +638,17 @@ describe('playground page (plan 1b Task 4)', () => {
 });
 
 describe('home page', () => {
+  test('the fleet example distinguishes peer agreement from approved policy', () => {
+    const html = read('index.html');
+    const section = between(html, /<section[^>]*id="configuration-consistency"/, '</section>');
+    expect(html).toContain('href="#configuration-consistency"');
+    expect(section).toContain('Two of three switches use <code>192.0.2.10</code>');
+    expect(section).toContain('The network team chooses <code>192.0.2.11</code>');
+    expect(section).toContain('1 match · 2 differ');
+    expect(section).toContain('Policy exit code <code>1</code>');
+    expect(section).toContain('<a class="btn btn-primary" href="https://docs.sentriflow.com.au/guides/fleet-policy/">Follow the fleet policy tutorial</a>');
+  });
+
   test('canonical tag and a single h1 with the headline', () => {
     const html = read('index.html');
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/">`);
