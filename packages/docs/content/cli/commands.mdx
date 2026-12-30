@@ -101,8 +101,8 @@ The report describes configuration exports. It cannot establish live reachabilit
 
 {/* rule-sample:start */}
 ```text
-SentriFlow CLI    0.14.0
-@sentriflow/core  0.14.0
+SentriFlow CLI    0.31.0
+@sentriflow/core  0.31.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -431,7 +431,8 @@ Only the current working directory is searched; parent directories and the scann
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
 | `--consistency` | Compare declared settings by platform, with optional inventory peer groups | Off |
 | `--peer-group-by <method>` | Select peer membership and enable the advisory comparison | Platform or existing inventory groups |
-| `--consistency-policy <file>` | Enforce a version 1 or version 2 JSON policy and include the advisory comparison | Off |
+| `--validate-policy <file>` | Check a version 1, 2 or 3 policy without scanning captures | Off |
+| `--consistency-policy <file>` | Enforce a version 1, 2 or 3 JSON policy and include the advisory comparison | Off |
 | `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
 | `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
@@ -626,9 +627,27 @@ In internal fleet evidence, **Device** shows the configured hostname when the ca
 
 The selected `--report-audience` applies to both parts of the report. Internal reports include capture labels, values and source lines where available. Anonymised reports retain device-level evidence with aliases for capture and group labels and for observed and expected value sets. Executive reports show aggregate results and include only **Fleet Summary** for the fleet portion of the workbook.
 
+#### Validate a policy
+
+CLI 0.31.0 and later can check version 1, 2 and 3 policies before a scan.
+
+```bash
+sentriflow --validate-policy ./policies/fleet.json -f human
+sentriflow --validate-policy ./policies/fleet.json -f json
+```
+
+Run this command from the policy directory or a parent directory. Use `--allow-external` for a policy outside the working directory. Standalone validation reads the policy without discovering captures, loading scan configuration or running plugins. It accepts human or JSON output. Use a separate command for a directory scan.
+
+The check rejects unsupported settings, conflicting requirements for the same scope and contradictory combinations such as incompatible RouterOS login and authorization settings. A redundant group override is a warning because it can intentionally preserve a value when the default changes.
+
+- Exit `0` means there are no policy errors. Warnings can still be present.
+- Exit `2` means the policy could not be read, parsed or validated, or the command was invalid. File, syntax and schema errors are reported on standard error. After parsing, JSON includes `policyValidation.valid`, `errors`, `warnings` and `diagnostics`. Each diagnostic includes a severity, code, message and the relevant scope where available.
+
+A directory scan with `--consistency-policy` checks for policy errors before scanning. Its JSON adds capture-aware warnings in `policyValidation`, including missing groups, unassessed settings and incomplete VTY coverage. See `policyImpact` for actual mismatches and gaps. Warnings alone do not change the exit code. A valid policy can still return exit `1` for mismatches or `2` for incomplete coverage.
+
 #### Enforce approved settings
 
-Use `--consistency-policy` to check captures against approved settings. Version 1 covers one platform. Version 2 can cover several platforms and their peer groups in one scan.
+Use `--consistency-policy` to check captures against approved settings. Version 1 covers one platform. Version 2 can cover several platforms and their peer groups in one scan. Version 3 adds an explicit hierarchy down to individual devices.
 
 ##### Version 1 policy
 
@@ -694,9 +713,40 @@ Each expectation uses the same normalized values as version 1. The CLI applies n
 
 Optional `grouping.members` embeds an exact capture selection. Each entry contains a unique `path` relative to the scan root and optional `peerGroup`, `site` and `role`. Use normalized slash-separated paths such as `branches/lab/lab-01.cfg`. Each listed capture must be present and each selected capture must match a unique member. A member’s explicit metadata must agree with any corresponding CLI inventory fields, and missing metadata in a member leaves that field unset for grouping. An excluded or missing capture, an unavailable platform or group targeted by the policy, or an unassessed expected setting makes coverage incomplete.
 
+##### Version 3 policy hierarchy
+
+Version 3 policies use **Global → Vendor → Site → Role → Device** inheritance with an explicit inventory. The most specific rule that defines a setting supplies its whole set of values. Rule order has no effect. An empty array requires absence. Remove the setting to inherit, and remove the rule if it has no settings left.
+
+```json
+{
+  "version": 3,
+  "members": [
+    { "vendor": "cisco-ios", "site": "sydney", "role": "access", "path": "sydney/sw1.cfg" },
+    { "vendor": "cisco-ios", "site": "sydney", "role": "access", "path": "sydney/sw2.cfg" },
+    { "vendor": "juniper-junos", "site": "sydney", "role": "edge", "path": "sydney/r1.cfg" }
+  ],
+  "rules": [
+    { "expected": { "ntp": ["192.0.2.10"], "dns": ["192.0.2.53"] } },
+    { "vendor": "cisco-ios", "expected": { "ntp": ["192.0.2.11"] } },
+    { "vendor": "cisco-ios", "site": "sydney", "expected": { "syslog": ["192.0.2.20"] } },
+    { "vendor": "cisco-ios", "site": "sydney", "role": "access", "expected": { "dns": ["192.0.2.54"] } },
+    { "vendor": "cisco-ios", "site": "sydney", "role": "access", "path": "sydney/sw1.cfg", "expected": { "dns": [] } }
+  ]
+}
+```
+
+Both switches use Vendor NTP and Site syslog. The Role requires DNS `192.0.2.54` on `sw2.cfg`. The Device rule requires no explicit DNS on `sw1.cfg`. The Junos router inherits Global NTP and DNS. No syslog requirement applies to it.
+
+- List each capture once with its platform ID, site, role and exact slash-separated path relative to `-D`. Labels and paths are case-sensitive.
+- Each rule must match a member. Selectors start at Vendor and cannot skip levels. Use at most one rule per selector. A Global rule has only `expected`, with values valid for every platform in the inventory.
+- Keep policy files outside the capture root. Missing, unexpected, duplicate or conflicting captures make coverage incomplete even if `rules` is empty. An optional CLI inventory must list the same paths and agree on any supplied site and role. Omit `--peer-group-by` or use `inventory`.
+- Validate first with `sentriflow --validate-policy ./policy.json`. Scan with `sentriflow --no-config -D ./fleet -R --consistency-policy ./policy.json --fail-on never -f json`. Standalone validation checks the policy structure and rules. The scan also checks the captures.
+
+The JSON result includes `consistencyPolicy.members`, `rules` and `checks`. Each effective check includes `vendor`, `path`, `dimension`, `expected` and `hierarchyScope`. The last field names the winning level. A device can have several checks. Count devices with `policyImpact`.
+
 ##### Policy results and exit codes
 
-JSON adds `consistencyPolicy` with `status`, `mismatches` and `unassessed`. Version 1 includes `vendor` and `expected`. Version 2 includes `grouping` and `platforms`, and identifies the vendor on result rows when known. The report includes device IDs, observed settings and source lines when available. Both versions also emit `policyImpact`. The human output summarizes the same policy outcome and device counts.
+JSON adds `consistencyPolicy` with `status`, `mismatches` and `unassessed`. Version 1 includes `vendor` and `expected`. Version 2 includes `grouping` and `platforms`, and identifies the vendor on result rows when known. The report includes device IDs, observed settings and source lines when available. All three versions emit `policyImpact`. The human output summarizes the same policy outcome and device counts.
 
 In `policyImpact`, `devices` counts targeted eligible devices. Each counts once in `matched`, `mismatched` or `unassessed`. A device counts as unassessed if any targeted setting is unassessed, otherwise it counts as mismatched if any setting differs. `untargeted` counts eligible devices outside the effective expectations. The `rows` break down outcomes by vendor, group and dimension. The `gaps` list coverage findings outside individual settings, such as a missing capture or expected peer group.
 

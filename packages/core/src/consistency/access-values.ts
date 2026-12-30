@@ -1,8 +1,19 @@
-const cipherNames = /^(?:aes(?:128|192|256)-(?:cbc|ctr|gcm(?:@openssh\.com)?)|chacha20-poly1305(?:@openssh\.com)?|3des-(?:cbc|ctr)|blowfish-cbc|cast128-cbc|arcfour(?:128|256)?|rijndael-cbc@lysator\.liu\.se|des-cbc)$/;
-const macNames = /^(?:hmac-(?:md5(?:-96)?|sha1(?:-96)?|sha2-(?:256|512)|sha(?:256|512)|ripemd160)(?:-etm@openssh\.com|@openssh\.com)?|umac-(?:64|128)(?:-etm)?@openssh\.com)$/;
+/** Recognized names for both capture parsing and policy controls. These include legacy algorithms. */
+export const sshCipherNames: readonly string[] = Object.freeze([
+  ...[128, 192, 256].flatMap(bits => ['cbc', 'ctr', 'gcm', 'gcm@openssh.com'].map(mode => `aes${bits}-${mode}`)),
+  'chacha20-poly1305', 'chacha20-poly1305@openssh.com', '3des-cbc', '3des-ctr', 'blowfish-cbc', 'cast128-cbc',
+  'arcfour', 'arcfour128', 'arcfour256', 'rijndael-cbc@lysator.liu.se', 'des-cbc',
+]);
+export const sshMacNames: readonly string[] = Object.freeze([
+  ...['md5', 'md5-96', 'sha1', 'sha1-96', 'sha2-256', 'sha2-512', 'sha256', 'sha512', 'ripemd160']
+    .flatMap(name => ['', '-etm@openssh.com', '@openssh.com'].map(suffix => `hmac-${name}${suffix}`)),
+  'umac-64@openssh.com', 'umac-64-etm@openssh.com', 'umac-128@openssh.com', 'umac-128-etm@openssh.com',
+]);
 
-export const sshCipherName = (value: string): boolean => cipherNames.test(value);
-export const sshMacName = (value: string): boolean => macNames.test(value);
+const ciphers = new Set(sshCipherNames);
+const macs = new Set(sshMacNames);
+export const sshCipherName = (value: string): boolean => ciphers.has(value);
+export const sshMacName = (value: string): boolean => macs.has(value);
 
 /** The closing quote is needed to verify the rest of the CLI statement. */
 export function quotedNotice(source: string, start: number, escapes: 'junos' | 'fortios'): { body: string; end: number } | undefined {

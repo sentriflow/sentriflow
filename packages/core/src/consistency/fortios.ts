@@ -2,7 +2,7 @@ import type { ConfigDocument } from '../engine/document';
 import { hasControlChar } from '../parser/controlChars';
 import type { ConfigNode } from '../types/ConfigNode';
 import { quotedNotice, sshCipherName, sshMacName } from './access-values';
-import { host, identifier, ipAddress, numberIn } from './endpoints';
+import { host, identifier, ipAddress, numberIn, unspecifiedAddress } from './endpoints';
 import type { FleetEvidence } from './evidence';
 import type { ConsistencyDimension } from './types';
 
@@ -13,7 +13,14 @@ type Field = { node: ConfigNode; value?: string };
 
 const hostnamePattern = /^[a-z\d](?:[a-z\d._-]{0,61}[a-z\d])?$/i;
 const resetVerbs = /^(unset|append|unselect|clear|delete|purge|rename)$/;
-const unspecifiedAddress = (address: string) => address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0';
+const dnsFields = ['primary', 'secondary', 'alt-primary', 'alt-secondary', 'ip6-primary', 'ip6-secondary'];
+const syslogSections = ['', '2', '3', '4'].map(suffix => `log syslogd${suffix} setting`);
+export const fortiosEndpointLimits = {
+  ipv4: dnsFields.filter(key => !key.startsWith('ip6')).length,
+  ipv6: dnsFields.filter(key => key.startsWith('ip6')).length,
+  syslog: syslogSections.length,
+};
+
 const adminDisclaimer = new Map<string, 'loginBanner' | 'execBanner'>([
   ['system replacemsg admin pre_admin-disclaimer-text', 'loginBanner'],
   ['system replacemsg admin post_admin-disclaimer-text', 'execBanner'],
@@ -220,7 +227,7 @@ export function extractFortios(document: ConfigDocument, evidence: FleetEvidence
       else ambiguousGlobalSettings = true;
       continue;
     }
-    if (!/^(system (?:global|dns|ntp)|log syslogd[2-4]? setting|user (?:radius|tacacs\+))$/.test(block.name)) {
+    if (!syslogSections.includes(block.name) && !/^(system (?:global|dns|ntp)|user (?:radius|tacacs\+))$/.test(block.name)) {
       if (dimension) evidence.issue(dimension, 'Unsupported FortiOS setting section.', block.node);
       else ambiguousGlobalSettings = true;
       continue;
@@ -248,7 +255,7 @@ export function extractFortios(document: ConfigDocument, evidence: FleetEvidence
     if (name === 'system dns') {
       const issue = issueFor('dns');
       for (const nested of block.blocks) issue('Unsupported nested FortiOS DNS settings.', nested.node);
-      for (const key of ['primary', 'secondary', 'alt-primary', 'alt-secondary', 'ip6-primary', 'ip6-secondary']) {
+      for (const key of dnsFields) {
         const ipv6 = key.startsWith('ip6');
         const address = field(block, [key], issue, (value) => {
           const normalized = ipAddress(value);

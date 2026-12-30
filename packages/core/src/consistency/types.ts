@@ -102,6 +102,8 @@ export type ConsistencyProfile = Record<LegacyDimension, ConsistencyObservation 
 };
 
 export interface ConsistencyDevice {
+  /** A confident detection that conflicts with a manual override. Hierarchies require platform agreement. */
+  conflictingVendor?: string;
   deviceId: string;
   group?: string;
   /** Root-relative path, independent of the display device ID. */
@@ -157,7 +159,7 @@ export interface ConsistencyGroup {
 
 export interface ConsistencyReport {
   groups: ConsistencyGroup[];
-  excluded: { deviceId: string; reason: string }[];
+  excluded: { deviceId: string; reason: string; group?: string; vendor?: string }[];
 }
 
 /** All-absent access settings are informational unless the engineer sets an expectation. */

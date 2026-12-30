@@ -87,8 +87,10 @@ function scope(fleet: FleetReport): string {
 
 function policy(fleet: FleetReport): string {
   const detail = fleet.expectedSettings
-    ? `${quantity(fleet.expectedSettings, fleet.groupScopedPolicy ? 'group-level expectation' : 'expected setting')}${fleet.policyStatus === 'Incomplete' ? ' · some evidence was unavailable' : ''}`
-    : 'Peer agreement is advisory.';
+    ? `${quantity(fleet.expectedSettings, fleet.hierarchyPolicy ? 'device setting' : fleet.groupScopedPolicy ? 'group-level expectation' : 'expected setting')}${fleet.policyStatus === 'Incomplete' ? ' · some evidence was unavailable' : ''}`
+    : fleet.hierarchyPolicy
+      ? fleet.policyStatus === 'Incomplete' ? 'Some policy member evidence was unavailable.' : 'All policy members have eligible captures.'
+      : 'Peer agreement is advisory.';
   return `<p class="fleet-policy"><strong>Policy comparison</strong> ${badge(fleet.policyStatus)} <span>${detail}</span></p>`;
 }
 

@@ -3,6 +3,7 @@ import {
   groupPeers, groupingMethods, validGroupLabel, validHostnamePattern, validMemberPath,
   type GroupingMethod, type PeerGrouping, type PeerMember,
 } from './grouping';
+import { compileHierarchy, hierarchyLayerResolver, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
 import { noticeModeFor } from './notices';
 import {
   ConsistencyPolicyError, evaluateConsistencyPolicy, isRecord, parseExpected, parsePlatformDocument,
@@ -17,17 +18,16 @@ import {
 
 type Expected = ConsistencyPolicy['expected'];
 
-export interface PeerPolicy {
-  version: 2;
+export type PeerPolicy = ({ version: 2 } | HierarchyPolicy) & {
   grouping: PeerGrouping;
   platforms: Partial<Record<ConsistencyVendor, { expected: Expected; groups: Record<string, Expected> }>>;
-}
+};
 
-export interface PeerPolicyResult extends PeerPolicy {
+export type PeerPolicyResult = PeerPolicy & {
   status: ConsistencyPolicyResult['status'];
-  mismatches: (ConsistencyPolicyMismatch & { vendor: ConsistencyVendor })[];
-  unassessed: (ConsistencyPolicyUnassessed & { vendor?: string })[];
-}
+  mismatches: (ConsistencyPolicyMismatch & { vendor: ConsistencyVendor; hierarchyScope?: HierarchyScope })[];
+  unassessed: (ConsistencyPolicyUnassessed & { vendor?: string; hierarchyScope?: HierarchyScope })[];
+};
 
 function hasOnly(input: Record<string, unknown>, keys: readonly string[]): boolean {
   return Object.keys(input).every(key => keys.includes(key));
@@ -107,6 +107,10 @@ export function parsePeerGrouping(input: unknown): PeerGrouping {
 }
 
 function parsePeerDocument(source: string, input: unknown): PeerPolicy {
+  if (isRecord(input) && input.version === 3) {
+    rejectDuplicateKeys(source);
+    return compileHierarchy(input);
+  }
   if (!isRecord(input) || !hasOnly(input, ['version', 'grouping', 'platforms']) || input.version !== 2) {
     throw new ConsistencyPolicyError('Peer policy must specify version 2, grouping and platforms');
   }
@@ -145,7 +149,16 @@ export function parsePeerPolicy(json: string): PeerPolicy {
 
 export function parsePolicyDocument(json: string): ConsistencyPolicy | PeerPolicy {
   const { source, document } = readPolicyJson(json);
-  return isRecord(document) && document.version === 2 ? parsePeerDocument(source, document) : parsePlatformDocument(source, document);
+  return isRecord(document) && (document.version === 2 || document.version === 3)
+    ? parsePeerDocument(source, document) : parsePlatformDocument(source, document);
+}
+
+export function serializePolicyDocument(document: ConsistencyPolicy | PeerPolicy, space?: number): string {
+  if (document.version === 3) {
+    const { version, members, rules } = document;
+    return JSON.stringify({ version, members, rules }, null, space);
+  }
+  return JSON.stringify(document, null, space);
 }
 
 export function effectivePeerExpected(policy: PeerPolicy, vendor: ConsistencyVendor, group: string): Expected {
@@ -159,7 +172,8 @@ export function analyzePeerPolicy(
   policy: PeerPolicy,
   preferences?: (vendor: ConsistencyVendor, group: string) => NoticeModes | undefined,
 ): ConsistencyReport {
-  return analyzeConsistency(groupPeers(devices, policy.grouping), (vendor, group) => {
+  const inputs = policy.version === 3 ? groupHierarchyCaptures(devices, policy) : groupPeers(devices, policy.grouping);
+  const report = analyzeConsistency(inputs, (vendor, group) => {
     if (!isConsistencyVendor(vendor)) return undefined;
     const modes = { ...preferences?.(vendor, group) };
     for (const [dimension, values] of Object.entries(effectivePeerExpected(policy, vendor, group))) {
@@ -167,6 +181,46 @@ export function analyzePeerPolicy(
     }
     return modes;
   });
+  if (policy.version === 3) {
+    const targets = new Map(inputs.map(({ deviceId, group, vendor }) => [deviceId, { group, vendor }]));
+    report.excluded = report.excluded.map(entry => entry.reason === 'duplicate device ID'
+      ? entry : { ...entry, ...targets.get(entry.deviceId) });
+  }
+  return report;
+}
+
+function groupHierarchyCaptures(devices: readonly ConsistencyDevice[], policy: HierarchyPolicy): ConsistencyDevice[] {
+  const members = new Map(policy.members.map(member => [member.path, member]));
+  const counts = new Map<string, number>();
+  const usedIds = new Set<string>();
+  for (const { path, deviceId } of devices) {
+    usedIds.add(deviceId);
+    if (path !== undefined) counts.set(path, (counts.get(path) ?? 0) + 1);
+  }
+  const grouped = devices.map((device): ConsistencyDevice => {
+    const { path, vendor, profile, site, role } = device;
+    const member = path === undefined ? undefined : members.get(path);
+    const copy = { ...device, group: member?.path };
+    if (member) copy.vendor = member.vendor;
+    if (!member || counts.get(member.path) !== 1) {
+      copy.excluded = 'capture does not match a unique configured hierarchy member';
+    } else if (device.conflictingVendor) {
+      copy.excluded = 'detected capture platform conflicts with the selected vendor';
+    } else if (vendor !== member.vendor || !profile) {
+      copy.excluded = device.excluded ?? 'capture platform does not match the configured hierarchy member';
+    } else if ((site !== undefined && site !== member.site) || (role !== undefined && role !== member.role)) {
+      copy.excluded = 'capture site or role does not match the configured hierarchy member';
+    }
+    return copy;
+  });
+  for (const { path, vendor } of policy.members) {
+    if (counts.has(path)) continue;
+    let deviceId = path;
+    for (let suffix = 1; usedIds.has(deviceId); suffix++) deviceId = `${path} (missing member ${suffix})`;
+    usedIds.add(deviceId);
+    grouped.push({ deviceId, group: path, vendor, excluded: 'configured hierarchy member is missing from the captures' });
+  }
+  return grouped;
 }
 
 /** Compare each vendor and peer group against its effective expectations. */
@@ -174,6 +228,8 @@ export function evaluatePeerPolicy(report: ConsistencyReport, policy: PeerPolicy
   const mismatches: PeerPolicyResult['mismatches'] = [];
   const unassessed: PeerPolicyResult['unassessed'] = report.excluded.map(entry => ({ ...entry, lines: [] }));
   const assessed = new Map<ConsistencyVendor, Set<string>>();
+  const hierarchyMembers = policy.version === 3 ? new Map(policy.members.map(member => [member.path, member])) : undefined;
+  const resolveLayers = policy.version === 3 ? hierarchyLayerResolver(policy) : undefined;
   for (const group of report.groups) {
     const { vendor } = group;
     if (!isConsistencyVendor(vendor)) {
@@ -181,15 +237,26 @@ export function evaluatePeerPolicy(report: ConsistencyReport, policy: PeerPolicy
       continue;
     }
     if (group.devices === 0) continue;
+    const member = hierarchyMembers?.get(group.group);
+    if (hierarchyMembers && (member?.vendor !== vendor || group.devices !== 1)) {
+      unassessed.push({ group: group.group, vendor, reason: 'group does not match a unique configured hierarchy member', lines: [] });
+      continue;
+    }
     const seen = assessed.get(vendor) ?? new Set<string>();
     seen.add(group.group);
     assessed.set(vendor, seen);
     const expected = effectivePeerExpected(policy, vendor, group.group);
     if (!Object.keys(expected).length) continue;
     const result = evaluateConsistencyPolicy({ groups: [group], excluded: [] }, { version: 1, vendor, expected });
-    for (const entry of result.mismatches) mismatches.push({ ...entry, vendor });
-    for (const entry of result.unassessed) unassessed.push({ ...entry, vendor });
+    const layers = member && resolveLayers?.(member);
+    const provenance = (dimension?: ConsistencyPolicyMismatch['dimension']) => {
+      const layer = dimension && layers?.findLast(({ expected }) => Object.hasOwn(expected, dimension));
+      return layer ? { hierarchyScope: layer.scope } : {};
+    };
+    for (const entry of result.mismatches) mismatches.push({ ...entry, vendor, ...provenance(entry.dimension) });
+    for (const entry of result.unassessed) unassessed.push({ ...entry, vendor, ...provenance(entry.dimension) });
   }
+  const coveredHierarchyGaps = new Set(report.excluded.filter(entry => entry.group !== undefined).map(entry => entry.group));
   for (const vendor of Object.keys(consistencyVendors) as ConsistencyVendor[]) {
     const platform = policy.platforms[vendor];
     if (!platform) continue;
@@ -198,7 +265,10 @@ export function evaluatePeerPolicy(report: ConsistencyReport, policy: PeerPolicy
       unassessed.push({ vendor, reason: 'no eligible captures for the expected platform', lines: [] });
     }
     for (const group of Object.keys(platform.groups)) {
-      if (!seen?.has(group)) unassessed.push({ group, vendor, reason: 'no eligible captures for the expected peer group', lines: [] });
+      if (!seen?.has(group) && (!hierarchyMembers || !coveredHierarchyGaps.has(group))) {
+        const reason = hierarchyMembers ? 'no eligible capture for the configured hierarchy member' : 'no eligible captures for the expected peer group';
+        unassessed.push({ group, vendor, reason, lines: [] });
+      }
     }
   }
   const status = unassessed.length ? 'incomplete' : mismatches.length ? 'mismatch' : 'pass';

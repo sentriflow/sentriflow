@@ -2,7 +2,7 @@
   "name": "sentriflow",
   "private": true,
   "type": "module",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "workspaces": [
     "packages/*"
   ],
@@ -10,7 +10,7 @@
     "css-what": "8.1.0",
     "domutils": "4.1.2",
     "katex": "0.18.2",
-    "minimatch@^10": "11.0.10",
+    "minimatch@^10": "11.0.25",
     "postcss": "8.5.34",
     "zod": "4.6.7"
   },

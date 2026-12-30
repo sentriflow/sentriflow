@@ -26,6 +26,11 @@ export interface PolicyImpactEvidence extends PolicyImpactScope {
   reason?: string;
 }
 
+export interface PolicyDeviceImpact extends PolicyImpactEvidence {
+  deviceId: string;
+  bucket: PolicyImpactBucket;
+}
+
 export interface PolicyImpact extends Record<PolicyImpactBucket, number> {
   status: ConsistencyPolicyResult['status'];
   exitCode: 0 | 1 | 2;
@@ -118,8 +123,10 @@ function visitSetting(
 }
 
 /** Summarize the policy gate and partition targeted devices, with unknowns taking precedence. */
-export function buildPolicyImpact(report: ConsistencyReport, result: PolicyResult): PolicyImpact {
-  const deviceBuckets = new Map<string, PolicyImpactBucket>();
+export function buildPolicyImpact(
+  report: ConsistencyReport, result: PolicyResult, visitDevice?: (device: PolicyDeviceImpact) => void,
+): PolicyImpact {
+  const deviceBuckets = new Map<string, PolicyDeviceImpact>();
   const unknown = settingFindings(result.unassessed, result);
   const mismatches = settingFindings(result.mismatches, result);
   const rows: PolicyImpactRow[] = [];
@@ -137,17 +144,23 @@ export function buildPolicyImpact(report: ConsistencyReport, result: PolicyResul
     for (const dimension of targeted) {
       const row = { vendor: group.vendor, group: group.group, dimension, matched: 0, mismatched: 0, unassessed: 0 };
       const key = scopeKey(group.vendor, group.group, dimension);
-      visitSetting(group, dimension, ids, unknown.get(key) ?? [], mismatches.get(key) ?? [], (bucket, { deviceId }) => {
+      visitSetting(group, dimension, ids, unknown.get(key) ?? [], mismatches.get(key) ?? [], (bucket, { deviceId, lines, reason }) => {
         row[bucket]++;
         if (deviceId === undefined) return;
         const previous = deviceBuckets.get(deviceId);
-        if (previous === undefined || priority[bucket] > priority[previous]) deviceBuckets.set(deviceId, bucket);
+        if (!previous || priority[bucket] > priority[previous.bucket] ||
+            (bucket === previous.bucket && !previous.lines.length && lines.length)) {
+          deviceBuckets.set(deviceId, { deviceId, bucket, vendor: row.vendor, group: row.group, dimension, lines, reason });
+        }
       });
       rows.push(row);
     }
   }
   const totals = { matched: 0, mismatched: 0, unassessed: devices - deviceBuckets.size };
-  for (const bucket of deviceBuckets.values()) totals[bucket]++;
+  for (const device of deviceBuckets.values()) {
+    totals[device.bucket]++;
+    visitDevice?.(device);
+  }
   const gaps: PolicyImpactGap[] = [];
   for (const entry of result.unassessed) {
     if (entry.dimension !== undefined) continue;

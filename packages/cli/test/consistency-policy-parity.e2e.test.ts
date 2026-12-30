@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   parsePolicyDocument,
-  type ConsistencyPolicyResult, type ConsistencyReport, type ConsistencyVendor, type PeerPolicyResult, type PolicyImpact,
+  type ConsistencyReport, type ConsistencyVendor, type PolicyImpact,
+  type HierarchyMember, type HierarchyRule,
 } from '@sentriflow/core';
+import { serializePolicyResult } from '../src/consistency';
 import { previewPolicy } from '../../vscode/src/consistency/policyPreview';
 
 const root = mkdtempSync(join(tmpdir(), 'sf-policy-parity-'));
@@ -47,7 +49,7 @@ function run(...args: string[]) {
   if (!child.stdout.length) throw new Error(child.stderr.toString());
   const data = JSON.parse(child.stdout.toString()) as {
     consistency: ConsistencyReport;
-    consistencyPolicy?: ConsistencyPolicyResult | PeerPolicyResult;
+    consistencyPolicy?: ReturnType<typeof serializePolicyResult>;
     policyImpact?: PolicyImpact;
   };
   return { exitCode: child.exitCode, ...data };
@@ -66,7 +68,7 @@ function checkPolicy(report: ConsistencyReport, policy: object, exitCode: 0 | 1 
   writeFileSync(join(root, 'policy.json'), JSON.stringify(document, null, 2));
   const cli = run('--consistency-policy', 'policy.json');
   expect(cli.consistency).toEqual(report);
-  expect(cli.consistencyPolicy).toEqual(result);
+  expect(cli.consistencyPolicy).toEqual(serializePolicyResult(result));
   const { rows, ...impact } = preview.impact;
   expect(cli.policyImpact).toEqual({ ...impact, rows: rows.map(({ source: _source, ...row }) => row) });
   expect(cli.exitCode).toBe(exitCode);
@@ -108,6 +110,83 @@ test('the exported policy document and CLI gate agree across all six platforms, 
   }, 1);
   expect(v1).toMatchObject({ status: 'mismatch', devices: 2, matched: 1, mismatched: 1, unassessed: 0, untargeted: 10, gaps: [] });
 }, 60000);
+
+test('hierarchy enforcement reports the winning scope across six platforms in serial and parallel', () => {
+  const members: HierarchyMember[] = ['campus', 'branch'].flatMap(site => vendors.map(vendor => ({
+    vendor, site, role: 'access', path: site + '/' + vendor + (vendor === 'mikrotik-routeros' ? '.rsc' : '.cfg'),
+  })));
+  const campusIos = members.find(member => member.vendor === 'cisco-ios' && member.site === 'campus')!;
+  const branchIos = members.find(member => member.vendor === 'cisco-ios' && member.site === 'branch')!;
+  const { vendor, site, role, path } = campusIos;
+  const rules: HierarchyRule[] = [
+    { expected: { ntp: [baseline] } },
+    { vendor, expected: { ntp: [branch] } },
+    { vendor, site, expected: { ntp: [baseline] } },
+    { vendor, site, role, expected: { dns: [] } },
+    { vendor, site, role, path, expected: { syslog: [] } },
+    ...vendors.filter(other => other !== vendor).map(other => ({
+      vendor: other, site: 'branch', expected: { ntp: [branch] },
+    })),
+  ];
+  function writeHierarchy(overrides: { members?: HierarchyMember[]; rules?: HierarchyRule[] } = {}) {
+    writeFileSync(join(root, 'hierarchy.json'), JSON.stringify({ version: 3, members, rules, ...overrides }));
+  }
+
+  writeHierarchy();
+  const gate = ['--consistency-policy', 'hierarchy.json'];
+  const serial = run(...gate);
+  const parallel = run(...gate, '--jobs', '3');
+  for (const key of ['consistency', 'consistencyPolicy', 'policyImpact'] as const) expect(parallel[key]).toEqual(serial[key]);
+  expect(serial.exitCode).toBe(0);
+  expect(parallel.exitCode).toBe(0);
+  expect(serial.policyImpact).toMatchObject({ status: 'pass', devices: 12, matched: 12 });
+  const policy = serial.consistencyPolicy;
+  if (!policy || policy.version !== 3) throw new Error('Missing hierarchy policy');
+  expect(policy).not.toHaveProperty('platforms');
+  expect(policy).not.toHaveProperty('grouping');
+  expect(policy.checks).toEqual(expect.arrayContaining([
+    { vendor, path, dimension: 'ntp', expected: [baseline], hierarchyScope: 'site' },
+    { vendor, path, dimension: 'dns', expected: [], hierarchyScope: 'role' },
+    { vendor, path, dimension: 'syslog', expected: [], hierarchyScope: 'device' },
+    { vendor, path: branchIos.path, dimension: 'ntp', expected: [branch], hierarchyScope: 'vendor' },
+    { vendor: 'arista-eos', path: 'campus/arista-eos.cfg', dimension: 'ntp', expected: [baseline], hierarchyScope: 'global' },
+  ]));
+  const devices = members.map(({ path: name, site, role }, index) => ({ path: name, site, role, deviceId: 'id-' + index }));
+  writeFileSync(join(root, 'hierarchy-inventory.json'), JSON.stringify({ devices }));
+  const inventory = ['--inventory', 'hierarchy-inventory.json'];
+  expect(run(...gate, ...inventory).exitCode).toBe(0);
+  writeFileSync(join(root, 'hierarchy-inventory.json'), JSON.stringify({ devices: devices.map((device, index) =>
+    index === 0 ? { ...device, site: 'incorrect' } : device) }));
+  const invalidInventory = Bun.spawnSync([process.execPath, entry, '--no-config', '-D', fleet, ...gate, ...inventory], { cwd: root });
+  expect(invalidInventory.exitCode).toBe(2);
+  expect(invalidInventory.stderr.toString()).toContain('--inventory must match version 3 policy');
+
+  writeHierarchy({ rules: rules.map(rule => rule.role && !rule.path ? { ...rule, expected: { dns: ['192.0.2.3'] } } : rule) });
+  const mismatch = run(...gate);
+  expect(mismatch.exitCode).toBe(1);
+  expect(mismatch.consistencyPolicy?.mismatches).toEqual([expect.objectContaining({ vendor, group: path, dimension: 'dns', hierarchyScope: 'role' })]);
+  const human = Bun.spawnSync([process.execPath, entry, '--no-config', '-D', fleet, '-R', '--fail-on', 'never',
+    '-f', 'human', ...gate], { cwd: root });
+  expect(human.stdout.toString()).toContain('Global → Vendor → Site → Role → Device');
+  expect(human.stdout.toString()).toContain('Role expectation (campus / access)');
+
+  writeHierarchy({ members: members.map(member => member.path === 'campus/arista-eos.cfg'
+    ? { ...member, vendor: 'juniper-junos' } : member) });
+  const wrongDevice = run(...gate);
+  expect(wrongDevice.exitCode).toBe(2);
+  expect(wrongDevice.consistencyPolicy?.unassessed).toEqual(expect.arrayContaining([
+    expect.objectContaining({ deviceId: 'campus/arista-eos.cfg', reason: expect.stringMatching(/vendor|platform/i) }),
+  ]));
+
+  writeHierarchy({ members: members.map(member => member.path === 'campus/arista-eos.cfg'
+    ? { ...member, path: 'campus/absent.cfg' } : member) });
+  const missingMember = run(...gate);
+  expect(missingMember.exitCode).toBe(2);
+  expect(missingMember.consistencyPolicy?.unassessed).toEqual(expect.arrayContaining([
+    expect.objectContaining({ deviceId: 'campus/arista-eos.cfg', reason: expect.stringContaining('unique configured hierarchy member') }),
+    expect.objectContaining({ deviceId: 'campus/absent.cfg', reason: expect.stringContaining('missing') }),
+  ]));
+}, 60_000);
 
 test('autofill only proposes unset majorities and the saved weak selections match the CLI', () => {
   for (const [vendor, config] of Object.entries(captures)) {

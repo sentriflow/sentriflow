@@ -82,6 +82,14 @@ function uri(path: string): Uri {
   };
 }
 
+// Policy export verifies the files on disk against the snapshots read through the VS Code API.
+class CaptureFiles extends Map<string, string> {
+  override set(path: string, text: string): this {
+    writeFileSync(path, text);
+    return super.set(path, text);
+  }
+}
+
 const output: string[] = [];
 const reached: string[] = [];
 const shown: number[] = [];
@@ -102,19 +110,17 @@ function setup({ cancelOnRead = false, failOnRead = false, editSource = false, a
   const siblingAlpha = uri(join(sibling.path, 'alpha.cfg'));
   const aliasFolder = join(root, 'alias');
   const alias = uri(join(aliasFolder, 'alpha.cfg'));
-  const captures = new Map([
+  const captures = new CaptureFiles([
     [alpha.path, ios('alpha', '192.0.2.10')],
     [beta.path, ios('beta', '192.0.2.10')],
     [gamma.path, ios('gamma', '192.0.2.20')],
     [empty.path, ''],
     [siblingAlpha.path, ios('alpha', '192.0.2.10')],
   ]);
-  for (const [path, text] of captures) writeFileSync(path, text);
   const additional: Uri[] = [];
   function addCapture(name: string, text: string): Uri {
     const file = uri(join(folder.path, name));
     captures.set(file.path, text);
-    writeFileSync(file.path, text);
     additional.push(file);
     return file;
   }
@@ -290,7 +296,6 @@ describe('configuration consistency Explorer review', () => {
       const text = captures.get(file.path)!.replace('\nend', '\nbanner login ^C\nPrivate text for ' + host +
         '\nSite: ' + (host === 'gamma' ? 'East' : 'West') + '\n^C\nend');
       captures.set(file.path, text);
-      writeFileSync(file.path, text);
     }
     await scan();
     const dimension = 'loginBanner';
@@ -331,7 +336,6 @@ describe('configuration consistency Explorer review', () => {
     const { scan, action, alpha, captures } = setup({ editSource: true });
     const text = captures.get(alpha.path)!.replace('\nend', '\nbanner login #Private warning#\nend');
     captures.set(alpha.path, text);
-    writeFileSync(alpha.path, text);
     await scan();
     const opened: string[] = [];
     patch(fake.workspace, 'openTextDocument', async (file: Uri) => {

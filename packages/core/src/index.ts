@@ -5,22 +5,28 @@ export * from './consistency/types';
 export * from './consistency/notices';
 export { analyzeConsistency, formatConsistency, formatConsistencyPolicy } from './consistency/analyze';
 export { extractConsistency } from './consistency/extract';
+export { canonicalEndpoint } from './consistency/endpoints';
+export { sshCipherNames, sshMacNames } from './consistency/access-values';
+export { junosPermissionNames } from './consistency/junos-access';
+export { assertValidPolicy, validatePolicy, type PolicyDiagnostic } from './consistency/validation';
 export {
   ConsistencyPolicyError, compareConsistencyCheck, consistencySetKey, evaluateConsistencyPolicy,
-  parseConsistencyPolicy, sameConsistencyValues,
+  normalizePolicyRows, parseConsistencyPolicy, sameConsistencyValues,
 } from './consistency/policy';
 export type {
   ConsistencyPolicy, ConsistencyPolicyMismatch, ConsistencyPolicyResult, ConsistencyPolicyUnassessed,
 } from './consistency/policy';
 export { buildPolicyImpact, getPolicyImpactEvidence } from './consistency/impact';
-export type { PolicyImpact, PolicyImpactRow, PolicyImpactBucket, PolicyImpactEvidence, PolicyImpactGap } from './consistency/impact';
+export type { PolicyDeviceImpact, PolicyImpact, PolicyImpactRow, PolicyImpactBucket, PolicyImpactEvidence, PolicyImpactGap } from './consistency/impact';
 export { comparePeerGroupings, groupPeers, suggestPeerGrouping, validGroupLabel } from './consistency/grouping';
 export type { GroupingMethod, PeerGrouping, PeerGroupingAdvice, PeerGroupingComparison, PeerMember } from './consistency/grouping';
 export {
   analyzePeerPolicy, effectivePeerExpected, evaluatePeerPolicy, parsePeerGrouping, parsePeerInventory, parsePeerInventoryJsonText,
-  parsePeerPolicy, parsePolicyDocument,
+  parsePeerPolicy, parsePolicyDocument, serializePolicyDocument,
 } from './consistency/peer-policy';
 export type { PeerPolicy, PeerPolicyResult } from './consistency/peer-policy';
+export { compileHierarchy, hierarchyLayerResolver, hierarchyLayers, hierarchySelector } from './consistency/hierarchy';
+export type { HierarchyMember, HierarchyPolicy, HierarchyRule, HierarchyScope } from './consistency/hierarchy';
 export * from './types/IRule';
 export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
 export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';

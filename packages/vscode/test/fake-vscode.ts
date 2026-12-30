@@ -259,6 +259,10 @@ const commands = new Proxy(
 
 export const fake = {
   ConfigurationTarget,
+  CancellationTokenSource: class {
+    token = { isCancellationRequested: false };
+    dispose() {}
+  },
   ViewColumn: { Active: -1 },
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
   EventEmitter,

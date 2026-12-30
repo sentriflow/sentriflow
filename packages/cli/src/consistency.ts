@@ -5,9 +5,12 @@ import {
   analyzePeerPolicy,
   comparePeerGroupings,
   consistencyLabels,
+  validatePolicy,
   displayConsistencyValue,
   evaluatePeerPolicy,
   groupPeers,
+  hierarchyLayerResolver,
+  type HierarchyScope,
   expectedNoticeModes,
   type NoticePreferences,
   ConsistencyPolicyError,
@@ -27,7 +30,7 @@ import {
 } from '@sentriflow/core';
 import { redactPaths } from './errorText';
 import { validateInputFilePath } from './security/pathValidator';
-import { InventoryError, worstOutcomes, type ScannedInventory } from './scanInventory';
+import { InventoryError, worstOutcomes, type InventoryDevice, type ScannedInventory } from './scanInventory';
 import type { FileResults } from './sarif';
 
 export type PolicyDocument = ConsistencyPolicy | PeerPolicy;
@@ -42,9 +45,9 @@ export function parsePeerGrouping(value: string): GroupingMethod {
 }
 
 export function resolvePeerGrouping(explicit: GroupingMethod | undefined, policy: PolicyDocument | undefined): GroupingMethod | undefined {
-  if (policy?.version !== 2) return explicit;
+  if (!policy || policy.version === 1) return explicit;
   if (explicit !== undefined && explicit !== policy.grouping.by) {
-    throw new ConsistencyPolicyError('--peer-group-by conflicts with the version 2 policy grouping');
+    throw new ConsistencyPolicyError(`--peer-group-by conflicts with the version ${policy.version} policy grouping`);
   }
   return policy.grouping.by;
 }
@@ -73,19 +76,22 @@ export function directoryConsistency(
   inventory?: ScannedInventory,
   policy?: PolicyDocument,
   groupBy?: GroupingMethod,
+  hierarchyPaths?: ReadonlyMap<string, string>,
 ): ConsistencyReport {
-  const legacyInventoryGrouping = groupBy === undefined && policy?.version !== 2;
-  const devices = directoryPeers(files, root, inventory, legacyInventoryGrouping);
-  if (policy?.version === 2) return analyzePeerPolicy(devices, policy);
+  const legacyInventoryGrouping = groupBy === undefined && (!policy || policy.version === 1);
+  const devices = directoryPeers(files, root, inventory, legacyInventoryGrouping, hierarchyPaths);
+  if (policy && policy.version !== 1) return analyzePeerPolicy(devices, policy);
   const preferences: NoticePreferences = policy ? { [policy.vendor]: expectedNoticeModes(policy.expected) } : {};
   return analyzeConsistency(groupBy ? groupPeers(devices, { by: groupBy }) : devices, preferences);
 }
 
 export function directoryGroupingAdvice(
   files: readonly FileResults[], root: string, inventory?: ScannedInventory, policy?: PolicyDocument,
+  hierarchyPaths?: ReadonlyMap<string, string>,
 ): PeerGroupingAdvice {
-  const devices = directoryPeers(files, root, inventory, false);
-  const grouping = policy?.version === 2 ? policy.grouping : undefined;
+  const captures = directoryPeers(files, root, inventory, false, hierarchyPaths);
+  const devices = policy?.version === 3 ? captures.map(device => ({ ...device, group: undefined })) : captures;
+  const grouping = policy && policy.version !== 1 ? policy.grouping : undefined;
   return comparePeerGroupings(devices, grouping?.members, grouping?.patterns);
 }
 
@@ -99,10 +105,11 @@ export function formatDirectoryGroupingAdvice({ suggestion, comparisons }: PeerG
 
 function directoryPeers(
   files: readonly FileResults[], root: string, inventory: ScannedInventory | undefined, legacyInventoryGrouping: boolean,
+  hierarchyPaths?: ReadonlyMap<string, string>,
 ): ConsistencyDevice[] {
   if (!inventory) {
     return [...worstOutcomes(files).values()].map(({ file, state }) => {
-      const path = directoryCaptureId(root, file.filePath);
+      const path = hierarchyPaths?.get(file.filePath) ?? directoryCaptureId(root, file.filePath);
       return peer(path, path, file, state === 'scanned' ? undefined : state);
     });
   }
@@ -122,6 +129,12 @@ function directoryPeers(
 export function readConsistencyPolicyArgument(args: readonly string[]): string | undefined {
   return readUniqueOption(args, '--consistency-policy', duplicate => new ConsistencyPolicyError(
     duplicate ? 'Provide the policy file only once' : 'Provide a policy file path',
+  ));
+}
+
+export function readValidationArgument(args: readonly string[]): string | undefined {
+  return readUniqueOption(args, '--validate-policy', duplicate => new InventoryError(
+    duplicate ? 'Provide --validate-policy only once' : 'Provide a file path for --validate-policy',
   ));
 }
 
@@ -172,13 +185,28 @@ export async function loadConsistencyPolicy(
   return parsePolicyDocument(json);
 }
 
+export function policyChecks(document: PolicyDocument, report?: ConsistencyReport) {
+  const diagnostics = validatePolicy(document, report);
+  const errors = diagnostics.filter(item => item.severity === 'error').length;
+  return { valid: errors === 0, errors, warnings: diagnostics.length - errors, diagnostics };
+}
+
+export function formatPolicyChecks(result: ReturnType<typeof policyChecks>): string {
+  const title = 'Policy validation · ' + (result.valid ? 'valid' : 'invalid');
+  const lines = result.diagnostics.map(item => {
+    const scope = [item.hierarchyScope && hierarchyLabel(item.hierarchyScope), item.vendor, item.group, item.dimension && consistencyLabels[item.dimension]].filter(Boolean).join(' / ');
+    return [item.severity.toUpperCase() + ' [' + item.code + ']', scope, item.message].filter(Boolean).join(' · ');
+  });
+  return [title + ' · Errors ' + result.errors + ' · Warnings ' + result.warnings, ...lines].join('\n');
+}
+
 export function directoryConsistencyPolicy(
   consistency: ConsistencyReport,
   policy: PolicyDocument,
   root: string,
   discoveryErrors: readonly { path: string }[],
   inventory?: ScannedInventory,
-): PolicyResult {
+) {
   const excluded = [
     ...consistency.excluded,
     ...(inventory?.coverage.unexpected ?? []).map(({ path }) => ({
@@ -190,34 +218,87 @@ export function directoryConsistencyPolicy(
     })),
   ];
   const covered = { ...consistency, excluded };
-  return policy.version === 2 ? evaluatePeerPolicy(covered, policy) : evaluateConsistencyPolicy(covered, policy);
+  return {
+    result: policy.version === 1 ? evaluateConsistencyPolicy(covered, policy) : evaluatePeerPolicy(covered, policy),
+    validation: policyChecks(policy, covered),
+  };
+}
+
+/** The external inventory may supply IDs and freshness for the same hierarchy members. */
+export function assertHierarchyInventory(policy: PolicyDocument | undefined, inventory: readonly InventoryDevice[]): void {
+  if (policy?.version !== 3) return;
+  const members = new Map(policy.members.map(member => [member.path, member]));
+  if (inventory.length !== members.size || inventory.some(({ path, site, role }) => {
+    const member = members.get(path);
+    return !member || (site !== undefined && site !== member.site) || (role !== undefined && role !== member.role);
+  })) {
+    throw new InventoryError('--inventory must match version 3 policy member paths and any supplied site and role');
+  }
+}
+
+function hierarchyLabel(scope: HierarchyScope): string {
+  return scope[0]!.toUpperCase() + scope.slice(1);
+}
+
+function hierarchyChecks(policy: Extract<PeerPolicy, { version: 3 }>) {
+  const layers = hierarchyLayerResolver(policy);
+  return policy.members.flatMap(member => {
+    const checks = new Map<ConsistencyDimension, { expected: string[]; hierarchyScope: HierarchyScope }>();
+    for (const { scope, expected } of layers(member)) {
+      for (const [dimension, values] of Object.entries(expected)) {
+        checks.set(dimension as ConsistencyDimension, { expected: values, hierarchyScope: scope });
+      }
+    }
+    return Array.from(checks, ([dimension, check]) => ({ vendor: member.vendor, path: member.path, dimension, ...check }));
+  });
+}
+
+export function serializePolicyResult(result: PolicyResult) {
+  if (result.version !== 3) return result;
+  const { version, members, rules, status, mismatches, unassessed } = result;
+  return { version, members, rules, status, mismatches, unassessed, checks: hierarchyChecks(result) };
 }
 
 export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
-  const lines = [`Configuration consistency policy · ${result.status} · grouping by ${result.grouping.by}`];
+  const grouping = result.version === 3 ? 'Global → Vendor → Site → Role → Device' : 'grouping by ' + result.grouping.by;
+  const lines = [`Configuration consistency policy · ${result.status} · ${grouping}`];
   const label = (value: string) => value.replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, ' ');
   const setting = (dimension: ConsistencyDimension, values: string[]) =>
     values.length ? values.map(value => displayConsistencyValue(dimension, value)).join(', ') : 'No explicit setting';
-  for (const [vendor, platform] of Object.entries(result.platforms)) {
-    lines.push(`  ${vendor}`);
-    for (const [dimension, values] of Object.entries(platform.expected)) {
-      const id = dimension as ConsistencyDimension;
-      lines.push(`    Platform default · ${consistencyLabels[id]} — ${setting(id, values)}`);
+  if (result.version === 3) {
+    const members = new Map(result.members.map(member => [member.path, member]));
+    for (const { vendor, path, dimension, expected, hierarchyScope } of hierarchyChecks(result)) {
+      const member = members.get(path)!;
+      const origin = hierarchyScope === 'site' ? ` (${label(member.site)})`
+        : hierarchyScope === 'role' ? ` (${label(member.site)} / ${label(member.role)})` : '';
+      const expectation = `${consistencyLabels[dimension]} — ${setting(dimension, expected)}`;
+      lines.push(`  ${vendor} · ${label(path)} · ${expectation} · ${hierarchyLabel(hierarchyScope)} expectation${origin}`);
     }
-    for (const [group, expected] of Object.entries(platform.groups)) {
-      for (const [dimension, values] of Object.entries(expected)) {
+  } else {
+    for (const [vendor, platform] of Object.entries(result.platforms)) {
+      lines.push(`  ${vendor}`);
+      for (const [dimension, values] of Object.entries(platform.expected)) {
         const id = dimension as ConsistencyDimension;
-        lines.push(`    ${label(group)} override · ${consistencyLabels[id]} — ${setting(id, values)}`);
+        lines.push(`    Platform default · ${consistencyLabels[id]} — ${setting(id, values)}`);
+      }
+      for (const [group, expected] of Object.entries(platform.groups)) {
+        for (const [dimension, values] of Object.entries(expected)) {
+          const id = dimension as ConsistencyDimension;
+          lines.push(`    ${label(group)} override · ${consistencyLabels[id]} — ${setting(id, values)}`);
+        }
       }
     }
   }
-  for (const { vendor, group, deviceId, dimension, expected, actual, lines: source } of result.mismatches) {
-    lines.push(`  Mismatch · ${vendor} · ${label(group)} · ${label(deviceId)}${source.length ? ' (lines ' + source.join(', ') + ')' : ''} · ${consistencyLabels[dimension]} — expected ${setting(dimension, expected)}, observed ${setting(dimension, actual)}`);
+  for (const { vendor, group, deviceId, dimension, expected, actual, hierarchyScope, lines: source } of result.mismatches) {
+    const origin = hierarchyScope ? ` (${hierarchyLabel(hierarchyScope)})` : '';
+    const observation = `expected ${setting(dimension, expected)}${origin}, observed ${setting(dimension, actual)}`;
+    lines.push(`  Mismatch · ${vendor} · ${label(group)} · ${label(deviceId)}${source.length ? ' (lines ' + source.join(', ') + ')' : ''} · ${consistencyLabels[dimension]} — ${observation}`);
   }
-  for (const { vendor, group, deviceId, dimension, reason, lines: source } of result.unassessed) {
+  for (const { vendor, group, deviceId, dimension, reason, hierarchyScope, lines: source } of result.unassessed) {
     const detail = [vendor, group, deviceId, dimension && consistencyLabels[dimension]]
       .filter((value): value is string => value !== undefined)
       .map(label);
+    if (hierarchyScope) detail.push(hierarchyLabel(hierarchyScope) + ' expectation');
     if (source.length) detail.push('lines ' + source.join(', '));
     lines.push(`  Unassessed${detail.length ? ' · ' + detail.join(' · ') : ''} — ${label(reason)}`);
   }

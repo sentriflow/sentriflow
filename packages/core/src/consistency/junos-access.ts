@@ -15,7 +15,13 @@ type Dimension = typeof junosAccessDimensions[number];
 type LocatedValues = { values: string[]; sources: ConfigNode[] };
 
 const groupDirective = (name: string) => /^(apply-groups|apply-groups-except)$/.test(name);
-export const junosPermissionName = /^(?:access(?:-control)?|admin(?:-control)?|all|clear|configure|control|edit|field|firewall(?:-control)?|floppy|flow-tap(?:-control)?|idp-profiler|interface(?:-control)?|maintenance|network|reset|rollback|routing(?:-control)?|secret(?:-control)?|security(?:-control)?|shell|snmp(?:-control)?|system(?:-control)?|trace(?:-control)?|view(?:-configuration)?)$/;
+export const junosPermissionNames: readonly string[] = Object.freeze([
+  'access', 'access-control', 'admin', 'admin-control', 'all', 'clear', 'configure', 'control', 'edit',
+  'field', 'firewall', 'firewall-control', 'floppy', 'flow-tap', 'flow-tap-control', 'idp-profiler',
+  'interface', 'interface-control', 'maintenance', 'network', 'reset', 'rollback', 'routing',
+  'routing-control', 'secret', 'secret-control', 'security', 'security-control', 'shell', 'snmp',
+  'snmp-control', 'system', 'system-control', 'trace', 'trace-control', 'view', 'view-configuration',
+]);
 const specialPermissions = /^(?:(?:allow|deny)-(?:commands|configuration)(?:-regexps)?|permissions-regexps)$/;
 const authenticationMethods = new Map([['password', 'local'], ['radius', 'radius'], ['tacplus', 'tacacs+']]);
 const bannerTypes = new Map<string, 'loginBanner' | 'execBanner'>([['message', 'loginBanner'], ['announcement', 'execBanner']]);
@@ -228,7 +234,7 @@ export function extractJunosAccess(document: ConfigDocument, evidence: FleetEvid
         }
       } else if (field === 'permissions') {
         if (!unique(`permissions ${name}`, 'aaaAuthorization', option)) continue;
-        const permissions = valuesOf(option, (value) => junosPermissionName.test(value));
+        const permissions = valuesOf(option, (value) => junosPermissionNames.includes(value));
         if (!permissions) issue('aaaAuthorization', option);
         else for (const source of permissions.sources) {
           evidence.add('aaaAuthorization', source, `login-class ${name} permissions ${permissions.values.sort().join(' ')}`);

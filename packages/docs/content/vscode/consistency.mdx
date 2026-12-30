@@ -67,6 +67,81 @@ The preview accounts for listed captures missing from the selection and excludes
 
 Use **Edit expectations for** to select **This peer group** or **Platform default**. Choose **Set group override** to approve a variant for the active peer group, or **Set platform default** to approve it across groups for the active platform. The setting shows its current source, such as **Inherited platform default** or **Group override**. Use **Reset to platform default** to remove a group override or **Clear** to remove an expectation. Approve an empty variant to require absence. A group override replaces the whole default set for that setting.
 
+## Edit a consistency policy
+
+The policy editor is available in SentriFlow for VS Code 0.24.0. Use CLI 0.31.0 or later to validate and enforce version 3 policies.
+
+In a trusted local workspace, use the policy editor to write configuration requirements for Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Use saved configuration captures.
+
+1. Right-click in a supported configuration and choose **SentriFlow → Edit Consistency Policy…**, or run **SentriFlow: Edit Consistency Policy…** from the Command Palette. From a review, use the pencil beside a supported setting in the **Consistency** tree or **Edit policy…** in its report detail. A recognized evidence line opens the corresponding setting. Otherwise, choose a supported setting from the **Setting** picker.
+2. If no review is open, select **Choose configurations…** for a folder or files, or **Open an existing policy…** to import JSON and choose its captures. If the open file is outside the current review, choose whether to edit that review or select captures for a new one.
+3. Select the platform and, when available, the peer group. Version 1 edits one platform’s requirements. Apply peer grouping or import a version 2 policy to edit platform defaults and peer-group overrides. **Platform default** applies where there is no override for the setting. **Peer group** edits only the selected group and replaces the entire default set. **Inherit default** removes the override, **Clear default** removes the platform requirement, and **Require absence** explicitly requires an empty set.
+4. Expand **Policy overview** to see each supported setting for the selected group. It shows the effective value, whether it comes from a platform default or group override, and how many devices match. **Unchecked** means there is no requirement. All 17 consistency settings are editable across the six platforms. Each platform shows its own supported subset.
+5. Choose a setting from the overview or picker. For **Require exact set**, enter approved values or choose **Use observed set**. The full normalized set must match. You can enter values even if no capture declares them.
+
+### Build a five-level policy
+
+A branch access switch can inherit fleet-wide NTP, use branch DNS and have its own temporary DNS exception. The editor resolves each setting independently through **Global → Vendor → Site → Role → Device**. Vendor means the configuration platform. Cisco IOS and IOS XE share a platform. NX-OS is separate. The same role name in a different site or platform has its own policy.
+
+1. In the policy editor choose **New hierarchy…**. Use an inventory, the first two folders in `site/role/device.cfg`, hostnames such as `sydney-access-001`, or one site and role for the selection. You can reuse a loaded inventory with both labels. For mixed names, choose **Save inventory template…**, fill in `site` and `role` for every path and choose **New hierarchy… → Load inventory…**. Keep the JSON outside the capture folder.
+2. Check the membership counts. **Keep requirements** preserves platform settings at Vendor and converts existing group overrides into individual exceptions on the same devices. This option requires all previous targets to map. **Start blank** discards the choices for this review. Saved files and remembered links stay unchanged.
+3. Search by device, path, site, role or vendor. Choose the setting and **Edit scope**. The layers identify the effective source for this device. The affected count excludes devices with a narrower override. Check the whole-policy preview before changing a broad scope.
+4. Set an exact value or choose **Require absence**. **Inherit requirement** removes the local declaration so the nearest parent applies. At Global, clearing a setting leaves it unchecked wherever there is no override. Values replace the complete set for that setting. Other settings keep their own inheritance.
+5. Choose **Review changes…**. **Apply to review** updates memory. **Save as…** saves the inventory and authored rules as a [version 3 policy](/cli/commands/#version-3-policy-hierarchy). Report export also keeps all five levels. A hierarchy uses approved settings only. To explore peer majorities, start a separate peer review.
+
+To reopen the policy, select **Open an existing policy…** or import the JSON, choose the same capture root, review the membership and select **Apply hierarchy**. Choose **This report only** or **Remember for this exact selection**. The latter remembers the file for the selection. New files in that folder still need explicit membership. If a capture is renamed, update the member path and any device rule in the policy together. Resolve missing, unexpected or wrong-platform captures before relying on the result.
+
+Global values must be valid on all listed platforms. Use Vendor for platform-specific AAA methods, SSH options or banner formats. To address a role across several sites, set one rule per site or use a common Vendor requirement when it applies to the whole platform.
+
+### Edit requirements
+
+For NTP, DNS and syslog, enter one value per line.
+
+| Setting | Value format | Example |
+| --- | --- | --- |
+| NTP servers | IPv4, IPv6 or hostname, optionally followed by `vrf NAME` | `ntp.example.net vrf mgmt` |
+| DNS servers | IPv4 or IPv6, optionally followed by `vrf NAME` | `192.0.2.53 vrf mgmt` |
+| Syslog destinations | IPv4, IPv6 or hostname, optionally followed by `tcp` or `udp`, a port after the transport, and `vrf NAME` at the end | `logs.example.net tcp 6514 vrf mgmt` |
+
+Enter endpoints without device configuration commands. The editor trims and collapses whitespace, skips blank lines, expands IPv6 to eight lowercase hextets without leading zeroes, lowercases hostnames and removes their trailing dots, and deduplicates and sorts values. Enter up to 256 endpoints of up to 512 characters each. Use lowercase `vrf`, `tcp` and `udp` keywords. Syslog ports range from 1 to 65535. UDP with no port or with port 514 normalizes to the destination without the transport or port.
+
+Use only qualifiers supported by the selected platform. For example, FortiOS comparisons omit VRFs, and NX-OS syslog comparisons omit explicit transports and ports. The editor flags conflicting entries for the same Junos destination and warns when FortiOS DNS or syslog requirements exceed the capture reader’s supported slots.
+
+The other controls follow the capabilities of the selected platform. [Supported management settings](/cli/commands/#supported-management-settings)
+
+| Requirement | How to edit |
+| --- | --- |
+| AAA servers | Choose TACACS+ or RADIUS where supported. Enter the address and any explicit ports or VRF offered for the platform. Leave unspecified ports blank. Never paste shared keys. |
+| AAA authentication | On IOS, NX-OS and EOS, choose the method list and arrange methods in order. For Junos, order login methods. Local corresponds to the Junos password method. FortiOS compares local and remote administrator sources. RouterOS compares local login and optional RADIUS fallback. |
+| AAA authorization | On IOS, NX-OS and EOS, choose the supported scope, list and methods. On Junos, set permissions by login class. On FortiOS, choose the access profile sources. On RouterOS, match group sources to the login setting and include the default RADIUS group if configured. |
+| SNMP versions and security | Select every required profile. The editor offers version, security level and agent or trap options where supported. It excludes usernames, community strings and keys. |
+| Inbound VTY ACLs on IOS / IOS XE | Map each VTY range to an IPv4 or IPv6 ACL. Specify the VRF option where applicable. A matching binding can still reference an undefined ACL. Check missing ranges and undefined references separately under **Fleet impact**. |
+| Login, MOTD and post-login banners | Select **View sample** for the local text or **Use this banner** for its fingerprint. To author one, enter the text without commands or delimiters. Choose **Compose replacement** if a fingerprint already exists. Choose a comparison mode and supply the sample hostname when ignoring hostnames. Expand **Preview compared text** to check the result. Only the fingerprint goes into JSON. Keep a separate copy of your source text before switching settings. |
+| Banner display | Choose the display state for each supported login stage. This is separate from the banner text. |
+| SSH | Choose a version, arrange cipher and MAC names in the expected order, or set platform-specific controls such as RouterOS strong cryptography. A recognized choice can still violate a security rule. |
+| Management session timeouts | Choose the timer and its scope, such as VTY lines, a login class or an administrator profile. Enter minutes and, when available, extra seconds. |
+
+### Resolve policy checks
+
+**Policy checks** appears when the draft has errors or warnings. It covers every platform and group in the draft. Review the named scope before making a change. A link to a platform default can affect several groups. A group override only affects that group.
+
+- **Errors** prevent applying or saving. Correct an incomplete row in its form. For a conflict between settings, you can move between them before saving. For example, RouterOS login with RADIUS fallback needs both local and RADIUS group authorization. If an imported file contains conflicting requirements, correct the JSON and reopen it. The active review stays unchanged.
+- **Warnings** let you continue. If a group override repeats the default, choose **Inherit default** to follow future changes. Keep the override if the group should stay fixed. For missing groups, check the capture root and grouping. If a default conflicts with an override in a group outside the review, undo that change or include the missing group in a new review. For unassessed settings and VTY gaps, inspect the evidence before drawing conclusions.
+
+**Review changes…** repeats the checks alongside the proposed changes. A policy can pass validation and still find device differences or incomplete coverage. [Check a policy from the CLI](/cli/commands/#validate-a-policy)
+
+### Inspect the impact
+
+**Fleet impact** compares the review with the draft. The setting column counts devices across groups and platforms that support the setting. **Whole policy** includes the other requirements too. If 40 switches start matching DNS but still fail NTP, the DNS match count increases by 40 while the whole-policy count stays the same. The policy exit code always covers the full policy.
+
+Select a before or draft count to inspect the devices behind it. Switch between **Selected setting** and **Whole policy**, then filter by **Newly failing**, **Resolved**, **Unassessed** or **No longer covered**. Select a device to open its evidence. Dropping a requirement can leave devices unchecked. A lower mismatch count alone does not guarantee better coverage.
+
+Switching settings or selecting **Review changes…** stages an edit once its rows are valid. Closing the panel discards unstaged input. Use **Undo** to reverse an edit. **New policy…** clears every requirement in the draft while retaining grouping. **Open policy…** imports an existing JSON policy through the review’s import flow.
+
+**Apply to review** updates the active review in memory. **Save as…** creates a new local JSON file and offers to use it for **This report only** or **Remember for this exact selection**. Dismiss that choice to keep the saved copy and leave the current review as it was. If a capture changes, save or revert your edits and refresh the review before applying or saving the policy. A version 1 file requires at least one requirement. Version 2 can save grouping alone.
+
+Use the same saved captures, selection root and JSON policy with `--consistency-policy` in the CLI to reproduce the policy evaluation. The editor previews the policy gate. CLI security rules and other scan checks can affect the overall exit status. [Preview outcomes and CLI exit codes](#preview-the-policy-before-saving)
+
 ## Compare notice variants
 
 Choose **Notices** from **Topic** and select a banner check such as **Login banner** or **Message of the day**. Settings needing review remain visible across topics. Use **Show N undeclared** to find empty settings and explicitly approve absence. Use **Comparison mode** to choose which values may vary across devices.
@@ -82,7 +157,7 @@ In a trusted local workspace, choose **View text** to inspect a notice or **Comp
 
 ## Import a consistency policy
 
-To start with a saved policy, run **SentriFlow: Import Consistency Policy (JSON)…** from the Command Palette or choose **Import policy (JSON)…** in the **Consistency** welcome view. Open the version 1 or version 2 JSON policy first, then choose **Choose a folder…** or **Select files…** to identify the captures. A mixed selection can include other supported platforms. Choose **This report only** (the default) or **Remember for this exact selection**. Review the scope and the version 1 values or version 2 grouping and counts. Choose **Apply and scan**. For version 2, check the membership summary and confirm with **Apply groups**. The window-wide default is available for version 1 from an open review. Version 2 imports the grouping and the configured platform defaults and overrides together. The extension saves a link after finding matching captures and revalidating the file.
+To start with a saved policy, run **SentriFlow: Import Consistency Policy (JSON)…** from the Command Palette or choose **Import policy (JSON)…** in the **Consistency** welcome view. For a version 3 policy, follow the [hierarchy workflow](#build-a-five-level-policy). For version 1 or 2, open the JSON policy first, then choose **Choose a folder…** or **Select files…** to identify the captures. A mixed selection can include other supported platforms. Choose **This report only** (the default) or **Remember for this exact selection**. Review the scope and the version 1 values or version 2 grouping and counts. Choose **Apply and scan**. For version 2, check the membership summary and confirm with **Apply groups**. The window-wide default is available for version 1 from an open review. Version 2 imports the grouping and the configured platform defaults and overrides together. The extension saves a link after finding matching captures and revalidating the file.
 
 Once a comparison is open, choose **Import policy…** in the report or run **SentriFlow: Import Consistency Policy (JSON)…**. Open a JSON file exported from a previous review. Version 1 selects the platform declared in the file if the current review includes it. Version 2 supports **This report only** and **Remember for this exact selection**. For version 1, check the selection, values and scope, then choose **Apply policy**. Version 2 first shows the grouping method and counts of defaults and overrides. Confirm the membership summary with **Apply groups**. Importing a version 2 file or replacing a peer review replaces its grouping and all current expectations, including unsaved changes.
 
@@ -92,7 +167,7 @@ Once a comparison is open, choose **Import policy…** in the report or run **Se
 | **Remember for this exact selection** | Reuse the approved file when the same files or folders are selected in this workspace, including after reload. Order does not matter. |
 | **All reviews in this window** (version 1) | Set a default for this policy’s platform in other reviews until the window reloads. Remembered selections take precedence on subsequent scans. |
 
-For example, remembering a folder covers new captures discovered inside it. Selecting a subfolder, a sibling folder or a list of files inside it starts a different review. A remembered link stores the local policy path and a fingerprint in VS Code workspace storage. If the file changes or disappears, the saved link cannot apply it. Import the new version to approve it. A failed link also blocks the window default for that scan.
+Remembering a folder reopens its policy for the folder. An explicit member list still governs which captures the policy can assess. Selecting a subfolder, a sibling folder or a list of files inside it starts a different review. A remembered link stores the local policy path and a fingerprint in VS Code workspace storage. If the file changes or disappears, the saved link cannot apply it. Import the new version to approve it. A failed link also blocks the window default for that scan.
 
 The report shows the active policy and scope. Each review can attach one policy file. In an ungrouped version 1 review, attaching a policy for another platform detaches the previous file and keeps manual edits for the previous platform in the review. Imported settings can have zero matches. Changes made in the report stay local to that review. Export edits to a new file and import it to update the binding. **Detach policy** clears the current expectations and removes the active link or window default without deleting the JSON file. These scopes affect VS Code only. In CI, explicitly pass the policy and scan directory to the CLI.
 

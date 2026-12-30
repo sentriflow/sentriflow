@@ -5,7 +5,7 @@ description: "Review a sample network fleet in VS Code, approve NTP expectations
 
 # From fleet assessment to an enforced policy
 
-Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.23.0 and CLI 0.30.0.
+Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.24.0 and CLI 0.31.0.
 
 ## 1. Open the example fleet
 
@@ -16,7 +16,7 @@ Review six saved configurations, decide which NTP settings to approve, and run t
 Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
 
 ```bash
-npm install -g @sentriflow/cli@0.30.0
+npm install -g @sentriflow/cli@0.31.0
 sentriflow --version
 ```
 
@@ -50,6 +50,31 @@ For this exercise, the network design specifies `192.0.2.11` as the IOS default 
 4. In the preview, expect **Mismatch** and policy exit `1`. The three matches are `campus-access-03` and the two branch switches. The two differences are `campus-access-01` and `campus-access-02`. The EOS device is untargeted. Expand the campus NTP differences to inspect the source lines. Choose **Save as…** and save `reviewed-policy.json` beside `fleet/`.
 
 The export is a version 2 policy. Its directory grouping, IOS platform default and branch override should match the completed example policy, `fleet-policy.json`. For a CLI-only run, use `./fleet-policy.json` in place of `./reviewed-policy.json` below.
+
+### Enter the same requirements in the policy editor
+
+After applying directory grouping, open **Edit policy…** from the IOS **NTP servers** detail. Under **Platform default**, choose **Require exact set** and enter `192.0.2.11`. Select the `branch` IOS group, choose **Peer group** and enter `192.0.2.20` as its exact set.
+
+Expand **Policy overview** in each group to check where the NTP requirement comes from. The campus group inherits the platform default. The branch group has its own override.
+
+With both requirements in the draft, the **Whole policy** column in **Fleet impact** shows three matches, two differences, one untargeted device and policy exit `1`. Select the draft difference count and open the campus evidence to confirm which two switches still point to the old server. Select **Review changes…** to check the default and override, then **Save as…** to create `reviewed-policy.json` beside `fleet/` and continue below. The optional attachment controls whether the saved policy is used for the current report or remembered for the exact capture selection. [Policy editor workflow](/vscode/consistency/#edit-a-consistency-policy)
+
+Check the policy on its own before scanning.
+
+```bash
+sentriflow --validate-policy ./reviewed-policy.json -f human
+```
+
+The sample policy is valid even though two campus devices differ. To see a warning, temporarily give the branch override the same NTP server as the default. Check for `redundant-override`, then restore `192.0.2.20` for the branch before continuing.
+
+### Optional exercise with a version 3 policy
+
+Keep the version 2 example for the remaining steps.
+
+1. With the grouped example open, choose **Edit policy… → New hierarchy… → Save inventory template…**. For each capture use its parent folder as the site and enter `access` as the role.
+2. Choose **New hierarchy… → Load inventory…**. Review the assignments, then choose **Keep requirements**. Check that both branch overrides were preserved at Device.
+3. Select a branch IOS switch and set NTP at Site to `192.0.2.20`. On each branch device remove the local NTP override with **Inherit requirement**. Both switches should still match and show Site as their NTP source. Changing this Site setting should leave campus switches untouched.
+4. Review the changes and save a new `hierarchy.json` next to `fleet/`. Run the [version 3 checks](/cli/commands/#version-3-policy-hierarchy) with this policy and the same capture root.
 
 ## 4. Export assessment evidence
 
@@ -96,7 +121,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install -g @sentriflow/cli@0.30.0
+      - run: npm install -g @sentriflow/cli@0.31.0
       - name: Enforce reviewed fleet policy
         run: |
           sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \

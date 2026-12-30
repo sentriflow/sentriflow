@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-30
+
+### Added
+
+- Resolve version 3 consistency requirements per setting across Global, Vendor, Site, Role and Device. Validate exact membership and retain the winning scope on findings.
+- Use `validatePolicy` on parsed consistency policies to check requirements and optional fleet coverage. Use `assertValidPolicy` to reject conflicts at import or enforcement time.
+
 ## [0.30.0] - 2026-12-30
 
 ### Added

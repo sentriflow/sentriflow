@@ -297,3 +297,59 @@ test('shows requested settings when a comparison is unavailable in an eligible g
   });
   expect(fleet.gaps.filter(gap => gap.setting === 'NTP servers').map(gap => gap.kind)).toEqual(['Unassessed', 'Unassessed']);
 });
+
+test('version 3 XLSX and HTML show the winning scope for present and absent members', () => {
+  const vendor = 'cisco-ios';
+  const site = 'PRIVATE-SITE';
+  const role = 'PRIVATE-ROLE';
+  const path = 'PRIVATE-SITE/capture.cfg';
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 3, members: [{ vendor, site, role, path }, { vendor, site, role, path: 'PRIVATE-ABSENT.cfg' }],
+    rules: [
+      { expected: { ntp: ['192.0.2.11'] } },
+      { vendor, expected: { syslog: ['192.0.2.3'] } },
+      { vendor, site, expected: { dns: [] } },
+      { vendor, site, role, expected: { managementAcl: ['vty 5-15 ipv4 SENSITIVE'] } },
+      { vendor, site, role, path, expected: { ntp: [] } },
+    ],
+  }));
+  const report = analyzePeerPolicy([{ ...peer('PRIVATE-HOST', true), path }], policy);
+  for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+    const fleet = buildFleetReport({ report, peerPolicy: policy, audience });
+    expect(fleet).toMatchObject({ grouping: 'Policy members', policyStatus: 'Incomplete' });
+    expect(fleet.summary).toEqual(expect.arrayContaining([
+      expect.objectContaining({ devices: 1, setting: 'NTP servers', expectationSource: 'Device', expected: 'No explicit setting' }),
+      expect.objectContaining({ devices: 1, expectationSource: 'Vendor' }),
+      expect.objectContaining({ devices: 1, expectationSource: 'Site' }),
+      expect.objectContaining({ devices: 1, expectationSource: 'Role' }),
+      expect.objectContaining({ devices: 0, setting: 'NTP servers', expectationSource: 'Global' }),
+    ]));
+    const workbook = Object.entries(unzipSync(renderFleetXlsx(fleet))).filter(([file]) => file.endsWith('.xml'));
+    for (const artifact of [renderFleetHtml(fleet), workbook.map(([, xml]) => strFromU8(xml)).join(' ')]) {
+      expect(artifact).toMatch(/policy members/i);
+      expect(artifact).toContain('Global');
+      if (audience !== 'internal') expect(artifact).not.toMatch(/PRIVATE-|192\.0\.2|SENSITIVE/);
+    }
+  }
+});
+
+test('version 3 fleet reports preserve membership coverage without setting expectations', () => {
+  const path = 'member.cfg';
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 3, members: [{ vendor: 'cisco-ios', site: 'campus', role: 'access', path }], rules: [],
+  }));
+  const missing = buildFleetReport({
+    report: analyzePeerPolicy([], policy), peerPolicy: policy, audience: 'internal', policyStatus: 'incomplete',
+  });
+  expect(missing).toMatchObject({ expectedSettings: 0, policyStatus: 'Incomplete' });
+  expect(renderFleetHtml(missing)).toContain('Some policy member evidence was unavailable.');
+  expect(renderFleetHtml(missing)).not.toContain('Peer agreement is advisory.');
+  const workbook = Object.values(unzipSync(renderFleetXlsx(missing))).map(xml => strFromU8(xml)).join(' ');
+  expect(workbook).toContain('Incomplete');
+
+  const present = buildFleetReport({
+    report: analyzePeerPolicy([{ ...peer(path, true), path }], policy), peerPolicy: policy, audience: 'internal',
+  });
+  expect(present).toMatchObject({ expectedSettings: 0, policyStatus: 'Matches' });
+  expect(renderFleetHtml(present)).toContain('All policy members have eligible captures.');
+});

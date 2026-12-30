@@ -28,6 +28,10 @@ import { isNoticeDimension, noticeModes, type ConsistencyDimension, type NoticeD
 /** Only the local editor opts into text, never worker messages, reports or policies. */
 export type NoticeObserver = (dimension: NoticeDimension, exact: string, text: string) => void;
 
+export function validNoticeHostname(value: string): boolean {
+  return /^[a-z\d](?:[a-z\d._-]{0,61}[a-z\d])?$/i.test(value) && !value.includes('..');
+}
+
 export function normaliseNotice(body: string): string | undefined {
   // Reject terminal controls and bidi overrides while permitting tabs and line breaks.
   // eslint-disable-next-line no-control-regex

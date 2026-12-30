@@ -111,6 +111,7 @@ interface ReportScan {
   discoveryWarnings?: number;
   consistency?: ConsistencyReport;
   policyResult?: PolicyResult;
+  hierarchyPaths?: ReadonlyMap<string, string>;
   groupBy?: GroupingMethod;
 }
 
@@ -189,7 +190,7 @@ function inventoryFiles(inventory: ScannedInventory, root: string, rules: RuleSe
   ];
 }
 
-function scanFileInput(file: FileResults, root: string, rules: RuleSet): CaptureInput {
+function scanFileInput(file: FileResults, root: string, rules: RuleSet, memberPath?: string): CaptureInput {
   const { filePath } = file;
   const path = filePath === '<stdin>' ? undefined : reportPath(root, filePath);
   const input = toInputFile(file, {
@@ -197,7 +198,7 @@ function scanFileInput(file: FileResults, root: string, rules: RuleSet): Capture
     path,
     state: reportState(file, inventoryScanState(file)),
   }, rules);
-  return path === undefined ? input : { ...input, captureId: directoryCaptureId(root, filePath) };
+  return path === undefined ? input : { ...input, captureId: memberPath ?? directoryCaptureId(root, filePath) };
 }
 
 function uniqueFileNames(files: readonly CaptureInput[]): CaptureInput[] {
@@ -240,7 +241,7 @@ function reportForScan(request: ReportRequest, scan: ReportScan):
   const outcomes = worstOutcomes(scan.files, ({ filePath }) => filePath === '<stdin>' ? filePath : resolve(scan.root, filePath));
   const files = scan.inventory
     ? inventoryFiles(scan.inventory, scan.root, rules)
-    : [...outcomes.values()].map(({ file }) => scanFileInput(file, scan.root, rules));
+    : [...outcomes.values()].map(({ file }) => scanFileInput(file, scan.root, rules, scan.hierarchyPaths?.get(file.filePath)));
   const byId = new Map(scan.rules.map((rule) => [rule.id, rule]));
   const selection = ruleSelectionIdentity(scan.rules);
   const named = uniqueFileNames(files);
@@ -296,7 +297,7 @@ function reportForScan(request: ReportRequest, scan: ReportScan):
     audience: request.audience, generatedAt,
     discoveryWarnings: scan.discoveryWarnings,
     expectedByVendor: scan.policyResult?.version === 1 ? { [scan.policyResult.vendor]: scan.policyResult.expected } : undefined,
-    peerPolicy: scan.policyResult?.version === 2 ? scan.policyResult : undefined,
+    peerPolicy: scan.policyResult?.version !== 1 ? scan.policyResult : undefined,
     groupBy: scan.groupBy,
     policyStatus: scan.policyResult?.status,
   });

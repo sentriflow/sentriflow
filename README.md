@@ -19,7 +19,7 @@ SentriFlow is an open-source validation tool for network device configurations. 
   </picture>
 </a>
 
-**Compare saved device configurations.** Review declared NTP, DNS, syslog and AAA endpoints across Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Supported management settings include notices, SSH, authentication and authorisation, session timeouts and SNMP. Cisco IOS and IOS XE also include inbound VTY ACLs. Open **Consistency** in the SentriFlow sidebar, or run `sentriflow -D ./fleet --consistency -f human` to compare devices within each platform. Use **Peer groups…** in VS Code or `--peer-group-by` in the CLI to compare sites, roles or other peer groups separately. Compare group sizes and agreement, preview policy impact on individual devices and export HTML or Excel. Enforce approved platform defaults and group overrides in CI using a version 2 JSON policy. [VS Code workflow](https://docs.sentriflow.com.au/vscode/consistency/) · [CLI reference](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
+**Compare saved device configurations.** Review declared NTP, DNS, syslog and AAA endpoints across Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Supported management settings include notices, SSH, authentication and authorisation, session timeouts and SNMP. Cisco IOS and IOS XE also include inbound VTY ACLs. Open **Consistency** in the SentriFlow sidebar, or run `sentriflow -D ./fleet --consistency -f human` to compare devices within each platform. Use **Peer groups…** in VS Code or `--peer-group-by` in the CLI to compare sites, roles or other peer groups separately. Compare group sizes and agreement, preview policy impact on individual devices and export HTML or Excel. Use **Edit Consistency Policy…** in SentriFlow for VS Code 0.24.0 to define and preview requirements from Global through Vendor, Site, Role and Device. Save the version 3 JSON, validate it with `sentriflow --validate-policy ./policy.json` and enforce it in CI with CLI 0.31.0. [VS Code workflow](https://docs.sentriflow.com.au/vscode/consistency/) · [CLI reference](https://docs.sentriflow.com.au/cli/commands/#check-configuration-consistency)
 
 [Try a fleet assessment](https://docs.sentriflow.com.au/guides/fleet-policy/) with six sample configurations. Compare peer groups, choose the intended NTP servers and check the exported policy in CI. Even a unanimous choice can be wrong for your network.
 
@@ -103,7 +103,7 @@ sentriflow -f sarif router.conf
 
 **Exit codes:** `0` when the scan completes and passes the configured gates, `1` when the rule gate or an explicit consistency policy fails, and `2` on an error or incomplete policy coverage. The rule gate defaults to `--fail-on error` and runs independently of the policy. See [exit codes](https://docs.sentriflow.com.au/cli/commands#exit-codes).
 
-**VS Code Extension:** Search "SentriFlow" in the marketplace for real-time validation as you edit.
+**VS Code Extension:** Install SentriFlow for live validation and fleet policy editing from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode) or [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode).
 
 ---
 

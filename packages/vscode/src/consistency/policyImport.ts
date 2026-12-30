@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { readLocalFile } from './readLocalFile';
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import {
-  displayConsistencyValue, consistencyLabels, consistencyVendors, ConsistencyPolicyError, MAX_CONFIG_SIZE, parsePolicyDocument, parsePeerInventory, parsePeerInventoryJsonText, sameConsistencyValues, type PeerPolicy, type PeerMember,
+  assertValidPolicy, displayConsistencyValue, consistencyLabels, consistencyVendors, ConsistencyPolicyError, MAX_CONFIG_SIZE, parsePolicyDocument, parsePeerInventory, parsePeerInventoryJsonText, sameConsistencyValues, type PeerPolicy, type PeerMember,
   type ConsistencyDimension, type ConsistencyPolicy, type ConsistencyVendor,
 } from '@sentriflow/core';
 import { pickConsistencyScope, sourceLabel } from '../commands/checkConsistency';
@@ -68,34 +67,7 @@ async function readJsonFile(
   if (!isLocalFilePath(path) || !path.toLowerCase().endsWith('.json')) {
     throw new ConsistencyPolicyError('Choose a local JSON policy file.');
   }
-  const info = await lstat(path);
-  validate();
-  if (!info.isFile() || info.size > MAX_CONFIG_SIZE) {
-    throw new ConsistencyPolicyError('Choose a regular JSON file of at most 10 MiB.');
-  }
-  // Pin the file handle and bound the read even if the file is replaced or grows.
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-  let buffer: Buffer;
-  const sameFile = (actual: typeof info) => actual.isFile() && actual.dev === info.dev && actual.ino === info.ino &&
-    actual.size === info.size && actual.mtimeMs === info.mtimeMs && actual.ctimeMs === info.ctimeMs;
-  const changed = () => new ConsistencyPolicyError('Policy changed during import. Select it again.');
-  try {
-    validate();
-    const actual = await file.stat();
-    validate();
-    if (!sameFile(actual)) throw changed();
-    buffer = Buffer.alloc(info.size + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
-      validate();
-      if (!bytesRead) break;
-      offset += bytesRead;
-    }
-    if (offset !== info.size || !sameFile(await file.stat())) throw changed();
-  } finally { await file.close(); }
-  validate();
-  const bytes = buffer.subarray(0, info.size);
+  const bytes = await readLocalFile(path, MAX_CONFIG_SIZE, validate, 'Choose a regular JSON file of at most 10 MiB.');
   const digest = createHash('sha256').update(bytes).digest('hex');
   if (pinned !== undefined && pinned !== digest) throw new ConsistencyPolicyError('Policy file changed.');
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -104,7 +76,9 @@ async function readJsonFile(
 
 async function load(path: unknown, validate: () => void, pinned?: string) {
   const { link, text } = await readJsonFile(path, validate, pinned);
-  return { link, policy: parsePolicyDocument(text) };
+  const policy = parsePolicyDocument(text);
+  assertValidPolicy(policy);
+  return { link, policy };
 }
 
 /** Inventories only supply membership. No path in the document is ever opened. */
@@ -123,6 +97,15 @@ export async function pickPeerInventory(scope: vscode.Uri[]): Promise<PeerMember
 }
 
 function describePeers(document: PeerPolicy): string {
+  if (document.version === 3) {
+    const sites = new Set(document.members.map(member => member.site)).size;
+    const vendors = new Set(document.members.map(member => member.vendor)).size;
+    return [
+      'Global → Vendor → Site → Role → Device',
+      'Devices ' + document.members.length + ' · Platforms ' + vendors + ' · Sites ' + sites + ' · Rules ' + document.rules.length,
+      'Membership uses capture paths relative to the scan root. The most specific requirement wins for each setting.',
+    ].join('\n');
+  }
   const entries = Object.entries(document.platforms);
   const members = document.grouping.members?.length;
   const grouping = 'Group by ' + document.grouping.by + (members ? ' · ' + members + (members === 1 ? ' inventory entry' : ' inventory entries') : '');
@@ -162,17 +145,38 @@ function describe(expected: Expected): string {
 /** The window fallback is ephemeral. Only the explicit selection mode stores a local file reference. */
 export class PolicyBindings {
   private fallback?: AttachedPolicy;
+  private readonly origins = new WeakMap<PolicyAttachment, PolicyLink>();
+
+  async validateAttachment(attached: PolicyAttachment, scope: readonly vscode.Uri[]): Promise<void> {
+    const link = this.origins.get(attached);
+    if (!link) return;
+    if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.fsPath === link.path)) {
+      throw new ConsistencyPolicyError('The policy has unsaved changes. Save or revert it and import it again.');
+    }
+    await readJsonFile(link.path, () => requirePolicyFiles(scope), link.digest);
+  }
+
+  async attachSaved(scope: vscode.Uri[], file: vscode.Uri, json: string, remember: boolean, current: () => boolean): Promise<PolicyAttachment> {
+    const mode = remember ? 'selection' : 'review';
+    const name = displayName(file.fsPath);
+    const document = parsePolicyDocument(json);
+    const policy: PolicyAttachment = document.version !== 1 ? { name, mode, document }
+      : { name, mode, vendor: document.vendor, expected: document.expected };
+    const link = { path: file.fsPath, digest: createHash('sha256').update(json).digest('hex') };
+    await this.apply({ scope, link, policy }, current);
+    return policy;
+  }
 
   constructor(private readonly storage: vscode.Memento) {}
 
-  private async saveLink(scope: readonly vscode.Uri[], link: PolicyLink | undefined): Promise<void> {
+  private async saveLink(scope: readonly vscode.Uri[], link: PolicyLink | undefined, current?: () => boolean): Promise<void> {
     requirePolicyFiles(scope);
     const key = linkKey(scope);
     const previous = this.storage.get<PolicyLink>(key);
     await this.storage.update(key, link);
-    if (!policyFilesAvailable(scope)) {
+    if (!policyFilesAvailable(scope) || (current && !current())) {
       await this.storage.update(key, previous);
-      throw new ConsistencyPolicyError(localPolicyError);
+      throw new ConsistencyPolicyError(policyFilesAvailable(scope) ? 'Policy editor changed. The previous link was restored.' : localPolicyError);
     }
   }
 
@@ -201,14 +205,14 @@ export class PolicyBindings {
     if (!choice) return;
     requirePolicyFiles(scope);
     const mode = choice.mode;
-    if (mode === 'window' && policy.version === 2) return;
+    if (mode === 'window' && policy.version !== 1) return;
     const detail = [
-      name + ' · ' + (policy.version === 2 ? 'Peer policy' : consistencyVendors[policy.vendor]) + ' · ' + choice.label,
-      'Selected configurations — ' + scopeLabel(scope), policy.version === 2 ? describePeers(policy) : describe(policy.expected),
+      name + ' · ' + (policy.version === 3 ? 'Hierarchy policy' : policy.version !== 1 ? 'Peer policy' : consistencyVendors[policy.vendor]) + ' · ' + choice.label,
+      'Selected configurations — ' + scopeLabel(scope), policy.version !== 1 ? describePeers(policy) : describe(policy.expected),
       choice.detail,
       mode === 'selection' ? 'Store the file path and fingerprint in this workspace, replacing any link for this selection.' : '',
       mode === 'window' ? 'This replaces any current window default and can apply to other folders with this platform.' : '',
-      current && (policy.version === 2 || options.replacingPeers)
+      current && (policy.version !== 1 || options.replacingPeers)
         ? 'This replaces current grouping and all expectations for this review, including unsaved changes.'
         : policy.version === 1 && options.describeReplacement?.(policy.vendor),
       !current && mode === 'review' && this.hasLink(scope) ? 'The saved link for this selection will remain unchanged.' : '',
@@ -218,17 +222,19 @@ export class PolicyBindings {
       'SentriFlow: Apply this consistency policy?', { modal: true, detail }, action);
     if (ok !== action) return;
     requirePolicyFiles(scope);
-    return { scope, link, policy: policy.version === 2
+    return { scope, link, policy: policy.version !== 1
       ? { name, mode: mode === 'selection' ? 'selection' : 'review', document: policy }
       : { name, mode, vendor: policy.vendor, expected: policy.expected } };
   }
 
-  async apply({ scope, link, policy }: PolicyImport): Promise<void> {
+  async apply({ scope, link, policy }: PolicyImport, current?: () => boolean): Promise<void> {
     // A long-running scan or an approval prompt can outlive the file that was reviewed.
     await load(link.path, () => requirePolicyFiles(scope), link.digest);
     requirePolicyFiles(scope);
-    if (policy.mode === 'selection') await this.saveLink(scope, link);
+    if (current && !current()) throw new ConsistencyPolicyError('Policy editor changed. No file was attached.');
+    if (policy.mode === 'selection') await this.saveLink(scope, link, current);
     if (policy.mode === 'window') this.fallback = policy;
+    this.origins.set(policy, link);
   }
 
   hasLink(scope: readonly vscode.Uri[]): boolean {
@@ -247,8 +253,10 @@ export class PolicyBindings {
       const { policy } = await load(link.path, () => requirePolicyFiles(scope), link.digest);
       if (!policyFilesAvailable(scope)) return;
       const name = displayName(link.path);
-      return policy.version === 2 ? { name, mode: 'selection', document: policy }
+      const attached: PolicyAttachment = policy.version !== 1 ? { name, mode: 'selection', document: policy }
         : { name, mode: 'selection', vendor: policy.vendor, expected: policy.expected };
+      this.origins.set(attached, link);
+      return attached;
     } catch {
       if (!policyFilesAvailable(scope)) return;
       // Never broaden a failed selection binding to a window-wide default.
