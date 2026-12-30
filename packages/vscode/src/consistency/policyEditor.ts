@@ -1,0 +1,303 @@
+import { randomBytes } from 'node:crypto';
+import * as vscode from 'vscode';
+import { compileHierarchy, ConsistencyPolicyError, isNoticeDimension, normaliseNotice, noticeTemplate, type ConsistencyCheck, type ConsistencyVendor } from '@sentriflow/core';
+import { openSource, type ConsistencySnapshot } from '../commands/checkConsistency';
+import { editorGroups, editorTarget, reloadHierarchyTarget, type EditorLocation } from './editorContext';
+import { editorImpact, editorReport, editPolicy, policyChanges } from './editorModel';
+import { editHierarchyState } from './editorHierarchy';
+import { editorHtml } from './editorView';
+import { editableSettings, type EditorMessage, type EditorPolicy, type EditorState, type EditorTarget } from './editorTypes';
+import { policyFilesAvailable, scopeLabel, type PolicyAttachment } from './policyImport';
+
+export interface EditorReview {
+  snapshot: ConsistencySnapshot;
+  original: EditorPolicy;
+  file?: PolicyAttachment;
+  current(): boolean;
+}
+
+interface EditorHost {
+  showNotice(scan: ConsistencySnapshot, vendor: ConsistencyVendor, check: ConsistencyCheck, index: number, current: () => boolean): Promise<void>;
+  review(vendor?: ConsistencyVendor): EditorReview;
+  createHierarchy?(current: () => boolean): Promise<EditorLocation | undefined>;
+  importPolicy(): Promise<EditorLocation | undefined>;
+  commit(review: EditorReview, draft: EditorPolicy, target: EditorTarget, save: boolean,
+    current: () => boolean): Promise<'applied' | 'saved' | 'cancelled'>;
+}
+
+function valuesFor(policy: EditorPolicy, target: EditorTarget) {
+  const { vendor, group, dimension } = target;
+  const platform = policy.version === 1 ? policy.expected : policy.platforms[vendor]?.expected;
+  return {
+    platform: platform?.[dimension],
+    override: policy.version === 2 ? policy.platforms[vendor]?.groups[group]?.[dimension] : undefined,
+  };
+}
+
+const stale = 'The review changed. Reload the editor to work with the current review.';
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const explain = (error: unknown) => error instanceof ConsistencyPolicyError ? error.message : 'Could not update the policy. Check the current review and try again.';
+
+class Draft {
+  value: EditorPolicy;
+  target: EditorTarget;
+  focusDevice?: string;
+  dirty = false;
+  history: { value: EditorPolicy; target: EditorTarget }[] = [];
+
+  private lastImpact?: { document: EditorPolicy; target: EditorTarget; result: ReturnType<typeof editorImpact> };
+
+  constructor(readonly review: EditorReview, location: EditorLocation) {
+    this.value = review.original;
+    this.target = editorTarget(review.snapshot, this.value, location);
+    this.focusDevice = location.deviceId;
+  }
+
+  get modified() {
+    return this.dirty || policyChanges(this.review.original, this.value).length > 0;
+  }
+
+  replace(next: EditorPolicy) {
+    if (policyChanges(this.value, next).length) {
+      this.history.push({ value: this.value, target: this.target });
+      if (this.history.length > 30) this.history.shift();
+      this.value = next;
+    }
+    this.dirty = false;
+  }
+
+  impact(next: EditorPolicy) {
+    const {snapshot, original} = this.review;
+    const {dimension} = this.target;
+    if (this.lastImpact?.document === next && this.lastImpact.target === this.target) return this.lastImpact.result;
+    const result = editorImpact(snapshot.report, original, next, dimension, this.target, snapshot.devices);
+    for (const row of result.rows) row.hostname = snapshot.sources.get(row.deviceId)?.hostname;
+    this.lastImpact = { document: next, target:this.target, result };
+    return result;
+  }
+
+  canOpen(deviceId: string, line: number) {
+    const authorized = (impact: ReturnType<typeof editorImpact>) => impact.rows.some(row =>
+      row.deviceId === deviceId && (row.lines.includes(line) || row.settingLines.includes(line) ||
+        row.prior.lines.includes(line) || row.prior.settingLines.includes(line) ||
+        row.vtyIssues?.some(issue => issue.lines.includes(line))));
+    return (this.lastImpact?.target === this.target && authorized(this.lastImpact.result)) || authorized(this.impact(this.value));
+  }
+
+  check() {
+    const { snapshot } = this.review;
+    const { vendor, group, dimension } = this.target;
+    const report = editorReport(snapshot.report, this.value, snapshot.devices);
+    return report.groups.find(g => g.vendor === vendor && g.group === group)?.checks.find(c => c.dimension === dimension);
+  }
+
+  state(revision: number): EditorState {
+    const {snapshot, original, file} = this.review;
+    const {vendor, group, scope} = this.target;
+    const groups = editorGroups(snapshot.report.groups, this.value, snapshot);
+    const hierarchy = this.value.version === 3 ? editHierarchyState(this.value, this.target) : undefined;
+    const check = this.check();
+    const affected = hierarchy?.affected ?? groups.reduce((count, item) => {
+      if (item.vendor !== vendor) return count;
+      if (scope === 'group' ? item.group !== group : valuesFor(this.value, {...this.target, group:item.group}).override) return count;
+      return count + item.count;
+    }, 0);
+    return {
+      type: 'state', revision, selection: scopeLabel(snapshot.scope), file: file?.name,
+      version: this.value.version, grouping: this.value.version !== 1 ? this.value.grouping.by : undefined,
+      target: this.target, groups, ...(hierarchy && {hierarchy}), focusDevice: this.focusDevice, ...valuesFor(this.value, this.target),
+      affected, unassessed: check?.unassessed.length ?? 0,
+      variants: check?.variants.map(({values,devices}, i) => ({ values, count: devices.length, majority: i === 0 && !!check.majority })) ?? [],
+      impact: this.impact(this.value), changes: policyChanges(original, this.value),
+      canUndo: this.history.length > 0, canSave: this.value.version !== 1 || !!Object.keys(this.value.expected).length,
+    };
+  }
+}
+
+/** The host owns the policy document. The view may request edits, never submit a replacement or a destination path. */
+export class PolicyEditor implements vscode.Disposable {
+  private panel?: vscode.WebviewPanel;
+  private draft?: Draft;
+  private revision = 0;
+  private pending = false;
+  private captureColumn?: vscode.ViewColumn;
+
+  constructor(private readonly prefix: string, private readonly host: EditorHost) {}
+
+  dispose() {
+    this.panel?.dispose();
+    this.draft = undefined;
+  }
+
+  invalidate() {
+    if (this.draft && !this.draft.review.current()) this.post({type:'stale', message:stale});
+  }
+
+  private post(data: object) {
+    void this.panel?.webview.postMessage(data);
+  }
+
+  private render() {
+    if (!this.draft || !this.panel) return;
+    this.post(this.draft.state(++this.revision));
+  }
+
+  private async confirmReset() {
+    return !this.draft?.modified || await vscode.window.showWarningMessage(
+      'SentriFlow: Discard draft changes in the policy editor?', {modal:true}, 'Discard draft') === 'Discard draft';
+  }
+
+  async show(location: EditorLocation, column?: vscode.ViewColumn) {
+    if (this.pending) return;
+    this.pending = true;
+    try {
+      const current = this.draft;
+      const review = this.host.review(location.vendor);
+      const target = editorTarget(review.snapshot, review.original, location);
+      const keep = current && current.review.current() && (current.value.version !== 1 || current.value.vendor === target.vendor);
+      if (keep && current) {
+        if (current.dirty) {
+          this.panel?.reveal();
+          return this.post({type:'error', message:'Stage or discard the current input before switching settings.'});
+        }
+        current.target = target;
+        current.focusDevice = location.deviceId;
+      } else {
+        if (!await this.confirmReset() || !review.current()) return;
+        this.draft = new Draft(review, location);
+      }
+      if (column && column !== this.panel?.viewColumn) this.captureColumn = column;
+      if (this.panel) {
+        this.panel.reveal(this.panel.viewColumn === column ? vscode.ViewColumn.Beside : undefined);
+        this.render();
+        return;
+      }
+      const panel = vscode.window.createWebviewPanel(this.prefix + '.policyEditor', 'SentriFlow: Consistency Policy',
+        vscode.ViewColumn.Beside, {enableScripts:true, localResourceRoots:[], retainContextWhenHidden:true});
+      this.panel = panel;
+      const listener = panel.webview.onDidReceiveMessage(data => this.receive(panel,data));
+      panel.onDidDispose(() => {
+        listener.dispose();
+        if (this.panel === panel) {
+          this.panel = undefined;
+          if (this.draft) this.draft.dirty = false;
+          this.revision++;
+        }
+      });
+      panel.webview.html = editorHtml(randomBytes(18).toString('hex'));
+    } catch (error) {
+      void vscode.window.showWarningMessage(`SentriFlow: ${explain(error)}`);
+    } finally { this.pending = false; }
+  }
+
+  private async receive(panel: vscode.WebviewPanel, raw: unknown) {
+    const draft = this.draft;
+    if (panel !== this.panel || !draft || !record(raw) || this.pending) return;
+    const {snapshot} = draft.review;
+    if (!policyFilesAvailable(snapshot.scope)) return this.post({type:'stale',message:'Policy editing requires a trusted local workspace.'});
+    if (raw.type !== 'ready' && raw.revision !== this.revision) return;
+    const message = raw as unknown as EditorMessage;
+    const current = () => panel === this.panel && this.draft === draft && draft.review.current() && policyFilesAvailable(snapshot.scope);
+    try {
+      if (message.type === 'import' || message.type === 'reload') {
+        this.pending = true;
+        if (!await this.confirmReset()) return this.post({type:'info',message:'Draft retained.'});
+        const location = message.type === 'import' ? await this.host.importPolicy() : {};
+        if (!location || panel !== this.panel) return this.post({type:'info',message:'Draft retained.'});
+        const review = this.host.review(location.vendor);
+        const restored = message.type === 'reload' && (draft.value.version === 3 || review.original.version === 3)
+          ? reloadHierarchyTarget(review.snapshot, review.original, draft.target, draft.value) : undefined;
+        this.draft = new Draft(review, restored?.location ?? location);
+        this.render();
+        if (restored?.moved) this.post({type:'info',message:review.original.version === 3
+          ? 'The previous hierarchy target is unavailable. Showing a device requirement in the refreshed review.'
+          : 'The previous hierarchy is unavailable. Showing the refreshed review.'});
+        return;
+      }
+      if (!current()) return this.post({type:'stale',message:stale});
+      if (message.type === 'hierarchy') {
+        this.pending = true;
+        if (!await this.confirmReset() || !current()) return this.post({type:'info',message:'Draft retained.'});
+        const location = await this.host.createHierarchy?.(current);
+        if (!location || panel !== this.panel) return this.post({type:'info',message:'Draft retained.'});
+        this.draft = new Draft(this.host.review(location.vendor), location);
+        return this.render();
+      }
+      if (message.type === 'ready') return this.render();
+      if (message.type === 'dirty') {
+        draft.dirty = message.dirty === true;
+        return;
+      }
+      if (message.type === 'preview' || message.type === 'stage') {
+        if (!Number.isSafeInteger(message.requestId) || !record(message.input)) return;
+        const {mode, text, noticeMode, hostname, noticeText} = message.input;
+        if (typeof text !== 'string' || (mode !== 'exact' && mode !== 'absent' && mode !== 'clear')) return;
+        const next = editPolicy(draft.value, draft.target, {mode,text,noticeMode,hostname,noticeText});
+        if (message.type === 'preview') {
+          const values = valuesFor(next, draft.target);
+          const hierarchy = next.version === 3 ? editHierarchyState(next, draft.target) : undefined;
+          // Only echo a template for text the author just supplied. Imported policies carry fingerprints.
+          const template = noticeText === true && mode === 'exact' && isNoticeDimension(draft.target.dimension)
+            ? noticeTemplate(normaliseNotice(text)!, noticeMode ?? 'exact', hostname?.trim()) : undefined;
+          return this.post({type:'preview', noticeTemplate:template, revision:this.revision, requestId:message.requestId, impact:draft.impact(next), ...(hierarchy && {hierarchy}),
+            values: draft.target.scope === 'group' ? values.override ?? values.platform : values.platform});
+        }
+        draft.replace(next);
+      } else if (message.type === 'target') {
+        const target = message.target;
+        if (!record(target) || typeof target.vendor !== 'string' || typeof target.group !== 'string' ||
+          !editableSettings.includes(target.dimension) || !['platform','group'].includes(target.scope)) return;
+        const next = editorTarget(snapshot, draft.value, target);
+        if (draft.target.vendor !== next.vendor || draft.target.group !== next.group) draft.focusDevice = undefined;
+        draft.target = next;
+      } else if (message.type === 'undo') {
+        const previous = draft.history.pop();
+        if (previous) {
+          draft.value = previous.value;
+          draft.target = previous.target;
+          draft.focusDevice = undefined;
+        }
+      } else if (message.type === 'new') {
+        this.pending = true;
+        const approved = await vscode.window.showWarningMessage(
+          'SentriFlow: Start a blank policy draft?', {modal:true, detail:'This clears every requirement in the draft, including other settings. The current grouping stays. Files and the review are unchanged until you save or apply.'}, 'New draft');
+        if (approved !== 'New draft' || !current()) return this.post({type:'info',message:'Draft retained.'});
+        const policy = draft.value;
+        draft.replace(policy.version === 3 ? compileHierarchy({version: 3, members: policy.members, rules: []})
+          : policy.version === 1 ? {...policy, expected: {}} : {...policy, platforms: {}});
+      } else if (message.type === 'notice') {
+        if (!isNoticeDimension(draft.target.dimension) || !Number.isSafeInteger(message.index)) return;
+        const check = draft.check();
+        const revision = this.revision;
+        if (check) await this.host.showNotice(snapshot, draft.target.vendor, check, message.index, () => current() && revision === this.revision);
+        return;
+      } else if (message.type === 'open') {
+        if (typeof message.deviceId !== 'string') return;
+        const source = snapshot.sources.get(message.deviceId);
+        if (!source) return;
+        const line = message.line;
+        if (line !== undefined && (!Number.isSafeInteger(line) || line < 1 ||
+          !draft.canOpen(message.deviceId, line))) return;
+        const column = this.captureColumn ?? vscode.ViewColumn.One;
+        await openSource(source, line, column === panel.viewColumn ? vscode.ViewColumn.Beside : column);
+        return;
+      } else if (message.type === 'apply' || message.type === 'save') {
+        if (draft.dirty) return this.post({type:'error',message:'Stage the current edit first.'});
+        this.pending = true;
+        const outcome = await this.host.commit(draft.review,draft.value,draft.target,message.type === 'save',current);
+        if (panel !== this.panel) return;
+        if (outcome !== 'applied') return this.post({type:'info',message:outcome === 'saved' ? 'Saved a copy. The current review is unchanged.' : 'Draft retained.'});
+        this.draft = new Draft(this.host.review(draft.target.vendor),draft.target);
+      } else return;
+      draft.dirty = false;
+      this.render();
+    } catch (error) {
+      this.post(message.type === 'preview'
+        ? {type:'preview',revision:this.revision,requestId:message.requestId,error:explain(error)}
+        : {type:'error',message:explain(error)});
+    } finally {
+      // A concurrent evidence jump must never release the save lock.
+      if (message.type !== 'open' && message.type !== 'notice') this.pending = false;
+    }
+  }
+}

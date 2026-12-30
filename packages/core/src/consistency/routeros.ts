@@ -3,7 +3,7 @@ import { getCommandText } from '../helpers/mikrotik/helpers';
 import { hasControlChar } from '../parser/controlChars';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { FleetEvidence } from './evidence';
-import { host, identifier, ipAddress, numberIn } from './endpoints';
+import { host, identifier, ipAddress, numberIn, unspecifiedAddress } from './endpoints';
 import { consistencyDimensions, type ConsistencyDimension } from './types';
 
 const paths = {
@@ -341,7 +341,7 @@ function addLogging(evidence: FleetEvidence, actions: Map<string, Settings>): vo
       continue;
     }
     if (!remote || !remote.value || target !== 'remote' ||
-        ['0.0.0.0', '0:0:0:0:0:0:0:0'].includes(ipAddress(remote.value) ?? '')) continue;
+        unspecifiedAddress(ipAddress(remote.value))) continue;
     const vrf = vrfSetting(evidence, 'syslog', settings);
     const address = endpoint(remote.value, host, vrf);
     const protocol = settings.get('remote-protocol');

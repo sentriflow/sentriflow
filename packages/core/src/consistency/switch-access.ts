@@ -303,6 +303,20 @@ function validTimeoutValue(vendor: SwitchVendor, value: string): boolean {
   return lineScope(header, vendor) !== undefined;
 }
 
+/** Use exactly the same scope as the capture reader, including level and named lists. */
+export function switchAaaScope(
+  vendor: SwitchVendor, dimension: 'aaaAuthentication' | 'aaaAuthorization', value: string,
+): string | undefined {
+  if (vendor === 'cisco-ios' && dimension === 'aaaAuthorization' && /^config-commands (?:enabled|disabled)$/.test(value)) {
+    return 'config-commands';
+  }
+  const kind = dimension === 'aaaAuthentication' ? 'authentication' : 'authorization';
+  const words = ['aaa', kind, ...value.split(' ')];
+  if (globalSetting(vendor, words.join(' ').toLowerCase(), false) !== dimension) return undefined;
+  const setting = aaaSetting(vendor, words);
+  return setting?.value === value ? setting.key : undefined;
+}
+
 /** Checks the canonical, credential-free values accepted in fleet policy. */
 export function validSwitchAccessValue(vendor: SwitchVendor, dimension: ConsistencyDimension, value: string): boolean {
   if (dimension === 'sshVersion') return vendor === 'cisco-ios' && /^(?:server 1|server 2)$/.test(value);
@@ -317,10 +331,7 @@ export function validSwitchAccessValue(vendor: SwitchVendor, dimension: Consiste
     return sshSetting(vendor, dimension, words)?.value === value;
   }
   if (dimension === 'aaaAuthentication' || dimension === 'aaaAuthorization') {
-    if (vendor === 'cisco-ios' && dimension === 'aaaAuthorization' && /^config-commands (?:enabled|disabled)$/.test(value)) return true;
-    const kind = dimension === 'aaaAuthentication' ? 'authentication' : 'authorization';
-    const words = ['aaa', kind, ...value.split(' ')];
-    return globalSetting(vendor, words.join(' ').toLowerCase(), false) === dimension && aaaSetting(vendor, words)?.value === value;
+    return switchAaaScope(vendor, dimension, value) !== undefined;
   }
   if (dimension === 'sessionTimeout') return validTimeoutValue(vendor, value);
   if (dimension === 'snmpSecurity') {

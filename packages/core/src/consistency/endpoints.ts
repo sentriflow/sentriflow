@@ -1,6 +1,8 @@
 import { isValidIPv4, isValidIPv6, normalizeIPv6 } from '../ip/extractor';
 
 export const identifier = /^[a-z\d_][a-z\d_.-]{0,127}$/i;
+export const unspecifiedAddress = (address: string | undefined) => address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0';
+export const junosInternalSyslog = /^(?:other-routing-engine|scc-master)$/;
 const hostLabel = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i;
 export function ipAddress(value: string): string | undefined {
   if (isValidIPv4(value)) return value;
@@ -47,7 +49,7 @@ export function canonicalEndpoint(dimension: 'ntp' | 'dns' | 'syslog', value: st
   const [endpoint, ...args] = value.split(' ');
   const address = (dimension === 'dns' ? ipAddress : host)(endpoint!);
   if (!address) return undefined;
-  if (dimension === 'syslog' && (address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0')) return undefined;
+  if (dimension === 'syslog' && unspecifiedAddress(address)) return undefined;
   const normalized = [address];
   if (dimension === 'syslog' && (args[0] === 'tcp' || args[0] === 'udp')) {
     const transport = args.shift()!;

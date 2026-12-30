@@ -55,7 +55,7 @@ describe('scan entry points', () => {
       expect(top?.[0]).toMatchObject({ submenu });
       const actions = pkg.contributes.menus[submenu]!;
       expect(actions.map(a => a.command.slice('sentriflow.'.length))).toEqual(surface === 'editor'
-        ? ['scan', 'scanSelection', 'selectVendor', 'sanitiseConfig']
+        ? ['scan', 'scanSelection', 'editConsistencyPolicy', 'selectVendor', 'sanitiseConfig']
         : ['scanBulk', 'scanMatchingFiles', 'checkConsistency', 'sanitiseConfig', 'sanitiseFolder', 'suppressInExplorer']);
       for (const action of actions) {
         const command = pkg.contributes.commands.find(c => c.command === action.command);
@@ -70,7 +70,7 @@ describe('scan entry points', () => {
   }
 
   test('the Command Palette keeps the SentriFlow category for editor commands', () => {
-    for (const id of ['scan', 'scanSelection', 'selectVendor']) {
+    for (const id of ['scan', 'scanSelection', 'editConsistencyPolicy', 'selectVendor']) {
       const command = `sentriflow.${id}`;
       expect(pkg.contributes.menus['sentriflow.editor']?.some((entry) => entry.command === command)).toBe(true);
       const title = pkg.contributes.commands.find((entry) => entry.command === command);

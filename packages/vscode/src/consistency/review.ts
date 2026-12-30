@@ -1,13 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
-  MAX_CONFIG_SIZE, displayConsistencyValue, implicitAccessSetting, isNoticeDimension, noticeModes,
-  type PeerPolicy, compareConsistencyCheck, consistencyDimensions, consistencyLabels, consistencyVendors, ConsistencyPolicyError,
+  assertValidPolicy, validatePolicy, displayConsistencyValue, implicitAccessSetting, isNoticeDimension, noticeModes,
+  compareConsistencyCheck, consistencyDimensions, consistencyLabels, consistencyVendors, ConsistencyPolicyError,
   isConsistencyVendor, getPolicyImpactEvidence, sameConsistencyValues, type ConsistencyPolicy, type ConsistencyDimension, type ConsistencyVendor,
 } from '@sentriflow/core';
 import { cmdCheckConsistency, printConsistency, openSource, pickConsistencyScope, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { explorerSelection } from '../services/explorerFiles';
-import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
+import { settingAtCapture, validateCaptures } from './editorContext';
+import { configureHierarchy } from './hierarchySetup';
+import { policyChanges } from './editorModel';
+import { settingsFor, type EditorPolicy } from './editorTypes';
+import { PolicyEditor, type EditorReview } from './policyEditor';
+import { savePolicy } from './policySave';
 import { PolicyBindings, policyFilesAvailable, policyInfo, requirePolicyFiles, scopeLabel, pickPeerInventory, type PolicyAttachment, type AttachedPolicy } from './policyImport';
 import { PeerReview, type Defaults } from './peerReview';
 import { previewPolicy, type ExportDraft } from './policyPreview';
@@ -22,48 +27,6 @@ const supportedVendors = Object.keys(consistencyVendors).filter(isConsistencyVen
 
 function groupFor(snapshot: ConsistencySnapshot, vendor: ConsistencyVendor | undefined, selected?: string) {
   return snapshot.report.groups.find(group => group.vendor === vendor && (selected === undefined || group.group === selected));
-}
-
-async function savePolicy(
-  snapshot: ConsistencySnapshot, policy: PeerPolicy | ConsistencyPolicy, isCurrent: () => boolean,
-): Promise<void> {
-  const validate = () => {
-    requirePolicyFiles(snapshot.scope);
-    if (!isCurrent()) throw new ConsistencyPolicyError('The policy preview changed. Preview the policy again.');
-  };
-  try {
-    validate();
-    let json = JSON.stringify(policy, null, 2) + '\n';
-    if (Buffer.byteLength(json) > MAX_CONFIG_SIZE) json = JSON.stringify(policy);
-    if (Buffer.byteLength(json) > MAX_CONFIG_SIZE) {
-      throw new ConsistencyPolicyError('The policy exceeds 10 MiB. Reduce the membership list or export fewer settings.');
-    }
-    const label = policy.version === 1 ? consistencyVendors[policy.vendor] : 'peer group';
-    const filename = policy.version === 1 ? policy.vendor : 'peers';
-    const folder = vscode.workspace.workspaceFolders?.find(({ uri }) => isLocalReportFile(uri))?.uri;
-    const target = await vscode.window.showSaveDialog({
-      title: `SentriFlow: Save ${label} consistency policy`,
-      filters: { 'JSON policy': ['json'] },
-      defaultUri: folder && vscode.Uri.joinPath(folder, `sentriflow-${filename}-policy.json`),
-    });
-    if (!target) return;
-    validate();
-    if (!isLocalReportFile(target) || !target.fsPath.toLowerCase().endsWith('.json')) {
-      void vscode.window.showWarningMessage('SentriFlow: Choose a local JSON file for your policy.');
-      return;
-    }
-    await writeReport(target.fsPath, json, validate);
-    void vscode.window.showInformationMessage(policy.version === 2
-      ? 'SentriFlow: Peer policy saved. Run the CLI from the same capture root with -D <folder> -R --consistency-policy <file>.'
-      : 'SentriFlow: Policy saved. Pass the file to the CLI with --consistency-policy.');
-  } catch (error) {
-    const reason = error instanceof ConsistencyPolicyError ? error.message
-      : error instanceof ReportWriteError ? (error.reason === 'exists'
-        ? 'That file already exists. Choose a new filename for the policy.'
-        : 'Could not remove the incomplete policy. Check the selected destination.')
-      : 'Could not save the policy. Check the selected destination.';
-    void vscode.window.showErrorMessage(`SentriFlow: ${reason}`);
-  }
 }
 
 /** One in-memory review per window, shared by the report tab and the native tree. */
@@ -93,6 +56,159 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   function activeExpectations(): Expected {
     const defaults = expectations(activeVendor);
     return peers.enabled ? { ...defaults, ...peers.current(activeVendor) } : defaults;
+  }
+
+  function editorReview(vendor = activeVendor): EditorReview {
+    const scan = snapshot;
+    if (scan && vendor && !groupFor(scan, vendor)) {
+      const first = scan.report.groups[0]?.vendor;
+      vendor = isConsistencyVendor(first) ? first : undefined;
+    }
+    if (!scan || !vendor) throw new ConsistencyPolicyError('Choose a selection with at least one supported capture first.');
+    requirePolicyFiles(scan.scope);
+    const reviewRevision = revision;
+    const file = peers.enabled ? peers.file ?? policy : policy?.vendor === vendor ? policy : undefined;
+    const document = (): EditorPolicy => peers.enabled ? peers.document(expectedByVendor)
+      : {version: 1, vendor, expected: expectations(vendor)};
+    const original = document();
+    const expectedRevision = expectationsRevision;
+    return {
+      snapshot: scan, original, file,
+      // Selecting another group in the report only moves its focus. Actual edits invalidate the draft.
+      current: () => revision === reviewRevision && snapshot === scan &&
+        (expectedRevision === expectationsRevision || !policyChanges(original, document()).length),
+    };
+  }
+
+  async function verifyPolicyInputs(scan: ConsistencySnapshot, file: PolicyAttachment | undefined, current: () => boolean) {
+    requirePolicyFiles(scan.scope);
+    await validateCaptures(scan, current);
+    if (file) await bindings.validateAttachment(file, scan.scope);
+    if (!current()) throw new ConsistencyPolicyError('The review changed. Reload the policy editor.');
+  }
+
+  const editor = new PolicyEditor(prefix, {
+    showNotice: (scan, vendor, check, index, current) => viewer.show(scan, vendor, check, index, undefined, current),
+    review: editorReview,
+    createHierarchy: async current => {
+      if (!snapshot || busy || !current() || peers.hierarchical) return;
+      busy = true;
+      try {
+        const scan = snapshot;
+        const document = await configureHierarchy(scan, peers.document(expectedByVendor), current);
+        if (!document || !current()) return;
+        await verifyPolicyInputs(scan, peers.file ?? policy, current);
+        if (!current()) return;
+        const previousVendor = activeVendor;
+        const member = document.members.find(entry => entry.vendor === previousVendor) ?? document.members[0]!;
+        resetReview();
+        expectedByVendor = peers.replaceExpectations(document);
+        resumeWindowPolicy = false;
+        await present(scan, false, member.vendor, false);
+        return {vendor:member.vendor, group:member.path, hierarchyScope:'global' as const};
+      } finally { busy = false; }
+    },
+    importPolicy: async () => {
+      const before = revision;
+      await changePolicy('import', false);
+      if (before === revision || !snapshot) return;
+      const group = groupFor(snapshot, activeVendor, peers.active) ?? groupFor(snapshot, activeVendor) ?? snapshot.report.groups[0];
+      return group && isConsistencyVendor(group.vendor) ? {vendor:group.vendor, group:group.group} : undefined;
+    },
+    commit: async (review, draft, target, save, current) => {
+      if (busy || !current()) throw new ConsistencyPolicyError('Wait for the current review to finish, then reload the policy editor.');
+      assertValidPolicy(draft);
+      const scan = review.snapshot;
+      const validate = () => verifyPolicyInputs(scan, review.file, current);
+      busy = true;
+      try {
+        let attached: PolicyAttachment | undefined;
+        if (save) {
+          if (draft.version === 1 && !Object.keys(draft.expected).length) {
+            throw new ConsistencyPolicyError('Stage a requirement before saving a platform policy.');
+          }
+          const output = await savePolicy(scan, draft, current, validate);
+          if (!output) return 'cancelled';
+          const switching = policy && draft.version === 1 && policy.vendor !== draft.vendor
+            ? 'The previous attachment will be replaced. Its platform choices stay in this review only.\n\n' : '';
+          const choice = await vscode.window.showInformationMessage(
+            'SentriFlow: Policy saved. Use it for these captures?',
+            {modal: true, detail: switching + scopeLabel(scan.scope) + '\n\nRemembering this file replaces any previous link for this exact selection. Cancel to keep the current review unchanged.'},
+            'This report only', 'Remember for this exact selection');
+          if (!current() || !choice) return 'saved';
+          await validate();
+          attached = await bindings.attachSaved(scan.scope, output.file, output.json, choice === 'Remember for this exact selection', current);
+        } else {
+          await validate();
+        }
+        if (draft.version !== 1) {
+          if (attached && 'document' in attached) {
+            policy = undefined;
+            expectedByVendor = peers.import(attached);
+          } else expectedByVendor = peers.replaceExpectations(draft);
+        } else if (attached && !('document' in attached)) {
+          // Only this platform was included in the editor's v1 preview.
+          policy = attached;
+          expectedByVendor[attached.vendor] = { ...attached.expected };
+        } else if (Object.keys(draft.expected).length) expectedByVendor[draft.vendor] = draft.expected;
+        else delete expectedByVendor[draft.vendor];
+        activeVendor = target.vendor;
+        peers.active = target.group;
+        peers.scope = target.scope;
+        expectationsRevision++;
+        clearDrafts();
+        regroup();
+        changed.fire();
+        update(target.dimension);
+        await vscode.commands.executeCommand('setContext', prefix + '.hasPolicy', !!(policy ?? peers.file));
+        return 'applied';
+      } finally { busy = false; }
+    },
+  });
+
+  async function editConsistencyPolicy(item?: ReviewItem) {
+    if (busy) return;
+    try {
+      requirePolicyFiles(snapshot?.scope);
+      const selected = item?.policySetting;
+      if (selected && selected.revision !== revision) throw new ConsistencyPolicyError('Choose a setting in the current review.');
+      const active = selected ? undefined : vscode.window.activeTextEditor;
+      const document = active?.document;
+      const line = active && active.selection.active.line + 1;
+      const locationForFile = () => snapshot && document && settingAtCapture(snapshot, document.uri, line, document.getText());
+      let location = selected ?? locationForFile();
+      if (!snapshot || (!selected && document && !location)) {
+        const choice = await vscode.window.showQuickPick([
+          ...(snapshot && activeVendor ? [{label: 'Edit the current review', option: 'current', detail: scopeLabel(snapshot.scope)}] : []),
+          {label:'Choose configurations…', option:'scan', detail:'Use saved captures from a folder or file selection.'},
+          ...(!snapshot ? [{label:'Open an existing policy…', option:'open', detail:'Select a policy and its saved captures.'}] : []),
+        ], {title:'SentriFlow: Edit consistency policy', placeHolder: snapshot ? 'The open file is outside the review. Choose the intended scope.' : 'Choose a policy or captures'});
+        if (!choice) return;
+        const previous = revision;
+        if (choice.option === 'open') await changePolicy('import', false);
+        else if (choice.option === 'scan') await run(undefined, undefined, false);
+        if (choice.option !== 'current' && revision === previous) return;
+        location = locationForFile();
+        if (choice.option === 'open' && policy && location?.vendor !== policy.vendor) location = undefined;
+      }
+      if (!snapshot || !activeVendor) throw new ConsistencyPolicyError('No eligible captures. Check a supported configuration and try again.');
+      if (!location && document && !snapshot.sources.size) throw new ConsistencyPolicyError('Select a configuration from the current review.');
+      const fallback = groupFor(snapshot, activeVendor, peers.active) ?? groupFor(snapshot, activeVendor) ?? snapshot.report.groups[0];
+      if (!fallback || !isConsistencyVendor(fallback.vendor)) throw new ConsistencyPolicyError('Select a group with eligible captures first.');
+      if (!location?.dimension) {
+        const scan = snapshot;
+        const chosen = await vscode.window.showQuickPick(settingsFor(location?.vendor ?? fallback.vendor).map(dimension => ({dimension, label: consistencyLabels[dimension]})), {
+          title: 'SentriFlow: Which setting do you want to edit?',
+          placeHolder: location ? 'Choose a setting supported by this platform.' : `Selected configurations · ${scopeLabel(snapshot.scope)}`,
+        });
+        if (!chosen || scan !== snapshot || busy) return;
+        location = {...(location ?? {vendor: fallback.vendor, group: fallback.group, scope: peers.scope}), dimension: chosen.dimension};
+      }
+      await editor.show(location, active?.viewColumn);
+    } catch (error) {
+      const reason = error instanceof ConsistencyPolicyError ? error.message : 'Could not open the policy editor.';
+      void vscode.window.showWarningMessage(`SentriFlow: ${reason}`);
+    }
   }
 
   function resetReview(next?: PolicyAttachment): void {
@@ -167,6 +283,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     void panel.webview.postMessage({
       type: 'report', report, skipped, focusDimension, labels: consistencyLabels, expected, policyMatches, revision, expectationsRevision, scopeChanged, preview,
       activeVendor, vendors: consistencyVendors, retainedVendors: retainedVendors(snapshot),
+      hierarchy: peers.hierarchyContext(activeVendor),
       grouping: { by: peers.grouping.by }, activeGroup: peers.active, groupPicker, peerMode: peers.enabled,
       missingGroups: groupPicker.filter(item => !item.count), scopeMode: peers.enabled ? peers.scope : 'platform',
       platformExpected, groupExpected, overridden: Object.keys(groupExpected),
@@ -177,7 +294,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       generatedAt: snapshot.generatedAt, securityCoverage: securityCoverage(snapshot),
       scopeLabel: scopeLabel(snapshot.scope), policy: policy && policyInfo(policy, expectations(policy.vendor)),
       policyFilesAvailable: local, canViewNotices: local, noticeLabels, suggested,
-      canDetachPolicy: !!(policy ?? peers.file) && ((policy ?? peers.file)?.mode !== 'selection' || local),
+      canDetachPolicy: peers.hierarchical && !peers.file || !!(policy ?? peers.file) && ((policy ?? peers.file)?.mode !== 'selection' || local),
     });
     preview = false;
   }
@@ -197,7 +314,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     }
   }
 
-  async function present(next: ConsistencySnapshot, newScope: boolean, preferred?: ConsistencyVendor): Promise<void> {
+  async function present(next: ConsistencySnapshot, newScope: boolean, preferred?: ConsistencyVendor, reveal = true): Promise<void> {
     snapshot = next;
     regroup();
     next = snapshot;
@@ -216,15 +333,24 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     changed.fire();
     await vscode.commands.executeCommand('setContext', prefix + '.hasConsistency', true);
     await vscode.commands.executeCommand('setContext', prefix + '.hasPolicy', !!(policy ?? peers.file));
-    show();
+    editor.invalidate();
+    if (reveal) show();
+    else update();
   }
 
-  async function changePolicy(action: 'import' | 'detach'): Promise<void> {
+  async function changePolicy(action: 'import' | 'detach', reveal = true): Promise<void> {
     if (busy) return;
     busy = true;
     try {
       if (action === 'detach') {
         const attached = peers.file ?? policy;
+        if (snapshot && peers.hierarchical && !attached) {
+          const choice = await vscode.window.showWarningMessage(
+            'SentriFlow: Leave this hierarchy and discard unsaved review choices?', {modal:true}, 'Leave hierarchy');
+          if (choice !== 'Leave hierarchy') return;
+          resetReview();
+          return await present(snapshot, false);
+        }
         if (!snapshot || !attached || !await bindings.detach(attached, snapshot.scope)) return;
         if (peers.file) resetReview();
         else attach(undefined);
@@ -261,15 +387,18 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         const projected = proposed.analyze(next.devices ?? [], defaults);
         if (!projected.groups.length) throw new ConsistencyPolicyError('No captures matched the policy grouping. Check the inventory paths or names.');
         const count = projected.groups.reduce((total, group) => total + group.devices, 0);
-        const summary = projected.groups.slice(0, 8).map(group =>
+        const hierarchy = attached.document.version === 3 ? attached.document : undefined;
+        const summary = hierarchy ? hierarchy.members.slice(0, 8).map(member =>
+          [member.site, member.role, member.path].join(' → ')).join('\n') : projected.groups.slice(0, 8).map(group =>
           group.group + ' · ' + (isConsistencyVendor(group.vendor) ? consistencyVendors[group.vendor] : group.vendor) +
           ' · ' + group.devices).join('\n');
         const choice = await vscode.window.showInformationMessage(
-          'SentriFlow: Confirm peer membership',
-          { modal: true, detail: [count + ' eligible · ' + projected.groups.length + (projected.groups.length === 1 ? ' group · ' : ' groups · ') +
-            projected.excluded.length + ' excluded', summary, projected.groups.length > 8 ? 'Additional groups appear in the report.' : '']
-            .filter(Boolean).join('\n\n') }, 'Apply groups');
-        if (choice !== 'Apply groups') return;
+          hierarchy ? 'SentriFlow: Confirm hierarchy membership' : 'SentriFlow: Confirm peer membership',
+          { modal: true, detail: [count + ' eligible · ' + (hierarchy ? hierarchy.members.length + ' listed devices · '
+            : projected.groups.length + (projected.groups.length === 1 ? ' group · ' : ' groups · ')) +
+            projected.excluded.length + ' excluded', summary, projected.groups.length > 8 ? 'See all assignments in the report.' : '']
+            .filter(Boolean).join('\n\n') }, hierarchy ? 'Apply hierarchy' : 'Apply groups');
+        if (choice !== (hierarchy ? 'Apply hierarchy' : 'Apply groups')) return;
       } else {
         if (!peers.enabled) requireGroup(next, attached.vendor);
         else if (!next.devices?.some(d => d.vendor === attached.vendor && d.profile && !d.excluded)) {
@@ -279,7 +408,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       await bindings.apply(request);
       if ('document' in attached || peers.enabled) resetReview(attached);
       else attach(attached, true);
-      await present(next, !snapshot, 'document' in attached ? undefined : attached.vendor);
+      await present(next, !snapshot, 'document' in attached ? undefined : attached.vendor, reveal);
     } catch (error) {
       const reason = error instanceof ConsistencyPolicyError ? error.message : 'Check the file, its UTF-8 encoding and permissions.';
       void vscode.window.showErrorMessage(`SentriFlow: Could not ${action} policy. ${reason}`);
@@ -311,6 +440,18 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     if (message.type === 'refresh') return refresh();
     if (message.type === 'import' || message.type === 'detach') return changePolicy(message.type);
     if (message.expectationsRevision !== expectationsRevision) return;
+    if (message.type === 'editor') {
+      const dimension = activeVendor && settingsFor(activeVendor).find(key => key === message.dimension);
+      if (dimension && activeVendor && policyFilesAvailable(snapshot.scope)) {
+        await editor.show({vendor: activeVendor, group: peers.active, dimension, scope: peers.scope,
+          hierarchyScope: peers.hierarchical ? 'device' : undefined}, sourcePanel.viewColumn);
+      }
+      return;
+    }
+    // Per-device evaluation groups are derived from v3 rules. A legacy edit
+    // must never mutate that projection or silently flatten the hierarchy.
+    if (peers.hierarchical && (['previewGroups', 'loadInventory', 'applyGroups', 'expectationScope', 'choose', 'remove'].includes(String(message.type)) ||
+        message.mode === 'merged')) return;
     if (message.type === 'cancelGroups') {
       peers.cancel();
       return;
@@ -389,6 +530,10 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       const row = exportDraft.preview.impact.rows[message.row];
       if (!row || !isConsistencyVendor(row.vendor)) return;
       if (message.type === 'editImpact') {
+        if (peers.hierarchical) {
+          await editor.show({ vendor: row.vendor, group: row.group, dimension: row.dimension, hierarchyScope: 'device' }, sourcePanel.viewColumn);
+          return;
+        }
         activeVendor = row.vendor;
         peers.active = row.group;
         peers.scope = row.source === 'platform' ? 'platform' : 'group';
@@ -419,12 +564,14 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           if (!original) return;
           const { report, sources } = snapshot;
           const proposal = previewPolicy(report, original, message.mode);
+          assertValidPolicy(proposal.document);
+          const diagnostics = validatePolicy(proposal.document, report);
           exportDraft = { requestId: message.requestId, ...proposal };
           const { impact } = proposal.preview;
           const gaps = impact.gaps.map(gap => ({ ...gap, canOpen: !!gap.deviceId && sources.has(gap.deviceId) }));
           void sourcePanel.webview.postMessage({
             type: 'peerExport', requestId: message.requestId, revision, expectationsRevision,
-            ...proposal.preview, impact: { ...impact, gaps },
+            ...proposal.preview, diagnostics, impact: { ...impact, gaps },
           });
         } else {
           if (!exportDraft || message.requestId !== exportDraft.requestId || message.mode !== exportDraft.preview.mode) return;
@@ -434,7 +581,12 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           }
           const draft = exportDraft;
           exportDraft = undefined;
-          await savePolicy(snapshot, draft.document, current);
+          const scan = snapshot;
+          const file = peers.file ?? policy;
+          const output = await savePolicy(scan, draft.document, current, () => verifyPolicyInputs(scan, file, current));
+          if (output) void vscode.window.showInformationMessage(draft.document.version !== 1
+            ? 'SentriFlow: Policy saved. Run the CLI from the same capture root with -D <folder> -R --consistency-policy <file>.'
+            : 'SentriFlow: Policy saved. Pass the file to the CLI with --consistency-policy.');
         }
       } catch (error) {
         const reason = error instanceof ConsistencyPolicyError ? error.message : 'Could not prepare a policy preview.';
@@ -490,6 +642,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       changed.fire();
     }
     expectationsRevision++;
+    editor.invalidate();
     update();
   }
 
@@ -514,7 +667,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     current.webview.html = consistencyHtml(randomBytes(18).toString('hex'));
   }
 
-  async function run(uri?: vscode.Uri, selection?: vscode.Uri[]): Promise<void> {
+  async function run(uri?: vscode.Uri, selection?: vscode.Uri[], reveal = true): Promise<void> {
     if (busy) return;
     busy = true;
     try {
@@ -554,7 +707,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         else if (policy?.vendor === saved.vendor ||
             (groupFor(next, saved.vendor) && !Object.keys(expectations(saved.vendor)).length)) attach(saved);
       }
-      await present(next, different);
+      await present(next, different, undefined, reveal);
     } finally { busy = false; }
   }
 
@@ -563,7 +716,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   }
 
   context.subscriptions.push(
-    changed, viewer,
+    changed, viewer, editor,
     { dispose: () => panel?.dispose() },
     vscode.window.registerTreeDataProvider<ReviewItem>(prefix + '.consistency', {
       onDidChangeTreeData: changed.event,
@@ -571,6 +724,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       getChildren: item => item ? item.children?.() : snapshot ? reviewTree(snapshot.report, prefix, revision) : [],
     }),
     vscode.commands.registerCommand(prefix + '.checkConsistency', run),
+    vscode.commands.registerCommand(prefix + '.editConsistencyPolicy', editConsistencyPolicy),
     vscode.commands.registerCommand(prefix + '.showConsistency', () => show()),
     vscode.commands.registerCommand(prefix + '.refreshConsistency', refresh),
     vscode.commands.registerCommand(prefix + '.importConsistencyPolicy', () => changePolicy('import')),

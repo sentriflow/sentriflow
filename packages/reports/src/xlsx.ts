@@ -438,7 +438,7 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
     };
     yield {
       cells: ['Discovery warnings', count(fleet.discoveryWarnings),
-        fleet.groupScopedPolicy ? 'Group-level expectations' : 'Expected settings', count(fleet.expectedSettings),
+        fleet.hierarchyPolicy ? 'Device settings' : fleet.groupScopedPolicy ? 'Group-level expectations' : 'Expected settings', count(fleet.expectedSettings),
         'Policy result', count(fleet.policyStatus), ...(fleet.grouping ? ['Grouped by', count(fleet.grouping)] : [])],
     };
     yield {

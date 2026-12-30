@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-30
+
+### Added
+
+- Build a version 3 policy with five levels of inheritance, a searchable inventory, affected-device counts and per-setting source labels. Convert existing choices into scoped rules and review the impact before saving version 3 JSON.
+- **Edit Consistency Policy…** opens a draft editor for all 17 consistency settings across six platforms. The picker includes ordered AAA authentication, AAA authorization and SNMP security alongside each platform’s other supported settings. Edit exact sets, require absence or clear a requirement. Grouped policies support platform defaults and peer-group overrides.
+- **Policy checks** identifies contradictory settings, redundant overrides and missing coverage. Resolve errors before saving, applying or importing. Warnings leave saving available.
+- Inspect effective settings and group coverage in **Policy overview**. Compare setting and whole-policy impact side by side, then select a count to inspect source evidence and check the policy-only CLI exit code. Review the diff and undo draft edits before applying them to the active review or saving a new JSON policy with an optional attachment.
+
 ## [0.23.1]
 
 ### Changed

@@ -1,3 +1,5 @@
+import { editableSettings } from './editorTypes';
+
 export function consistencyHtml(nonce: string): string {
   const safeNonce = nonce.replace(/[^a-zA-Z0-9+/_=-]/g, '');
   return `<!doctype html>
@@ -497,6 +499,7 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function expectationSource(dimension) {
+    if (state.hierarchy) return exportSources[state.hierarchy.origins[dimension]] || 'No requirement';
     if (state.peerMode) {
       if (state.overridden?.includes(dimension)) return 'Group override';
       if (state.inherited?.includes(dimension)) return 'Inherited platform default';
@@ -526,6 +529,11 @@ export function consistencyHtml(nonce: string): string {
     picker.value = activeVendor || '';
     const groupOptions = (state.groupPicker || []).filter(entry => entry.vendor === activeVendor);
     const groupPicker = byId('named-group');
+    const hierarchy = state.hierarchy;
+    groupPicker.labels[0].textContent = hierarchy ? 'Device' : 'Peer group';
+    byId('overview-title').textContent = hierarchy ? 'Device requirements' : 'Setting agreement';
+    document.querySelector('th.status-column').textContent = hierarchy ? 'Evidence' : 'Peer status';
+    document.querySelector('th.majority-column').textContent = hierarchy ? 'Observed setting' : 'Observed majority';
     groupPicker.replaceChildren(...groupOptions.map(({ group, count }) => {
       const option = node('option', group + ' · ' + (count ? plural(count, 'device') : 'No eligible captures'));
       option.value = group;
@@ -533,17 +541,19 @@ export function consistencyHtml(nonce: string): string {
     }));
     groupPicker.value = state.activeGroup || '';
     byId('named-group-picker').hidden = !state.peerMode || !groupOptions.length;
-    byId('scope-picker').hidden = !state.peerMode || !activeVendor;
+    byId('scope-picker').hidden = !!hierarchy || !state.peerMode || !activeVendor;
     byId('expectation-scope').value = state.scopeMode || 'group';
     byId('expectation-scope').options[0].disabled = !state.activeGroup;
     const help = byId('expectation-scope-help');
     help.hidden = !state.peerMode || !activeVendor;
-    help.textContent = state.scopeMode === 'platform'
+    help.textContent = hierarchy
+      ? [hierarchy.site, hierarchy.role, 'Use Edit policy… to change inherited requirements.'].filter(Boolean).join(' · ')
+      : state.scopeMode === 'platform'
       ? 'Platform defaults apply to this platform’s groups unless a group override exists.'
       : 'Group overrides apply only to the selected peer group.';
     const platformCount = new Set(report.groups.map(group => group.vendor)).size;
     byId('platform-count').textContent = state.peerMode
-      ? [plural(platformCount, 'platform'), plural(report.groups.length, 'peer group')].join(' · ')
+      ? [plural(platformCount, 'platform'), plural(report.groups.length, hierarchy ? 'device' : 'peer group')].join(' · ')
       : plural(platformCount, 'platform group');
     byId('platform-picker').hidden = options.length < 2;
     byId('peer-group').hidden = !activeVendor || options.length > 1;
@@ -608,11 +618,13 @@ export function consistencyHtml(nonce: string): string {
       ? 'Saved files · ' + new Date(state.generatedAt).toLocaleString() + ' · ' + state.securityCoverage : '';
     renderPlatforms();
     const attached = state.peerFile || attachment;
-    byId('attached-policy').hidden = !attached;
-    byId('policy-name').textContent = attached?.name || '';
+    const localHierarchy = !!state.hierarchy && !attached;
+    byId('detach').textContent = localHierarchy ? 'Leave hierarchy' : 'Detach policy';
+    byId('attached-policy').hidden = !attached && !localHierarchy;
+    byId('policy-name').textContent = attached?.name || (localHierarchy ? 'Unsaved hierarchy' : '');
     byId('policy-scope').textContent = state.peerFile
       ? [state.peerFile.scope, state.peerFile.modified ? 'Edited' : 'As imported',
-        state.missingGroups?.length ? plural(state.missingGroups.length, 'policy group') + ' without eligible captures' : '']
+        state.missingGroups?.length ? plural(state.missingGroups.length, state.hierarchy ? 'device' : 'policy group') + ' without eligible captures' : '']
         .filter(Boolean).join(' · ')
       : attachment ? state.vendors[attachment.vendor] + ' · ' + attachment.scope +
       ' · ' + (attachment.modified ? 'Edited' : 'As imported') +
@@ -620,7 +632,8 @@ export function consistencyHtml(nonce: string): string {
     byId('refresh').disabled = false;
     const local = state.policyFilesAvailable === true;
     const required = 'Open a trusted local workspace to configure peer groups, import policies or save files.';
-    byId('groups').disabled = !local || !state.grouping;
+    byId('groups').hidden = !!state.hierarchy;
+    byId('groups').disabled = !!state.hierarchy || !local || !state.grouping;
     byId('groups').title = local ? 'Preview and configure capture membership' : required;
     byId('import').disabled = !local || !report.groups.length;
     byId('import').title = !local ? required : report.groups.length ? 'Apply expected settings to a matching platform' : 'Choose eligible captures first';
@@ -632,7 +645,8 @@ export function consistencyHtml(nonce: string): string {
     byId('local-only').hidden = local;
     const facts = byId('facts');
     facts.replaceChildren();
-    addFact(facts, inGroup, state.peerMode ? 'Devices in this peer group' : 'Devices in this platform');
+    if (state.hierarchy) addFact(facts, report.groups.length, 'Eligible devices');
+    else addFact(facts, inGroup, state.peerMode ? 'Devices in this peer group' : 'Devices in this platform');
     addFact(facts, report.excluded.length, 'Excluded captures');
     addFact(facts, skipped, 'Skipped by filename');
     const withDifferences = checks.filter(check => state.policyMatches[check.dimension]?.mismatches).length;
@@ -654,7 +668,9 @@ export function consistencyHtml(nonce: string): string {
       const status = node('td');
       status.setAttribute('role', 'cell');
       const badges = node('div', undefined, 'status-line');
-      if (check.status !== 'consistent' || !check.unassessed.length) {
+      if (state.hierarchy) {
+        if (check.compared) badges.append(badge('Assessed'));
+      } else if (check.status !== 'consistent' || !check.unassessed.length) {
         badges.append(check.status === 'outliers'
           ? badge(plural(check.outliers.length, 'outlier'), 'warning')
           : check.status === 'consistent' && check.vtyIssues?.length
@@ -665,11 +681,14 @@ export function consistencyHtml(nonce: string): string {
         const count = vtyIssueDeviceCount(check, kind);
         if (count) badges.append(badge(label + ' · ' + plural(count, 'device'), 'warning'));
       }
-      status.append(narrowLabel('Peer status'), badges);
+      status.append(narrowLabel(state.hierarchy ? 'Evidence' : 'Peer status'), badges);
       const majority = node('td', undefined, 'agreement');
       majority.setAttribute('role', 'cell');
-      majority.append(narrowLabel('Observed majority'));
-      if (check.majority) {
+      majority.append(narrowLabel(state.hierarchy ? 'Observed setting' : 'Observed majority'));
+      if (state.hierarchy) {
+        const observation = check.variants[0];
+        majority.append(observation ? valuesBlock(check.dimension, observation.values) : node('span', 'Unassessed', 'subtle'));
+      } else if (check.majority) {
         confidence(majority, check.agreement, check.majority.count, check.compared, check.compared + check.unassessed.length);
         const bar = node('progress');
         bar.max = check.compared;
@@ -736,7 +755,7 @@ export function consistencyHtml(nonce: string): string {
     const editsDefault = state.scopeMode === 'platform';
     const targetValues = (editsDefault ? state.platformExpected : state.groupExpected)?.[dimension];
     const effective = panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension));
-    if (targetValues === undefined) return effective;
+    if (state.hierarchy || targetValues === undefined) return effective;
     const clearLabel = editsDefault ? 'Clear platform default'
       : state.platformExpected?.[dimension] !== undefined ? 'Reset to platform default' : 'Clear group override';
     const clear = button(clearLabel, () => send('remove', { dimension, scopeMode: state.scopeMode }), 'text-button');
@@ -796,7 +815,7 @@ export function consistencyHtml(nonce: string): string {
         heading.append(expectationPanel(state.labels[dimension], dimension, 'No comparable devices'));
       }
       const guidance = [];
-      if (vendor && state.report.groups.length) guidance.push(state.peerMode
+      if (vendor && state.report.groups.length) guidance.push(state.hierarchy ? 'Choose another device to see its evidence.' : state.peerMode
         ? 'Choose another peer group to see its evidence.' : 'Choose another platform group to see its evidence.');
       if (state.report.excluded.length) guidance.push('Review Excluded captures for details about this selection.');
       if (state.skipped) guidance.push('Folder discovery skipped unrecognised filenames. Run Check Configuration Consistency and choose Select files… to include them directly.');
@@ -806,7 +825,9 @@ export function consistencyHtml(nonce: string): string {
     }
     const title = node('div', undefined, 'detail-heading');
     const main = node('div');
-    if (state.peerMode) {
+    if (state.hierarchy) {
+      main.append(node('p', [platformName(state.activeVendor), state.hierarchy.site, state.hierarchy.role, state.activeGroup].join(' → '), 'subtle'));
+    } else if (state.peerMode) {
       main.append(node('p', platformName(state.activeVendor) + ' · ' + state.activeGroup +
         (state.scopeMode === 'platform' ? ' · Editing defaults for all groups on this platform' : ' · Editing this group'), 'subtle'));
     }
@@ -818,6 +839,9 @@ export function consistencyHtml(nonce: string): string {
       main.append(node('p', 'Peer comparisons and policy matching use only the exact set of inbound VTY ACL bindings configured on each device.', 'subtle'));
     }
     title.append(main);
+    if (state.policyFilesAvailable && ${JSON.stringify(editableSettings)}.includes(check.dimension)) {
+      title.append(button('Edit policy…', () => send('editor', {dimension: check.dimension})));
+    }
     heading.append(title);
     if (isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
     if (check.majority) {
@@ -827,7 +851,7 @@ export function consistencyHtml(nonce: string): string {
       const guide = node('details', undefined, 'confidence-guide');
       guide.append(node('summary', 'How majority strength is calculated'), node('p', agreementGuide, 'subtle'));
       heading.append(observed, guide);
-    } else {
+    } else if (!state.hierarchy) {
       const note = check.status === 'insufficient'
         ? 'At least three comparable devices are needed to establish a majority.'
         : 'A majority requires more than half of comparable devices to share the same variant.';
@@ -836,7 +860,7 @@ export function consistencyHtml(nonce: string): string {
     const expected = state.expected[check.dimension];
     const comparison = state.policyMatches[check.dimension];
     if (expected === undefined) {
-      heading.append(panel('Expected setting', 'No expectation', node('span', 'Choose an observed variant below.', 'subtle')));
+      heading.append(panel('Expected setting', 'No expectation', node('span', state.hierarchy ? 'Choose Edit policy… to add a requirement.' : 'Choose an observed variant below.', 'subtle')));
     } else {
       const note = check.compared ? ratio(comparison.matches, check.compared) + ' comparable devices match' : 'No comparable devices';
       heading.append(expectationPanel('Expected setting', check.dimension, note));
@@ -844,7 +868,7 @@ export function consistencyHtml(nonce: string): string {
     const filter = byId('status');
     byId('vty-status-options').hidden = check.dimension !== 'managementAcl';
     for (const option of filter.options) {
-      option.disabled = (isVtyIssue(option.value) && check.dimension !== 'managementAcl') ||
+      option.disabled = (!!state.hierarchy && ['majority', 'outlier'].includes(option.value)) || (isVtyIssue(option.value) && check.dimension !== 'managementAcl') ||
         ((option.value === 'expected' || option.value === 'different') && expected === undefined);
     }
     if (filter.selectedOptions[0]?.disabled) filter.value = 'all';
@@ -948,7 +972,7 @@ export function consistencyHtml(nonce: string): string {
     }
     const scopeValues = (state.scopeMode === 'platform' ? state.platformExpected : state.groupExpected)?.[check.dimension];
     const canChoose = state.peerMode ? !same(scopeValues, variant.values) : !isExpected;
-    if (canChoose) {
+    if (canChoose && !state.hierarchy) {
       const target = state.scopeMode === 'platform' ? 'platform default' : 'group override';
       const choose = button(state.peerMode ? 'Set ' + target : variant.values.length ? 'Set as expected' : absenceLabel(check.dimension, true),
         () => send('choose', { dimension: check.dimension, variant: index, ...(state.peerMode ? { scopeMode: state.scopeMode } : {}) }));
@@ -1299,13 +1323,15 @@ export function consistencyHtml(nonce: string): string {
     byId('grouping-method').focus();
   }
 
-  const exportSources = { platform: 'Platform default', group: 'Group override', majority: 'Majority', expected: 'Current expectation' };
+  const exportSources = { global: 'Global', vendor: 'Vendor', site: 'Site', role: 'Role', device: 'Device', platform: 'Platform default', group: 'Group override', majority: 'Majority', expected: 'Current expectation' };
   const impactBuckets = { matched: 'Match', mismatched: 'Differ', unassessed: 'Unassessed' };
   const impactEvidence = new Map();
 
   function requestExportPreview() {
     const mode = exportMode();
-    byId('export-description').textContent = state.peerMode
+    byId('export-description').textContent = state.hierarchy
+      ? 'Version 3 keeps the full hierarchy. Review the effective settings for each device before saving.'
+      : state.peerMode
       ? 'Review the proposed version 2 policy across platforms and peer groups before saving.'
       : 'Review the proposed version 1 policy for ' + platformName(state.activeVendor) + ' before saving.';
     byId('confirm-export').disabled = true;
@@ -1476,7 +1502,7 @@ export function consistencyHtml(nonce: string): string {
       }
       filter.addEventListener('change', renderFiltered);
       renderFiltered();
-      section.append(disclosure('Review impact by setting and group', settings, true));
+      section.append(disclosure(state.hierarchy ? 'Review impact by setting and device' : 'Review impact by setting and group', settings, true));
     } else if (!groupingOnly) {
       section.append(node('p', proposals.length
         ? 'No eligible captures are covered by the proposed expectations.'
@@ -1507,8 +1533,16 @@ export function consistencyHtml(nonce: string): string {
     byId('export-status').textContent = impact ? 'Policy preview ready. Policy-only result: ' + result +
       '. Exit ' + impact.exitCode + '.' : 'Policy preview ready.';
     if (by) {
-      const summary = [methodName(by), plural(groupCount, 'peer group'), plural(memberCount, 'inventory member'), plural(patternCount, 'hostname pattern')];
+      const summary = state.hierarchy ? ['Hierarchy', plural(groupCount, 'eligible device'), plural(memberCount, 'listed device')] : [methodName(by), plural(groupCount, 'peer group'), plural(memberCount, 'inventory member'), plural(patternCount, 'hostname pattern')];
       preview.append(node('p', summary.join(' · '), 'subtle'));
+    }
+    if (payload.diagnostics?.length) {
+      const warnings = node('div');
+      paginate(warnings, payload.diagnostics, ({vendor, group, dimension, message}) => {
+        const scope = [vendor && platformName(vendor), group, state.labels[dimension]].filter(Boolean);
+        return node('p', [...scope, message].join(' · '), 'intro');
+      }, 10, 'warnings');
+      preview.append(disclosure('Policy warnings (' + payload.diagnostics.length + ')', warnings, true));
     }
     if (impact) preview.append(renderImpact(impact, rows, groupingOnly));
     if (rows.length) {
@@ -1529,7 +1563,7 @@ export function consistencyHtml(nonce: string): string {
         row.append(title, valuesBlock(dimension, values, true), provenance);
         return row;
       }, 10, 'proposed settings');
-      preview.append(disclosure('Proposed expectations (' + rows.length.toLocaleString() + ')', settings, !!weakCount));
+      preview.append(disclosure((state.hierarchy ? 'Effective settings (' : 'Proposed expectations (') + rows.length.toLocaleString() + ')', settings, !!weakCount));
     }
     if (omitted?.length) {
       preview.append(node('p', 'Omitted settings · ' + omitted.map(dimension => state.labels[dimension] || dimension).join(', '), 'intro subtle'));
@@ -1642,7 +1676,9 @@ export function consistencyHtml(nonce: string): string {
     if (byId('groups-dialog').open) closeGroups(true);
     const selected = byId(state.peerMode || Object.keys(state.expected).length ? 'selected-mode' : 'merged-mode');
     selected.checked = true;
-    byId('selected-mode-label').textContent = state.peerMode ? 'Current platform defaults and group overrides' : 'Current expected settings only';
+    byId('merged-mode').closest('label').hidden = !!state.hierarchy;
+    byId('merged-mode').disabled = !!state.hierarchy;
+    byId('selected-mode-label').textContent = state.hierarchy ? 'All five levels and device membership' : state.peerMode ? 'Current platform defaults and group overrides' : 'Current expected settings only';
     byId('merged-mode-label').textContent = state.peerMode
       ? 'Fill gaps using each peer group’s majority'
       : 'Fill settings without an expectation from this platform’s majorities';

@@ -75,6 +75,11 @@ export function detectVendorForFile(
   return { vendor: detection.vendor, reason: detection.reason, lowConfidence: detection.confidence === 'low' };
 }
 
+function hasConflictingVendor(content: string, vendorId: string): boolean {
+  const detected = detectVendorWithConfidence(content);
+  return !!detected.vendor && detected.confidence !== 'low' && detected.vendor.id !== vendorId;
+}
+
 /** Filters an IP summary down to the addresses kept by --filter-special-ips. */
 export function filterSpecialIpSummary(
   summary: ReturnType<typeof extractIPSummary>
@@ -149,6 +154,8 @@ export interface ScanSettings {
   /** Check result types before quiet mode or worker transfer filters them. */
   checkPassedValues?: boolean;
   consistency?: boolean;
+  /** Cross-check an explicit vendor selection before extracting hierarchy evidence. */
+  verifyConsistencyVendor?: boolean;
   /** SEC-011: allowed base directories (undefined with --allow-external). */
   allowedBaseDirs?: string[];
   /**
@@ -262,6 +269,8 @@ export async function scanOneFile(
         consistency.consistencyExclusion = 'capture is not valid UTF-8 configuration text';
       } else if (lowConfidence) {
         consistency.consistencyExclusion = 'low vendor confidence';
+      } else if (settings.verifyConsistencyVendor && settings.vendor !== 'auto' && hasConflictingVendor(content, vendor.id)) {
+        consistency.consistencyExclusion = 'detected capture platform conflicts with the selected vendor';
       } else {
         // An advisory extraction failure must never discard the ordinary scan results.
         try {

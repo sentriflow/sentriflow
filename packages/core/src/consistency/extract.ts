@@ -1,8 +1,8 @@
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { consistencyDimensions, isConsistencyVendor, type ConsistencyDimension, type ConsistencyProfile } from './types';
-import { aaaEndpoint, host, identifier, ipAddress, numberIn } from './endpoints';
-import type { NoticeObserver } from './notices';
+import { aaaEndpoint, host, identifier, ipAddress, numberIn, unspecifiedAddress } from './endpoints';
+import { validNoticeHostname, type NoticeObserver } from './notices';
 import { FleetEvidence } from './evidence';
 import { extractSwitchAccess } from './switch-access';
 import { extractSwitch } from './switches';
@@ -60,7 +60,7 @@ function syslog(args: string[], classic: boolean): string[] | undefined {
   if (ipv6) args.shift();
   const endpoint = host(args.shift() ?? '');
   if (!endpoint || (ipv6 && !endpoint.includes(':'))) return undefined;
-  if (endpoint === '0.0.0.0' || endpoint === '0:0:0:0:0:0:0:0') return undefined;
+  if (unspecifiedAddress(endpoint)) return undefined;
   if (classic) return args.length ? undefined : [endpoint];
   let vrf: string | undefined;
   let transport: string | undefined;
@@ -111,7 +111,7 @@ const aaaGroupPrefix = /^aaa group server (?:tacacs\+|radius)(?: |$)/i;
 const anyAaaGroup = /^(?:(?:no|default) )?aaa group server(?: |$)/i;
 const serverPrivatePrefix = /^server-private(?: |$)/i;
 const hostnamePrefix = /^(?:(?:no|default) )?hostname(?: |$)/i;
-const hostnameLine = /^hostname[ \t]+([a-z\d](?:[a-z\d._-]{0,61}[a-z\d])?)[ \t]*\r?$/i;
+const hostnameLine = /^hostname[ \t]+(\S+)[ \t]*\r?$/i;
 const vtyPrefix = /^line vty(?: |$)/i;
 const accessClassPrefix = /^(?:ipv6 |ip )?access-class(?: |$)/i;
 const outboundAccessClass = /^(?:ipv6 |ip )?access-class [^ ]+ out(?: |$)/i;
@@ -308,7 +308,7 @@ function configuredHostname(document: ConfigDocument): string | undefined {
     if (node.type !== 'command' || node.indent || node.block || node.children.length) return undefined;
     // The lexer strips controls and normalizes whitespace. Require a complete literal command.
     const name = hostnameLine.exec(node.rawText)?.[1];
-    if (!name || name.includes('..') || (hostname !== undefined && hostname !== name)) return undefined;
+    if (!name || !validNoticeHostname(name) || (hostname !== undefined && hostname !== name)) return undefined;
     hostname = name;
   }
   return hostname;

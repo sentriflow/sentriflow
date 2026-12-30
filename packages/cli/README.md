@@ -65,7 +65,7 @@ cat router.conf | sentriflow -
 ```
 Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator, version 0.14.0
+SentriFlow Network Configuration Validator, version 0.31.0
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
@@ -86,8 +86,8 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 
 <!-- rule-sample:start -->
 ```
-SentriFlow CLI    0.14.0
-@sentriflow/core  0.14.0
+SentriFlow CLI    0.31.0
+@sentriflow/core  0.31.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -175,7 +175,8 @@ A plugin that fails to load stops the run with exit code 2 and a message such as
 | `--progress` | Show progress during directory scanning |
 | `--consistency` | Compare peer settings by platform in a directory (human or JSON). |
 | `--peer-group-by <method>` | Choose platform, directory, hostname, site, role, site-role or inventory grouping (human or JSON). |
-| `--consistency-policy <file>` | Enforce a legacy single-platform or version 2 peer policy and include the advisory comparison (human or JSON). |
+| `--validate-policy <file>` | Check a version 1, 2 or 3 consistency policy without scanning captures (human or JSON). |
+| `--consistency-policy <file>` | Enforce a version 1, 2 or 3 policy and include the advisory comparison (human or JSON). |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Default `1` |
 | `--changed-only [git-ref]` | Scan only files changed since the merge base with `git-ref` (default `origin/HEAD`, else `HEAD`), plus uncommitted and untracked files |
 
@@ -190,6 +191,8 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 #### Find configuration outliers
 
 [Work through a fleet assessment](https://docs.sentriflow.com.au/guides/fleet-policy/) with downloadable captures and a policy. See how to distinguish an approved setting from a common one and verify the result in CI.
+
+Run `sentriflow --validate-policy ./policies/fleet.json -f human` to check requirements before scanning. Policy errors exit 2. Warnings such as an override that repeats its default leave the exit code at 0. Use JSON output for `policyValidation.diagnostics` on parsed policies. A directory scan with `--consistency-policy` adds coverage warnings alongside `policyImpact`. Its exit code also accounts for device differences, incomplete coverage and the security gate.
 
 Run `sentriflow -D ./fleet --consistency -f human` on complete saved configurations from comparable devices. The report groups Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS separately. It compares explicit NTP, DNS, syslog and AAA endpoints, plus platform-specific management notices, SSH, AAA methods, timeouts and SNMP security. Cisco IOS and IOS XE also include inbound VTY ACL references. It shows all observed sets, device counts and source lines where available. A majority requires at least three comparable devices and more than half in agreement. Agreement is **Unanimous** at 100%, **Strong** at 95% or more, **High** at 80% or more and **Weak** for other strict majorities. Human output gives the agreeing fraction and how many eligible group members contributed to the check. Verify observed differences against the intended design. The comparison is advisory and leaves exit codes unchanged. Approve an exact or template-based notice variant in VS Code and export its fingerprint in a JSON policy for `--consistency-policy`. [Supported settings and notice modes](https://docs.sentriflow.com.au/cli/commands/#supported-management-settings)
 
@@ -227,6 +230,27 @@ sentriflow -D ./fleet -R --consistency-policy ./policies/fleet.json -f json
 
 You can supply `--peer-group-by` alongside a version 2 policy when the method matches the policy. Use `"platforms": {}` to save a grouping without settings.
 
+Version 3 policies declare capture paths and inherit settings through **Global → Vendor → Site → Role → Device**. Each rule selects a level by supplying consecutive fields in that order. The closest rule that defines a setting supplies its entire expected set. An empty array expects no explicit setting and overrides an inherited set. A global setting must be supported by every vendor listed in the policy.
+
+```json
+{
+  "version": 3,
+  "members": [
+    { "vendor": "cisco-ios", "site": "campus", "role": "access", "path": "campus/access-01.cfg" },
+    { "vendor": "juniper-junos", "site": "campus", "role": "edge", "path": "campus/edge-01.cfg" }
+  ],
+  "rules": [
+    { "expected": { "ntp": ["192.0.2.10"], "syslog": ["192.0.2.50"] } },
+    { "vendor": "cisco-ios", "expected": { "ntp": ["192.0.2.20"] } },
+    { "vendor": "cisco-ios", "site": "campus", "role": "access", "expected": { "syslog": [] } }
+  ]
+}
+```
+
+Use paths relative to the directory passed to `-D`. Missing members, unexpected captures and vendor mismatches leave policy coverage incomplete, including when `rules` is empty. The policy supplies its own membership. An optional `--inventory` may add device IDs and freshness information when it lists the same paths and any supplied site and role agree. If you supply `--peer-group-by`, its value must be `inventory`.
+
+Human output and saved fleet reports show where each effective expectation came from. For scripts, `consistencyPolicy.checks` lists the effective expectations with `vendor`, `path`, `dimension`, `expected` and `hierarchyScope` (`global`, `vendor`, `site`, `role` or `device`). Source scope also appears on setting-level enforcement findings. Anonymised fleet exports show scope labels and alias member identifiers and setting values.
+
 For a version 1 review, export with **Current expected settings only** or **Fill settings without an expectation from this platform’s majorities**. Both workflows save the same JSON format with fixed expected sets. Each version 1 policy declares one platform. The CLI checks that platform’s captures against the saved sets, regardless of peer majorities. Other supported platforms appear in the advisory report. A missing policy platform or excluded capture can leave coverage incomplete. You can also write the policy directly.
 
 ```json
@@ -241,7 +265,7 @@ For a version 1 review, export with **Current expected settings only** or **Fill
 sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f human
 ```
 
-Use the version 2 format to enforce settings across several platforms in one scan. With no required peer groups, `--glob access-03.cfg` can select one capture. Each included setting matches its exact normalized set. An empty array expects no explicit setting. Both versions emit the detailed `consistencyPolicy` result and a compact `policyImpact` summary. The summary counts targeted devices as matched, mismatched or unassessed, counts untargeted devices separately, and lists per-setting counts and coverage gaps. A targeted device with any unassessed expectation counts as unassessed even when another expectation mismatches. Policy exit codes are 0 for pass, 1 for mismatch and 2 for incomplete coverage. Invalid policy input also exits 2. CI should check the process exit code because the ordinary rule gate applies independently. Use `--fail-on never` to make the explicit policy the only findings gate. See the [policy format and coverage details](https://docs.sentriflow.com.au/cli/commands/#enforce-approved-settings).
+Use the version 2 format to enforce settings across several platforms in one scan. With no required peer groups, `--glob access-03.cfg` can select one capture. Each included setting matches its exact normalized set. An empty array expects no explicit setting. All policy versions emit the detailed `consistencyPolicy` result and a compact `policyImpact` summary. The summary counts targeted devices as matched, mismatched or unassessed, counts untargeted devices separately, and lists per-setting counts and coverage gaps. A targeted device with any unassessed expectation counts as unassessed even when another expectation mismatches. Policy exit codes are 0 for pass, 1 for mismatch and 2 for incomplete coverage. Invalid policy input also exits 2. CI should check the process exit code because the ordinary rule gate applies independently. Use `--fail-on never` to make the explicit policy the only findings gate. See the [policy format and coverage details](https://docs.sentriflow.com.au/cli/commands/#enforce-approved-settings).
 
 #### Export fleet consistency reports
 

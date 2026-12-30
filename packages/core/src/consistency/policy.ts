@@ -1,8 +1,12 @@
-import { consistencyLabels, consistencyDimensions, consistencyVendors, isConsistencyVendor, isEndpointDimension, isNoticeDimension, type ConsistencyVendor, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport } from './types';
+import {
+  consistencyLabels, consistencyDimensions, consistencyVendors, isConsistencyVendor, isEndpointDimension, isNoticeDimension,
+  type ConsistencyVendor, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport, type EndpointDimension,
+} from './types';
 import { noticeModeFor } from './notices';
 import { validAccessValue } from './access-policy';
+import { switchAaaScope } from './switch-access';
 import { lastSupportedVty } from './vty-issues';
-import { canonicalAaa, canonicalEndpoint, identifier, numberIn } from './endpoints';
+import { canonicalAaa, canonicalEndpoint, identifier, ipAddress, junosInternalSyslog, numberIn, unspecifiedAddress } from './endpoints';
 import { compactVtyBindings } from './extract';
 
 export interface ConsistencyPolicy {
@@ -87,6 +91,137 @@ function canonicalConsistencyValues(vendor: ConsistencyVendor, dimension: Consis
   if (!isEndpointDimension(dimension)) return values.every(value => validAccessValue(vendor, dimension, value)) ? values : undefined;
   const canonical = values.map((value) => dimension === 'aaa' ? canonicalAaa(value, vendor !== 'cisco-ios') : canonicalEndpoint(dimension, value));
   return canonical.every((value): value is string => value !== undefined) ? canonical.sort() : undefined;
+}
+
+// Scope names, VRFs and ACL identifiers are case-sensitive. Normalize only known keywords.
+function normalizeKeywords(dimension: ConsistencyDimension, value: string): string {
+  switch (dimension) {
+    case 'sshVersion': case 'sshCiphers': case 'sshMacs': case 'sshCrypto': case 'bannerDisplay':
+      return value.toLowerCase();
+    case 'aaa':
+      return value.replace(/^\S+/, protocol => protocol.toLowerCase())
+        .replace(/ vrf (?=\S+$)/i, ' vrf ');
+    case 'managementAcl':
+      return value.split(' ').map((word, i) => i === 0 || i === 2 || i === 4 ? word.toLowerCase() : word).join(' ');
+    default: return value;
+  }
+}
+
+export class PolicyScopeConflict extends ConsistencyPolicyError {}
+
+/** Check constraints of the destination reader and return its unique key when it merges declarations. */
+function endpointScope(
+  vendor: ConsistencyVendor, dimension: EndpointDimension, value: string, row: number,
+): string | undefined {
+  const words = value.split(' ');
+  const aaa = dimension === 'aaa';
+  const address = words[aaa ? 1 : 0]!;
+  const vrf = words.length >= (aaa ? 4 : 3) && words.at(-2) === 'vrf' ? words.at(-1) : undefined;
+  if ((vendor === 'fortinet-fortigate' || vendor === 'juniper-junos') && unspecifiedAddress(address)) {
+    throw new ConsistencyPolicyError(`Row ${row} must specify a usable server address for this platform.`);
+  }
+  if (vendor === 'fortinet-fortigate' && (vrf || (aaa && words.includes('acct-port', 2)))) {
+    throw new ConsistencyPolicyError(`Row ${row} uses a VRF or accounting port unavailable in FortiOS comparisons.`);
+  }
+  if (vendor === 'mikrotik-routeros' && aaa && (words[0] !== 'radius' || !ipAddress(address))) {
+    throw new ConsistencyPolicyError(`Row ${row} must specify a RADIUS server by IP address for RouterOS.`);
+  }
+  if (vendor === 'juniper-junos') {
+    if (dimension === 'syslog' && junosInternalSyslog.test(address)) {
+      throw new ConsistencyPolicyError(`Row ${row} must specify a remote syslog destination for Junos.`);
+    }
+    return aaa ? `${words[0]} ${address}` : address;
+  }
+  if (vendor === 'cisco-nxos' && dimension === 'syslog' &&
+      (words[1] === 'tcp' || words[1] === 'udp')) {
+    throw new ConsistencyPolicyError(`Row ${row} must specify a syslog server without a transport or port for NX-OS.`);
+  }
+  if (aaa && (vendor === 'cisco-nxos' || vendor === 'arista-eos')) return `${words[0]} ${address} ${vrf ?? ''}`;
+  return undefined;
+}
+
+/** Distinct authored values must not give the same control two different requirements. */
+export function checkPolicyRow(
+  vendor: ConsistencyVendor, dimension: ConsistencyDimension, value: string, entries: Map<string, string>, row: number,
+): void {
+  const claim = (scope: string, requirement = value) => {
+    if (entries.has(scope) && entries.get(scope) !== requirement) {
+      throw new PolicyScopeConflict(`Row ${row} conflicts with another requirement for this scope.`);
+    }
+    entries.set(scope, requirement);
+  };
+  if (isEndpointDimension(dimension)) {
+    const scope = endpointScope(vendor, dimension, value, row);
+    if (scope) claim(scope);
+    return;
+  }
+  const [control, option] = value.split(' ');
+  switch (dimension) {
+    case 'aaaAuthentication': case 'aaaAuthorization':
+      if (vendor === 'cisco-ios' || vendor === 'cisco-nxos' || vendor === 'arista-eos') {
+        claim(switchAaaScope(vendor, dimension, value)!);
+      } else if (vendor === 'juniper-junos') {
+        claim(control === 'login-class' ? `login-class ${option}` : control!);
+      } else if (vendor === 'mikrotik-routeros') {
+        if (dimension === 'aaaAuthentication') claim('login');
+        else if (value.startsWith('radius default group ')) claim('radius default group');
+      }
+      // FortiOS can have local and remote administrators in the same capture.
+      break;
+    case 'snmpSecurity':
+      // Other values summarize potentially many users, groups or destinations.
+      if (control === 'agent' || control === 'traps') claim(control);
+      break;
+    case 'sshVersion': case 'sshCrypto': case 'bannerDisplay':
+      claim(control!);
+      break;
+    case 'sshCiphers': case 'sshMacs':
+      // Separate switches, e.g. FortiOS can declare both a list and a CBC toggle.
+      claim(/^server (?:mode|cbc|hmac-md5) (?:weak|strong|enabled|disabled)$/.test(value) ? option! : control!);
+      break;
+    case 'sessionTimeout': {
+      const range = /^vty (\d{1,2})(?:-(\d{1,2}))? (\S+) (.+)$/.exec(value);
+      if (range) {
+        const [, first, last = first, command, duration] = range;
+        for (let line = Number(first); line <= Number(last); line++) claim(`vty ${line} ${command}`, duration);
+      } else claim(value.replace(/ \d+s(?: output)?$/, ''));
+      break;
+    }
+  }
+}
+
+/** Normalize authored rows with the same validators as JSON import. Never echo rejected content. */
+export function normalizePolicyRows(vendor: ConsistencyVendor, dimension: ConsistencyDimension, rows: string[]): string[] {
+  if (!isConsistencyVendor(vendor) || !consistencyDimensions(vendor).includes(dimension)) {
+    throw new ConsistencyPolicyError('Choose a setting supported by this platform.');
+  }
+  const values: string[] = [];
+  const scopes = new Map<string, string>();
+  for (const [index, line] of rows.entries()) {
+    if (line.length > 512 || !/^[\t -~]*$/.test(line)) {
+      throw new ConsistencyPolicyError(`Row ${index + 1} must contain plain text of at most 512 characters.`);
+    }
+    const text = line.trim().replace(/[\t ]+/g, ' ');
+    if (!text) continue;
+    if (values.length >= 256) throw new ConsistencyPolicyError('Enter at most 256 values.');
+    const normalized = normalizeKeywords(dimension, text);
+    const value = canonicalConsistencyValues(vendor, dimension, [normalized])?.[0];
+    if (value === undefined || value.length > 512) {
+      if (isEndpointDimension(dimension)) {
+        throw new ConsistencyPolicyError(`Line ${index + 1} is not a valid ${dimension.toUpperCase()} endpoint.`);
+      }
+      throw new ConsistencyPolicyError(`Check row ${index + 1} for invalid or incomplete settings.`);
+    }
+    checkPolicyRow(vendor, dimension, value, scopes, index + 1);
+    values.push(value);
+  }
+  if (dimension === 'managementAcl') {
+    const merged = canonicalVty(values);
+    if (!merged) throw new ConsistencyPolicyError('VTY ranges must not overlap for the same address family.');
+    return merged;
+  }
+  if (isNoticeDimension(dimension) && values.length > 1) throw new ConsistencyPolicyError('Choose a single banner.');
+  return [...new Set(values)].sort();
 }
 
 export function readPolicyJson(json: string): { source: string; document: unknown } {

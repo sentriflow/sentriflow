@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-30
+
+### Added
+
+- Validate and enforce version 3 policies with Global → Vendor → Site → Role → Device inheritance. CLI output and fleet reports show the source scope of effective settings.
+- Use `--validate-policy <file>` to check a policy separately. Directory scans with `--consistency-policy` reject conflicts before scanning and include coverage diagnostics in `policyValidation`.
+
 ## [0.30.0] - 2026-12-30
 
 ### Added

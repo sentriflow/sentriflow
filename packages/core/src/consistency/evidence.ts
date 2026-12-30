@@ -1,6 +1,6 @@
 import type { ConfigNode } from '../types/ConfigNode';
 import { canonicalAaa, canonicalEndpoint } from './endpoints';
-import { noticeKeysFor, normaliseNotice, type NoticeObserver } from './notices';
+import { noticeKeysFor, normaliseNotice, validNoticeHostname, type NoticeObserver } from './notices';
 import { consistencyDimensions, isEndpointDimension, type NoticeDimension, type ConsistencyDimension, type ConsistencyProfile, type ConsistencyVendor } from './types';
 
 interface Evidence {
@@ -28,8 +28,7 @@ export class FleetEvidence {
   }
 
   hostname(value: string): void {
-    if (!/^[a-z\d](?:[a-z\d._-]{0,61}[a-z\d])?$/i.test(value) || value.includes('..') ||
-        (this.label !== undefined && this.label !== value)) {
+    if (!validNoticeHostname(value) || (this.label !== undefined && this.label !== value)) {
       this.label = null;
     } else {
       this.label = value;

@@ -2,7 +2,7 @@ import type { ConfigDocument } from '../engine/document';
 import { hasControlChar } from '../parser/controlChars';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { FleetEvidence } from './evidence';
-import { host, identifier, ipAddress, numberIn } from './endpoints';
+import { host, identifier, ipAddress, numberIn, unspecifiedAddress } from './endpoints';
 
 type SwitchVendor = 'cisco-nxos' | 'arista-eos';
 type EndpointDimension = 'ntp' | 'dns' | 'syslog' | 'aaa';
@@ -70,7 +70,7 @@ function syslog(args: string[], nx: boolean): string[] | undefined {
     return undefined;
   }
   const address = host(args.shift() ?? '');
-  if (!address || address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0') return undefined;
+  if (!address || unspecifiedAddress(address)) return undefined;
   let port: number | undefined;
   let transport = 'udp';
   if (nx && numberIn(args[0], 0, 7)) args.shift();

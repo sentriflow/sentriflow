@@ -3,7 +3,7 @@ import { hasControlChar } from '../parser/controlChars';
 import { emptyJunosValue } from '../parser/junosMembers';
 import { scanParameters, type Word } from '../parser/lexLine';
 import type { ConfigNode } from '../types/ConfigNode';
-import { host, identifier, ipAddress, numberIn } from './endpoints';
+import { host, identifier, ipAddress, junosInternalSyslog, numberIn, unspecifiedAddress } from './endpoints';
 import type { FleetEvidence } from './evidence';
 import { extractJunosAccess, junosAccessDimensions } from './junos-access';
 
@@ -22,7 +22,6 @@ const hostnamePattern = /^[a-z\d](?:[a-z\d._-]{0,61}[a-z\d])?$/i;
 const syslogFacilities = /^(any|authorization|change-log|conflict-log|daemon|dfc|external|firewall|ftp|interactive-commands|kernel|pfe|security|user)$/;
 const syslogLevels = /^(any|alert|critical|debug|emergency|error|info|notice|none|warning)$/;
 const groupDirective = (word: string) => word === 'apply-groups' || word === 'apply-groups-except';
-const unsetAddress = (address: string) => address === '0.0.0.0' || address === '0:0:0:0:0:0:0:0';
 const affectedDimensions: Dimension[] = ['ntp', 'dns', 'syslog', 'aaa'];
 
 function wordAt(words: readonly Word[], index: number): string {
@@ -201,8 +200,8 @@ export function extractJunos(document: ConfigDocument, evidence: FleetEvidence):
     }
     const addressText = words[0]?.text ?? '';
     const address = (kind === 'dns' ? ipAddress : host)(addressText);
-    if (!address || unsetAddress(address) || !literal(node, setFormat) ||
-        kind === 'syslog' && /^(other-routing-engine|scc-master)$/.test(address) ||
+    if (!address || unspecifiedAddress(address) || !literal(node, setFormat) ||
+        kind === 'syslog' && junosInternalSyslog.test(address) ||
         !setFormat && shape(node) !== ';' && shape(node) !== '{') {
       evidence.issue(dimension, 'Malformed or unsupported Junos endpoint declaration.', node);
       return;

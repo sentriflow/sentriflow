@@ -1,6 +1,6 @@
 import { sshCipherName, sshMacName } from './access-values';
 import { identifier } from './endpoints';
-import { junosPermissionName } from './junos-access';
+import { junosPermissionNames } from './junos-access';
 import { validSwitchAccessValue } from './switch-access';
 import type { ConsistencyDimension, ConsistencyVendor } from './types';
 
@@ -45,7 +45,7 @@ export function validAccessValue(vendor: ConsistencyVendor, dimension: Consisten
       const [, name, list] = /^login-class (\S+) permissions (.+)$/.exec(value) ?? [];
       const permissions = list?.split(' ');
       return !!name && identifier.test(name) && !!permissions &&
-        permissions.every((permission, i) => junosPermissionName.test(permission) && (!i || permissions[i - 1]! < permission));
+        permissions.every((permission, i) => junosPermissionNames.includes(permission) && (!i || permissions[i - 1]! < permission));
     }
     case 'sessionTimeout': {
       const [, scope, name, seconds] = /^(admin|admin-profile|login-class)(?: (\S+))? (0|[1-9]\d{0,4})s$/.exec(value) ?? [];

@@ -1,11 +1,14 @@
 import * as vscode from 'vscode';
+import { editableSettings } from './editorTypes';
+import type { EditorLocation } from './editorContext';
 import {
   displayConsistencyValue, consistencyLabels, consistencyVendors, isConsistencyVendor,
-  type ConsistencyCheck, type ConsistencyReport, type ConsistencyVtyIssue,
+  type ConsistencyCheck, type ConsistencyGroup, type ConsistencyReport, type ConsistencyVtyIssue,
 } from '@sentriflow/core';
 
 export interface ReviewItem extends vscode.TreeItem {
   children?: () => ReviewItem[];
+  policySetting?: EditorLocation & { revision: number };
 }
 
 function branch(label: string, description: string, children: () => ReviewItem[],
@@ -53,7 +56,7 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
       }))))];
   }
 
-  function setting(check: ConsistencyCheck): ReviewItem {
+  function setting(check: ConsistencyCheck, group: ConsistencyGroup): ReviewItem {
     const name = consistencyLabels[check.dimension];
     const vtyIssues = check.vtyIssues || [];
     const vtyDevices = new Set(vtyIssues.map(issue => issue.deviceId));
@@ -65,7 +68,7 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
     if (vtyDevices.size) summary += ' · VTY issues on ' + vtyDevices.size + (vtyDevices.size === 1 ? ' device' : ' devices');
     const tooltip = check.majority ? [name, summary, observedValues(check, check.majority.values, '\n')].join('\n')
       : [name, summary].join('\n');
-    return branch(name, summary, () => {
+    const item = branch(name, summary, () => {
       const items = check.variants.map(({ values, devices }, index) => {
         const kind = check.majority ? (index === 0 ? 'Majority' : 'Outlier') : 'Variant';
         const variant = kind + ' (' + devices.length + ')';
@@ -83,14 +86,20 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
         ...vtyEvidence(vtyIssues, 'undefined', 'Undefined ACL'));
       return items;
     }, tooltip);
+    const dimension = editableSettings.find(key => key === check.dimension);
+    if (dimension && isConsistencyVendor(group.vendor)) {
+      item.policySetting = {vendor:group.vendor, group:group.group, dimension, revision};
+      item.contextValue = 'consistencyEndpoint';
+    }
+    return item;
   }
 
   const roots = report.groups.length > 1 || report.groups.some(group => group.group !== 'selection')
     ? report.groups.map(group => branch(
       (isConsistencyVendor(group.vendor) ? consistencyVendors[group.vendor] : group.vendor) +
         (group.group === 'selection' ? '' : ' · ' + group.group),
-      group.devices + (group.devices === 1 ? ' device' : ' devices'), () => group.checks.map(setting)))
-    : report.groups.flatMap(group => group.checks.map(setting));
+      group.devices + (group.devices === 1 ? ' device' : ' devices'), () => group.checks.map(check => setting(check, group))))
+    : report.groups.flatMap(group => group.checks.map(check => setting(check, group)));
   if (report.excluded.length) {
     roots.push(branch('Excluded captures', String(report.excluded.length), () =>
       report.excluded.map(({ deviceId, reason }) => ({ label: deviceId, description: reason, tooltip: reason }))));

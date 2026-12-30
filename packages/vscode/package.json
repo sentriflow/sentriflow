@@ -2,7 +2,7 @@
   "name": "sentriflow-vscode",
   "displayName": "SentriFlow — Network Config Linter",
   "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -135,6 +135,12 @@
       }
     ],
     "commands": [
+      {
+        "command": "sentriflow.editConsistencyPolicy",
+        "category": "SentriFlow",
+        "title": "Edit Consistency Policy…",
+        "icon": "$(edit)"
+      },
       {
         "command": "sentriflow.showConsistency",
         "title": "SentriFlow: Show Consistency Report",
@@ -455,6 +461,11 @@
           "when": "editorHasSelection"
         },
         {
+          "command": "sentriflow.editConsistencyPolicy",
+          "group": "1_scan@3",
+          "when": "editorTextFocus && resourceScheme == file && isWorkspaceTrusted"
+        },
+        {
           "command": "sentriflow.selectVendor",
           "group": "2_manage@1",
           "when": "editorTextFocus"
@@ -616,6 +627,11 @@
       ],
       "view/title": [
         {
+          "command": "sentriflow.editConsistencyPolicy",
+          "when": "view == sentriflow.consistency && sentriflow.hasConsistency && isWorkspaceTrusted",
+          "group": "navigation@2"
+        },
+        {
           "command": "sentriflow.showConsistency",
           "when": "view == sentriflow.consistency && sentriflow.hasConsistency",
           "group": "navigation@1"
@@ -687,6 +703,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "sentriflow.editConsistencyPolicy",
+          "when": "view == sentriflow.consistency && viewItem == consistencyEndpoint && isWorkspaceTrusted",
+          "group": "inline@1"
+        },
         {
           "command": "sentriflow.disableTreeItem",
           "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(enabled|partial)$/",

@@ -1,0 +1,608 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { RuleEngine } from '@sentriflow/core';
+import type { ExtensionContext, SaveDialogOptions, Uri } from 'vscode';
+import { editors, fake, messages, notification, quickPick, resetFake } from './fake-vscode';
+import type { EditorImpact, EditorInput, EditorPolicy, EditorState } from '../src/consistency/editorTypes';
+import type { ExtensionState } from '../src/state/context';
+
+const { assignHierarchy } = await import('../src/consistency/hierarchySetup');
+const { registerConsistency } = await import('../src/consistency/review');
+const { disposeState, getState, initState, isStateInitialized } = await import('../src/state/context');
+const { SuppressionManager } = await import('../src/services/suppressionManager');
+
+const restore: (() => void)[] = [];
+
+function patch(target: object, key: string, value: unknown) {
+  const original = Object.getOwnPropertyDescriptor(target, key);
+  Object.defineProperty(target, key, { value, configurable: true, writable: true });
+  restore.push(() => {
+    if (original) Object.defineProperty(target, key, original);
+    else Reflect.deleteProperty(target, key);
+  });
+}
+
+function uri(path: string): Uri {
+  return {
+    scheme: 'file', authority: '', query: '', fragment: '', path, fsPath: path,
+    toString: () => `file://${path}`,
+  } as Uri;
+}
+
+const oldNtp = '192.0.2.99';
+const campusNtp = '192.0.2.10';
+const branchNtp = '192.0.2.20';
+const v1: EditorPolicy = { version: 1, vendor: 'cisco-ios', expected: { ntp: [oldNtp], dns: [] } };
+const v2: EditorPolicy = { version: 2, grouping: { by: 'directory' }, platforms: {
+  'cisco-ios': { expected: { ntp: [oldNtp], dns: [] }, groups: { branch: { ntp: [branchNtp], syslog: [] } } },
+} };
+
+function configuration(host: string, ntp: string) {
+  return ['version 15.2', `hostname ${host}`, `ntp server ${ntp}`, 'interface GigabitEthernet0/1',
+    ' switchport mode access', '!', 'line vty 0 4', ' transport input ssh', '!', 'end'].join('\n');
+}
+
+type ReportState = {
+  type: 'report'; revision: number; expectationsRevision: number; report: {excluded: {reason: string}[]}; expected: Record<string, string[]>;
+  peerFile?: {name: string; scope: string; modified: boolean}; policy?: {name: string; modified: boolean};
+};
+type Preview = {type: 'preview'; requestId: number; impact?: EditorImpact; error?: string};
+type Message = EditorState | ReportState | Preview | {type: 'info' | 'error' | 'stale'; message: string};
+
+function setup(policy: EditorPolicy = v1) {
+  const root = mkdtempSync(join(tmpdir(), 'sf-policy-editor-'));
+  restore.push(() => rmSync(root, { recursive: true, force: true }));
+  const folder = uri(root);
+  const campus = uri(join(root, 'campus', 'capture.cfg'));
+  const branch = uri(join(root, 'branch', 'capture.cfg'));
+  const captures = [campus, branch];
+  const source = uri(join(root, 'imported.json'));
+  const output = { file: uri(join(root, 'candidate.json')), options: [] as SaveDialogOptions[] };
+  writeFileSync(source.fsPath, JSON.stringify(policy));
+  for (const [file, host, address] of [[campus, 'campus-01', campusNtp], [branch, 'branch-01', branchNtp]] as const) {
+    mkdirSync(dirname(file.fsPath));
+    writeFileSync(file.fsPath, configuration(host, address));
+  }
+  const document = (file: Uri, text = readFileSync(file.fsPath, 'utf8')) => ({
+    uri: file, getText: () => text, lineAt: (line: number) => ({ range: { start: { line } } }),
+  });
+  const reveal: unknown[] = [];
+  editors.active = { document: document(campus), selection: { active: { line: 2 } }, viewColumn: 1 };
+  patch(fake.workspace, 'isTrusted', true);
+  patch(fake.workspace, 'workspaceFolders', [{ uri: folder, name: 'workspace', index: 0 }]);
+  patch(fake.workspace, 'asRelativePath', (file: Uri) => relative(root, file.fsPath) || 'workspace');
+  patch(fake.workspace, 'fs', {
+    stat: async (file: Uri) => {
+      const stat = statSync(file.fsPath);
+      return { type: stat.isDirectory() ? fake.FileType.Directory : fake.FileType.File, size: stat.size };
+    },
+    readFile: async (file: Uri) => readFileSync(file.fsPath),
+  });
+  patch(fake.workspace, 'findFiles', async () => captures);
+  patch(fake.workspace, 'openTextDocument', async (file: Uri) => document(file));
+  patch(fake.window, 'showTextDocument', async (_: unknown, options: unknown) => { reveal.push(options); });
+  patch(fake.window, 'withProgress', async (_: unknown, run: (progress: unknown, token: unknown) => unknown) =>
+    run({ report() {} }, { isCancellationRequested: false }));
+  patch(fake.window, 'showOpenDialog', async () => [source]);
+  patch(fake.window, 'showSaveDialog', async (options: SaveDialogOptions) => { output.options.push(options); return output.file; });
+  patch(fake.Uri, 'joinPath', (base: Uri, name: string) => uri(join(base.fsPath, name)));
+  patch(fake.env, 'remoteName', undefined);
+  patch(fake.ViewColumn, 'Beside', -2);
+  quickPick.answer = items => items.find(item => item.mode === 'review');
+  notification.answer = (_text, actions) => actions.find(action => action === 'Apply policy' || action === 'Apply groups');
+
+  const commands = new Map<string, (...args: unknown[]) => Promise<void>>();
+  const panels = new Map<string, {receive: (data: unknown) => Promise<void>; updates: Message[]; column: number}>();
+  patch(fake.commands, 'registerCommand', (name: string, handler: (...args: unknown[]) => Promise<void>) => {
+    commands.set(name, handler);
+    return { dispose: () => commands.delete(name) };
+  });
+  patch(fake.window, 'createWebviewPanel', (kind: string, _title: string, column: number) => {
+    const panel = { receive: async (_: unknown) => {}, updates: [] as Message[], column };
+    panels.set(kind, panel);
+    let onDispose: () => void;
+    return {
+      viewColumn: column,
+      dispose() { panels.delete(kind); onDispose(); },
+      reveal() {},
+      onDidDispose(handler: () => void) { onDispose = handler; },
+      webview: {
+        postMessage(message: Message) { panel.updates.push(structuredClone(message)); },
+        onDidReceiveMessage(handler: typeof panel.receive) { panel.receive = handler; return { dispose() {} }; },
+      },
+    };
+  });
+  const links = new Map<string, unknown>();
+  const workspaceState = {
+    get: (key: string) => links.get(key),
+    update: async (key: string, value: unknown) => {
+      if (value === undefined) links.delete(key);
+      else links.set(key, value);
+    },
+  };
+  let subscriptions: { dispose(): void }[] = [];
+  function activate() {
+    subscriptions.forEach(subscription => subscription.dispose());
+    subscriptions = [];
+    registerConsistency({ workspaceState, subscriptions } as unknown as ExtensionContext);
+  }
+  activate();
+  restore.push(() => subscriptions.forEach(subscription => subscription.dispose()));
+
+  const command = (name: string, ...args: unknown[]) => commands.get('sentriflow.' + name)!(...args);
+  const policyEditor = () => panels.get('sentriflow.policyEditor')!;
+  const reportPanel = () => panels.get('sentriflow.consistencyReport')!;
+  const state = () => policyEditor().updates.findLast(message => message.type === 'state') as EditorState;
+  const report = () => reportPanel().updates.findLast(message => message.type === 'report') as ReportState;
+  const edit = (type: string, fields: Record<string, unknown> = {}) => policyEditor().receive({ type, revision: state()?.revision, ...fields });
+  const stage = (text: string, mode: EditorInput['mode'] = 'exact') => edit('stage', { requestId: 1, input: { mode, text } });
+  const scan = async () => {
+    await command('checkConsistency', folder);
+    await reportPanel().receive({ type: 'ready' });
+  };
+  const open = async (importPolicy = true) => {
+    if (importPolicy) await command('importConsistencyPolicy');
+    await command('editConsistencyPolicy');
+    await policyEditor().receive({ type: 'ready' });
+  };
+  return { campus, captures, source, document, reveal, output, links, command, activate, policyEditor, reportPanel, state, report, edit, stage, scan, open };
+}
+
+let previousState: ExtensionState | undefined;
+
+beforeEach(() => {
+  resetFake();
+  previousState = isStateInitialized() ? getState() : undefined;
+  initState({
+    engine: new RuleEngine({ enableTimeoutProtection: true }), defaultPack: { name: 'sf-default' },
+    currentRuleMap: new Map(), rulesVersion: 0, documentVendorOverrides: new Map(),
+    suppressionManager: new SuppressionManager(), outputChannel: { appendLine() {}, show() {} },
+  } as unknown as ExtensionState);
+});
+
+afterEach(() => {
+  for (const reset of restore.splice(0).reverse()) reset();
+  getState().suppressionManager.dispose();
+  disposeState();
+  if (previousState) initState(previousState);
+});
+
+test('opens beside the v1 capture, previews and undoes a stage, then applies only to the review', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  expect(host.policyEditor().column).toBe(-2);
+  expect(host.state()).toMatchObject({ version: 1, file: 'imported.json', focusDevice: 'campus/capture.cfg',
+    target: { vendor: 'cisco-ios', group: 'selection', dimension: 'ntp', scope: 'platform' }, platform: [oldNtp] });
+  await host.edit('preview', { requestId: 9, input: { mode: 'exact', text: campusNtp } });
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'preview', requestId: 9,
+    impact: { before: { matched: 0, mismatched: 2 }, after: { matched: 1, mismatched: 1 } } });
+  expect(host.state().changes).toEqual([]);
+  await host.stage(campusNtp);
+  expect(host.state()).toMatchObject({ canUndo: true, platform: [campusNtp] });
+  await host.edit('open', { deviceId: 'campus/capture.cfg', line: 3 });
+  expect(host.reveal).toEqual([{ selection: { start: { line: 2 } }, viewColumn: 1 }]);
+  expect(host.report().expected).toEqual({ ntp: [oldNtp], dns: [] });
+  await host.edit('undo');
+  expect(host.state()).toMatchObject({ canUndo: false, platform: [oldNtp] });
+  await host.stage(campusNtp);
+  await host.edit('apply');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'state' });
+  expect(host.report().expected).toEqual({ ntp: [campusNtp], dns: [] });
+  expect(host.report().policy).toMatchObject({ name: 'imported.json', modified: true });
+  expect(host.output.options).toEqual([]);
+  expect(host.links.size).toBe(0);
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v1);
+  expect(readFileSync(host.campus.fsPath, 'utf8')).toBe(configuration('campus-01', campusNtp));
+});
+
+test('saves a v2 group override, leaves the original attached on save only, and reopens a remembered copy', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  expect(host.state()).toMatchObject({ version: 2, grouping: 'directory', target: { group: 'campus', scope: 'group' }, platform: [oldNtp] });
+  await host.stage('', 'absent');
+  expect(host.state().override).toEqual([]);
+  await host.edit('undo');
+  expect(host.state().override).toBeUndefined();
+  await host.stage(campusNtp);
+  expect(host.state()).toMatchObject({ override: [campusNtp], affected: 1, impact: { after: { matched: 2, mismatched: 0 } } });
+
+  await host.edit('save');
+  expect(messages.at(-1)?.text).toContain('Policy saved.');
+  expect(host.output.options[0]?.defaultUri?.fsPath).toBe(join(dirname(host.source.fsPath), 'sentriflow-peers-policy.json'));
+  const written = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
+  expect(written).toEqual({ version: 2, grouping: { by: 'directory' }, platforms: { 'cisco-ios': {
+    expected: { ntp: [oldNtp], dns: [] }, groups: { branch: { ntp: [branchNtp], syslog: [] }, campus: { ntp: [campusNtp] } },
+  } } });
+  expect(host.report().peerFile?.name).toBe('imported.json');
+  expect(host.links.size).toBe(0);
+
+  host.output.file = uri(join(dirname(host.source.fsPath), 'remembered.json'));
+  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
+  await host.edit('save');
+  expect(host.report().peerFile).toMatchObject({ name: 'remembered.json', scope: 'This exact selection' });
+  expect(host.links.size).toBe(1);
+  host.activate();
+  await host.scan();
+  await host.open(false);
+  expect(host.state()).toMatchObject({ file: 'remembered.json', platform: [oldNtp], override: [campusNtp], changes: [] });
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+});
+
+test('ignores old webview revisions and guards invalid drafts and refreshed reviews', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  const revision = host.state().revision;
+  await host.stage(campusNtp);
+  await host.edit('save', { revision });
+  await host.edit('stage', { revision, requestId: 8, input: { mode: 'absent', text: '' } });
+  expect(host.state().platform).toEqual([campusNtp]);
+  await host.edit('dirty', { dirty: true });
+  await host.stage('  ');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('at least one endpoint') });
+  await host.edit('save');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: 'Stage the current edit first.' });
+  const policySetting = { ...host.state().target, revision: host.report().revision };
+  await host.command('refreshConsistency');
+  await host.edit('apply');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'stale' });
+  await host.command('editConsistencyPolicy', { policySetting });
+  expect(messages.at(-1)?.text).toContain('Choose a setting in the current review.');
+  expect(host.report().expected.ntp).toEqual([oldNtp]);
+  expect(host.output.options).toEqual([]);
+  expect(existsSync(host.output.file.fsPath)).toBe(false);
+});
+
+test.each([
+  ['capture bytes', /capture differs/], ['unsaved capture', /capture differs/], ['folder membership', /capture differs/],
+  ['excluded capture becomes eligible', /capture differs/],
+  ['policy bytes', /Policy file changed/], ['unsaved policy', /policy has unsaved changes/], ['trust', /trusted local workspace/],
+] as const)(
+  'rejects writes after changes during the save dialog (%s)', async (reason, error) => {
+    const host = setup(v2);
+    const excluded = uri(join(dirname(host.campus.fsPath), 'empty.cfg'));
+    if (reason === 'excluded capture becomes eligible') {
+      writeFileSync(excluded.fsPath, '');
+      host.captures.push(excluded);
+    }
+    await host.scan();
+    await host.open();
+    await host.stage(campusNtp);
+    let chooserCalls = 0;
+    patch(fake.window, 'showSaveDialog', async () => {
+      chooserCalls++;
+      if (reason === 'capture bytes') writeFileSync(host.campus.fsPath, configuration('campus-01', branchNtp));
+      if (reason === 'unsaved capture') editors.documents = [host.document(host.campus, configuration('campus-01', branchNtp))];
+      if (reason === 'folder membership') {
+        const added = uri(join(dirname(host.campus.fsPath), 'added.cfg'));
+        writeFileSync(added.fsPath, configuration('campus-02', campusNtp));
+        host.captures.push(added);
+      }
+      if (reason === 'excluded capture becomes eligible') writeFileSync(excluded.fsPath, configuration('campus-02', campusNtp));
+      if (reason === 'policy bytes') writeFileSync(host.source.fsPath, JSON.stringify(v1));
+      if (reason === 'unsaved policy') editors.documents = [{ uri: host.source, isDirty: true }];
+      if (reason === 'trust') patch(fake.workspace, 'isTrusted', false);
+      return host.output.file;
+    });
+    await host.edit('save');
+    expect(chooserCalls).toBe(1);
+    expect(existsSync(host.output.file.fsPath)).toBe(false);
+    expect(host.links.size).toBe(0);
+    expect(host.report().peerFile?.name).toBe('imported.json');
+    expect(messages.at(-1)?.text).toMatch(error);
+  },
+);
+
+function replaceCampus(host: ReturnType<typeof setup>, text: string, line: number) {
+  writeFileSync(host.campus.fsPath, text);
+  editors.active = { document: host.document(host.campus), selection: { active: { line: line - 1 } }, viewColumn: 1 };
+}
+
+test('refreshes the overview and available controls when switching groups, platforms and settings', async () => {
+  const host = setup(v2);
+  const router = uri(join(dirname(host.campus.fsPath), 'router.rsc'));
+  writeFileSync(router.fsPath, [
+    '# RouterOS 7.20', '/system identity', 'set name=campus-router', '/ip dns', 'set servers=198.51.100.53',
+    '/system ntp client', 'set enabled=yes', '/system ntp client servers', 'add address=198.51.100.10',
+    '/ip ssh', 'set strong-crypto=yes',
+  ].join('\n'));
+  host.captures.push(router);
+  await host.scan();
+  await host.open();
+  const overview = (dimension: string) => host.state().impact.overview.find(row => row.dimension === dimension);
+  const campus = host.state().target;
+  expect(overview('ntp')).toMatchObject({ source: 'platform', values: [oldNtp], mismatched: 1, total: 1 });
+  expect(overview('managementAcl')).toMatchObject({ source: 'unchecked' });
+  await host.edit('target', { target: { ...campus, group: 'branch' } });
+  expect(overview('ntp')).toMatchObject({ source: 'group', values: [branchNtp], matched: 1, total: 1 });
+  const mikrotik = { ...campus, vendor: 'mikrotik-routeros', dimension: 'sshCrypto' } as const;
+  await host.edit('target', { target: mikrotik });
+  expect(host.state().target).toEqual(mikrotik);
+  expect(overview('managementAcl')).toBeUndefined();
+  expect(overview('sessionTimeout')).toBeUndefined();
+  expect(overview('snmpSecurity')).toMatchObject({ source: 'unchecked' });
+  await host.stage('strong-crypto enabled');
+  expect(overview('sshCrypto')).toMatchObject({ source: 'group', matched: 1, total: 1 });
+  expect(host.state().impact.settingAfter).toMatchObject({ matched: 1, untargeted: 0 });
+  await host.edit('target', { target: { ...mikrotik, dimension: 'managementAcl' } });
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error' });
+  expect(host.state().target).toEqual(mikrotik);
+  await host.edit('target', { target: campus });
+  expect(overview('sshCrypto')).toBeUndefined();
+  expect(host.state().changes).toMatchObject([{ vendor: 'mikrotik-routeros', dimension: 'sshCrypto' }]);
+});
+
+test('can follow either source line when a live preview exposes a second failure before staging', async () => {
+  const host = setup();
+  replaceCampus(host, configuration('campus-01', campusNtp).replace('interface', 'ip name-server 192.0.2.53\ninterface'), 3);
+  await host.scan();
+  await host.open();
+  const deviceId = 'campus/capture.cfg';
+  expect(host.state().impact.rows.find(row => row.deviceId === deviceId)?.lines).toEqual([3]);
+  await host.edit('dirty', { dirty: true });
+  await host.edit('preview', { requestId: 2, input: { mode: 'exact', text: campusNtp } });
+  const preview = host.policyEditor().updates.at(-1) as Preview;
+  expect(preview.impact?.rows.find(row => row.deviceId === deviceId)).toMatchObject({
+    before: 'mismatched', after: 'mismatched', settingBefore: 'mismatched', settingAfter: 'matched',
+    settingLines: [3], issueSetting: 'DNS servers', lines: [4],
+    prior: { lines: [3], expected: [oldNtp] },
+  });
+  await host.edit('open', { deviceId, line: 4 });
+  await host.edit('open', { deviceId, line: 3 });
+  await host.edit('open', { deviceId, line: 5 });
+  expect(host.reveal).toEqual([
+    { selection: { start: { line: 3 } }, viewColumn: 1 },
+    { selection: { start: { line: 2 } }, viewColumn: 1 },
+  ]);
+  expect(host.state().changes).toEqual([]);
+  expect(host.report().expected.ntp).toEqual([oldNtp]);
+});
+
+test('opens at an unbound VTY header and navigates both missing and undefined ranges independently of the gate', async () => {
+  const host = setup(v2);
+  replaceCampus(host, configuration('campus-01', campusNtp).replace('!\nend', '!\nline vty 5 15\n access-class 20 in\n!\nend'), 7);
+  await host.scan();
+  await host.open();
+  expect(host.state().target.dimension).toBe('managementAcl');
+  await host.stage('vty 5-15 ipv4 20');
+  const deviceId = 'campus/capture.cfg';
+  expect(host.state().impact.rows.find(row => row.deviceId === deviceId)).toMatchObject({
+    settingAfter: 'matched', vtyIssues: [
+      { kind: 'missing', range: '0-4', lines: [7] },
+      { kind: 'undefined', range: '5-15', lines: [11], acl: '20' },
+    ],
+  });
+  await host.edit('open', { deviceId, line: 7 });
+  await host.edit('open', { deviceId, line: 11 });
+  expect(host.reveal).toEqual([
+    { selection: { start: { line: 6 } }, viewColumn: 1 },
+    { selection: { start: { line: 10 } }, viewColumn: 1 },
+  ]);
+});
+
+test('recomputes banner variants for staged text and persists only the comparison fingerprint on apply and save', async () => {
+  const host = setup(v2);
+  const observed = 'Access reserved for campus-01\nSite: CAMPUS';
+  const authored = 'Access reserved for sample-01\nSite: SAMPLE';
+  replaceCampus(host, configuration('campus-01', campusNtp).replace('interface', 'banner login ^C\n' + observed + '\n^C\ninterface'), 4);
+  await host.scan();
+  await host.open();
+  expect(host.state().target.dimension).toBe('loginBanner');
+  const input: EditorInput = { mode: 'exact', text: authored, noticeMode: 'hostname+fields', hostname: 'sample-01', noticeText: true };
+  await host.edit('preview', { requestId: 3, input });
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({
+    type: 'preview', impact: { settingAfter: { matched: 1, mismatched: 0, untargeted: 1, unassessed: 0 } },
+    noticeTemplate: 'Access reserved for {{hostname}}\nSite: {{field}}',
+  });
+  await host.edit('stage', { requestId: 4, input });
+  const digest = host.state().override?.[0];
+  expect(digest).toMatch(/^sha256\+hostname\+fields:[0-9a-f]{64}$/);
+  expect(host.state().variants).toMatchObject([{ values: [digest], count: 1 }]);
+  await host.edit('apply');
+  expect(host.state().changes).toHaveLength(0);
+  expect(host.state().impact.settingAfter.matched).toBe(1);
+  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
+  await host.edit('save');
+  const json = readFileSync(host.output.file.fsPath, 'utf8');
+  expect(JSON.parse(json).platforms['cisco-ios'].groups.campus).toEqual({ loginBanner: [digest] });
+  expect(host.links.size).toBe(1);
+  const persistent = JSON.stringify([host.state(), host.report(), messages, Array.from(host.links), json]);
+  expect(persistent).not.toContain('Access reserved');
+  expect(persistent).not.toContain('sample-01');
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+});
+
+test('a conflicting import leaves the review and saved links untouched', async () => {
+  const host = setup({ version: 1, vendor: 'cisco-ios', expected: {
+    aaaAuthentication: ['login default group PRIVATE_GROUP local', 'login default local'],
+  } });
+  await host.scan();
+  await host.command('importConsistencyPolicy');
+  expect(messages.at(-1)?.text).toContain('AAA authentication');
+  expect(JSON.stringify(messages)).not.toContain('PRIVATE_GROUP');
+  expect(host.report().policy).toBeUndefined();
+  expect(host.links.size).toBe(0);
+});
+
+test('identical peer overrides produce a warning, can be saved, and clear on inheritance', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await host.stage(oldNtp);
+  expect(host.state().impact.diagnostics).toContainEqual(expect.objectContaining({
+    code: 'redundant-override', severity: 'warning', vendor: 'cisco-ios', group: 'campus', dimension: 'ntp',
+  }));
+  await host.edit('save');
+  expect(existsSync(host.output.file.fsPath)).toBe(true);
+  await host.stage('', 'clear');
+  expect(host.state().impact.diagnostics).toEqual([]);
+});
+
+test('a staged cross-setting conflict blocks host apply and save until corrected', async () => {
+  const host = setup({ version: 1, vendor: 'mikrotik-routeros', expected: {
+    aaaAuthentication: ['local then radius'], aaaAuthorization: ['local group', 'radius group'],
+  } });
+  for (const [index, file] of host.captures.entries()) {
+    writeFileSync(file.fsPath, [
+      '# RouterOS 7.20', '/system identity', 'set name=router-' + index, '/ip dns', 'set servers=192.0.2.53',
+      '/ip ssh set strong-crypto=yes', '/user aaa set use-radius=yes', '/snmp set enabled=yes trap-version=3',
+    ].join('\n'));
+  }
+  editors.active = { document: host.document(host.campus), selection: { active: { line: 6 } }, viewColumn: 1 };
+  await host.scan();
+  await host.open();
+  expect(host.state().target.dimension).toBe('aaaAuthentication');
+  await host.stage('local');
+  expect(host.state().impact.diagnostics).toContainEqual(expect.objectContaining({
+    code: 'conflict', severity: 'error', dimension: 'aaaAuthorization',
+  }));
+  for (const action of ['apply', 'save']) {
+    await host.edit(action);
+    expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('RouterOS') });
+  }
+  expect(host.output.options).toEqual([]);
+  expect(host.report().expected.aaaAuthentication).toEqual(['local then radius']);
+  await host.edit('target', { target: { ...host.state().target, dimension: 'aaaAuthorization' } });
+  await host.stage('local group');
+  expect(host.state().impact.diagnostics).toEqual([]);
+  await host.edit('apply');
+  expect(host.report().expected.aaaAuthentication).toEqual(['local']);
+});
+
+const hierarchy = {
+  version: 3,
+  members: ['campus', 'branch'].map(site => ({ vendor: 'cisco-ios', site, role: 'access', path: site + '/capture.cfg' })),
+  rules: [
+    { expected: { ntp: [oldNtp], dns: [] } },
+    { vendor: 'cisco-ios', site: 'branch', expected: { ntp: [branchNtp] } },
+  ],
+};
+
+test('v3 opens on the right device, previews inheritance and saves only authored rules for the exact selection', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy','Remember for this exact selection'].includes(action));
+  await host.scan();
+  await host.open();
+  const initial = host.state();
+  expect(initial).toMatchObject({ version:3, target:{group:'campus/capture.cfg', hierarchyScope:'device'},
+    hierarchy:{source:'global', inherited:[oldNtp]}, impact:{after:{matched:1,mismatched:1}} });
+  await host.edit('target', {target:{...initial.target, hierarchyScope:'role'}});
+  await host.stage(campusNtp);
+  expect(host.state()).toMatchObject({ hierarchy:{source:'role', affected:1}, impact:{after:{matched:2,mismatched:0}} });
+  await host.edit('save');
+  const saved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
+  expect(saved).toEqual({ ...hierarchy, rules: [...hierarchy.rules,
+    { vendor:'cisco-ios', site:'campus', role:'access', expected:{ntp:[campusNtp]} },
+  ] });
+  expect(host.links.size).toBe(1);
+  expect(host.report().peerFile?.name).toBe('candidate.json');
+  host.activate();
+  await host.scan();
+  await host.open(false);
+  expect(host.state()).toMatchObject({ version:3, hierarchy:{source:'role'}, changes:[], impact:{after:{matched:2}} });
+  await host.stage('', 'absent');
+  expect(host.state().hierarchy?.source).toBe('device');
+  await host.edit('undo');
+  expect(host.state().hierarchy?.source).toBe('role');
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'role'}});
+  await host.stage('', 'clear');
+  await host.edit('apply');
+  expect(host.report().expected.ntp).toEqual([oldNtp]);
+  expect(host.report().peerFile?.modified).toBe(true);
+  expect(JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'))).toEqual(saved);
+});
+
+test('a confident parser conflict blocks v3 despite a manual vendor override', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  const branch = host.captures[1]!;
+  getState().documentVendorOverrides.set(branch.toString(), 'cisco-ios');
+  writeFileSync(branch.fsPath, ['!Command: show running-config', 'version 10.4(4)', 'hostname nexus-1',
+    'feature interface-vlan', 'feature bgp', 'ntp server ' + branchNtp].join('\n'));
+  notification.answer = (_text, actions) => actions.find(action => action === 'Apply hierarchy' || action === 'Apply policy');
+  await host.scan();
+  expect(host.report().report.excluded).toEqual([]);
+  await host.open();
+  expect(host.report().report.excluded).toContainEqual(expect.objectContaining({reason:expect.stringContaining('conflicts')}));
+  expect(host.state().impact.after.gaps).toBeGreaterThan(0);
+});
+
+for (const change of ['capture', 'attachment', 'none'] as const) {
+  test('v3 report export rechecks its inputs before writing with changed input ' + change, async () => {
+    const host = setup();
+    writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+    notification.answer = (_text, actions) => actions.find(action => action === 'Apply hierarchy' || action === 'Apply policy');
+    await host.scan();
+    await host.open();
+    const {revision, expectationsRevision} = host.report();
+    const request = {revision, expectationsRevision, requestId:7, mode:'selected'};
+    await host.reportPanel().receive({type:'previewPeerExport', ...request});
+    if (change === 'capture') writeFileSync(host.campus.fsPath, configuration('campus-01', oldNtp));
+    if (change === 'attachment') writeFileSync(host.source.fsPath, JSON.stringify(v1));
+    await host.reportPanel().receive({type:'export', ...request});
+    expect(host.output.options.length).toBe(1);
+    if (change === 'none') expect(JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'))).toEqual(hierarchy);
+    else {
+      expect(existsSync(host.output.file.fsPath)).toBe(false);
+      expect(messages.at(-1)?.text).toMatch(/differs|changed|unavailable/i);
+    }
+  });
+}
+
+test('hierarchy assignments require complete exact labels and exclude conflicting vendor overrides', () => {
+  const capture = {deviceId:'one', vendor:'cisco-ios', path:'campus/access/switch.cfg',
+    profile:{hostname:'campus-access-01', ntp:null,dns:null,syslog:null,aaa:null,managementAcl:null}};
+  const conflict = {...capture,deviceId:'two',path:'campus/access/other.cfg',conflictingVendor:'cisco-nxos'};
+  const member = {path:capture.path, site:'campus',role:'access',vendor:'cisco-ios'} as const;
+  for (const method of ['folders','hostname'] as const) expect(assignHierarchy([capture,conflict], method)).toEqual([member]);
+  expect(() => assignHierarchy([conflict], 'hostname')).toThrow(/eligible/);
+  expect(() => assignHierarchy([capture], 'inventory', [member, member])).toThrow(/one inventory/);
+  expect(() => assignHierarchy([capture], 'inventory', [{...member,path:conflict.path}])).toThrow(/exact relative paths/);
+  expect(() => assignHierarchy([{...capture,path:'access/one.cfg'}], 'folders')).toThrow(/site\/role/);
+  expect(() => assignHierarchy([{...capture,profile:{...capture.profile,hostname:'unknown'}}], 'hostname')).toThrow(/site-role-number/);
+});
+
+test('new hierarchy will not convert a stale attachment or discard its current review', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  quickPick.answer = items => items.find(item => item.assignment === 'single');
+  patch(fake.window, 'showInputBox', async () => 'shared');
+  notification.answer = (_text, actions) => actions.find(action => action === 'Keep requirements');
+  writeFileSync(host.source.fsPath, JSON.stringify(v1));
+  await host.edit('hierarchy');
+  expect(host.state().version).toBe(2);
+  expect(host.report().peerFile?.name).toBe('imported.json');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error',message:expect.stringMatching(/changed|unavailable/)});
+});
+
+test('new hierarchy preserves vendor settings and group overrides as device exceptions only after confirmation', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  const inventory = { devices: hierarchy.members.map(({path,site,role}) => ({path,site,role})) };
+  const file = uri(join(dirname(host.source.fsPath), 'inventory.json'));
+  writeFileSync(file.fsPath, JSON.stringify(inventory));
+  patch(fake.window, 'showOpenDialog', async () => [file]);
+  quickPick.answer = items => items.find(item => item.assignment === 'inventory');
+  notification.answer = () => undefined;
+  await host.edit('hierarchy');
+  expect(host.state().version).toBe(2);
+  expect(host.report().peerFile?.name).toBe('imported.json');
+  notification.answer = (_text, actions) => actions.find(action => action === 'Keep requirements');
+  await host.edit('hierarchy');
+  expect(host.state()).toMatchObject({version:3, target:{hierarchyScope:'global'}, impact:{after:{matched:1,mismatched:1}}});
+  expect(host.report().peerFile).toBeUndefined();
+  await host.edit('save');
+  const saved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
+  expect(saved.rules).toEqual([
+    {vendor:'cisco-ios', expected:{ntp:[oldNtp],dns:[]}},
+    {vendor:'cisco-ios', site:'branch', role:'access', path:'branch/capture.cfg', expected:{ntp:[branchNtp],syslog:[]}},
+  ]);
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+});

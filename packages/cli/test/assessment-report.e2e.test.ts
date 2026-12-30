@@ -469,3 +469,28 @@ test('publishes a restricted fleet report for an incomplete version 2 policy', (
   expect(report).toContain('No eligible group');
   expect(report).not.toMatch(/private-campus|private-absent|peer-hidden|private-inventory-id|192\.0\.2/);
 }, 30000);
+
+test('publishes hierarchy expectation scope without exposing member labels or endpoints', () => {
+  const folder = join(root, 'hierarchy-captures');
+  mkdirSync(folder);
+  const vendor = 'cisco-ios';
+  const site = 'private-hierarchy-site';
+  const role = 'private-hierarchy-role';
+  const path = 'private-hierarchy-path.cfg';
+  writeFileSync(join(folder, path), 'version 17.9\nhostname private-hierarchy-host\nntp server 192.0.2.32\nend\n');
+  writeFileSync(join(root, 'hierarchy-report-policy.json'), JSON.stringify({
+    version: 3, members: [{ vendor, site, role, path }], rules: [
+      { expected: { ntp: ['192.0.2.24'] } },
+      { vendor, site, role, expected: { ntp: ['192.0.2.32'] } },
+    ],
+  }));
+  const result = run([
+    '-D', 'hierarchy-captures', '--quiet', '--fail-on', 'never', '--consistency-policy', 'hierarchy-report-policy.json',
+    '--report', 'hierarchy-policy-report', '--report-scope', 'consistency', '--report-audience', 'anonymised',
+  ]);
+  expect(result.code, result.stderr).toBe(0);
+  const report = html('hierarchy-policy-report');
+  expect(report).toContain('Grouped by policy members');
+  expect(report).toContain('<span class="meta">Role</span>');
+  expect(report).not.toMatch(/private-hierarchy|192\.0\.2\./);
+}, 30000);

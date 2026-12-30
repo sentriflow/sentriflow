@@ -1,5 +1,5 @@
 import {
-  analyzePeerPolicy, comparePeerGroupings, groupPeers, isConsistencyVendor,
+  analyzePeerPolicy, comparePeerGroupings, groupPeers, hierarchyLayers, isConsistencyVendor, serializePolicyDocument,
   parsePeerGrouping, type ConsistencyDevice, type ConsistencyDimension,
   type ConsistencyPolicy, type ConsistencyReport, type ConsistencyVendor, type NoticeModes, type PeerGrouping,
   type PeerMember, type PeerPolicy,
@@ -24,10 +24,21 @@ export class PeerReview {
   scope: 'platform' | 'group' = 'group';
   active = 'selection';
   file?: AttachedPeerPolicy;
+  private hierarchy?: Extract<PeerPolicy, {version:3}>;
   private overrides = new Map<ConsistencyVendor, Map<string, Expected>>();
   private modes = new Map<string, NoticeModes>();
   private draft?: { grouping: PeerGrouping; requestId: unknown };
   private members?: PeerMember[] | null;
+
+  get hierarchical(): boolean { return !!this.hierarchy; }
+
+  hierarchyContext(vendor?: ConsistencyVendor) {
+    if (!this.hierarchy) return;
+    const member = this.hierarchy.members.find(entry => entry.vendor === vendor && entry.path === this.active);
+    const origins = member ? Object.fromEntries(hierarchyLayers(this.hierarchy, member).flatMap(layer =>
+      Object.keys(layer.expected).map(setting => [setting, layer.scope]))) : {};
+    return { site: member?.site, role: member?.role, origins };
+  }
 
   get enabled(): boolean { return this.grouping.by !== 'platform' || !!this.file || !!this.grouping.members; }
   get hasOverrides(): boolean { return this.overrides.size > 0; }
@@ -35,8 +46,19 @@ export class PeerReview {
   import(file: AttachedPeerPolicy): Defaults {
     this.file = file;
     this.grouping = file.document.grouping;
+    return this.replaceExpectations(file.document);
+  }
+
+  /** Replace only the choices. Preserve the original attachment for diff and refresh. */
+  replaceExpectations(document: PeerPolicy): Defaults {
+    this.overrides.clear();
+    this.hierarchy = document.version === 3 ? document : undefined;
+    if (this.hierarchy) {
+      this.grouping = this.hierarchy.grouping;
+      return {};
+    }
     const defaults: Defaults = {};
-    for (const [vendor, platform] of targets(file.document)) {
+    for (const [vendor, platform] of targets(document)) {
       if (Object.keys(platform.expected).length) defaults[vendor] = { ...platform.expected };
       for (const [group, settings] of Object.entries(platform.groups)) this.setGroup(vendor, group, { ...settings });
     }
@@ -52,6 +74,7 @@ export class PeerReview {
   }
 
   current(vendor: ConsistencyVendor | undefined): Expected {
+    if (this.hierarchy && vendor) return this.hierarchy.platforms[vendor]?.groups[this.active] ?? {};
     return vendor ? this.overrides.get(vendor)?.get(this.active) ?? {} : {};
   }
 
@@ -63,6 +86,7 @@ export class PeerReview {
   }
 
   document(defaults: Defaults): PeerPolicy {
+    if (this.hierarchy) return this.hierarchy;
     const platforms: Platforms = {};
     const vendors = new Set([...Object.keys(defaults).filter(isConsistencyVendor), ...this.overrides.keys()]);
     for (const vendor of vendors) {
@@ -76,6 +100,8 @@ export class PeerReview {
   modified(defaults: Defaults): boolean {
     if (!this.file) return this.enabled;
     const original = this.file.document;
+    if (this.hierarchy) return original !== this.hierarchy &&
+      serializePolicyDocument(original) !== serializePolicyDocument(this.hierarchy);
     if (!sameGrouping(original.grouping, this.grouping)) return true;
     const current = this.document(defaults);
     const ordered = (document: PeerPolicy) => targets(document).flatMap(([vendor, platform]) =>
@@ -99,6 +125,9 @@ export class PeerReview {
   picker(report: ConsistencyReport) {
     const options = report.groups.map(({ vendor, group, devices }) => ({ vendor, group, count: devices }));
     const known = new Set(options.map(({ vendor, group }) => JSON.stringify([vendor, group])));
+    for (const {vendor, path} of this.hierarchy?.members ?? []) {
+      if (!known.has(JSON.stringify([vendor, path]))) options.push({vendor, group: path, count: 0});
+    }
     for (const [vendor, groups] of this.overrides) {
       for (const group of groups.keys()) {
         if (!known.has(JSON.stringify([vendor, group]))) options.push({ vendor, group, count: 0 });

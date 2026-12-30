@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-30
+
+### Added
+
+- Edit consistency policies beside saved configurations in VS Code 0.24.0. Inspect the source of each requirement, preview affected devices and review the changes before applying or exporting them.
+- Set requirements at Global, Vendor, Site, Role and Device levels across the six supported platforms. Version 3 policies preserve membership and overrides. Existing version 1 and 2 policies continue to work.
+- Run `sentriflow --validate-policy policy.json` before a scan. Check the saved captures with `--consistency-policy` to see differences, coverage gaps and the level that supplied each requirement. [Policy reference](https://docs.sentriflow.com.au/cli/commands/#version-3-policy-hierarchy)
+
+### Security
+
+- Update the build tools’ minimatch override to 11.0.25 to address [GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr).
+
 ## [0.30.0] - 2026-12-30
 
 ### Added

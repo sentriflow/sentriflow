@@ -42,21 +42,23 @@ function scopeOptions(snapshot: ConsistencySnapshot, expectedByVendor: Expectati
   const { groups } = snapshot.report;
   const eligible = groups.reduce((total, group) => total + group.devices, 0);
   const platforms = Object.keys(peerPolicy?.platforms ?? expectedByVendor).filter(isConsistencyVendor);
-  const count = platforms.reduce((total, vendor) => {
+  const count = peerPolicy?.version === 3
+    ? peerPolicy.rules.reduce((total, rule) => total + Object.keys(rule.expected).length, 0)
+    : platforms.reduce((total, vendor) => {
     const platform = peerPolicy?.platforms[vendor];
     if (!platform) return total + Object.keys(expectedByVendor[vendor] ?? {}).length;
     return total + Object.keys(platform.expected).length
       + Object.values(platform.groups).reduce((settings, expected) => settings + Object.keys(expected).length, 0);
   }, 0);
   const peers = eligible + ' eligible ' + (eligible === 1 ? 'device' : 'devices');
-  const coverage = peers + ' in ' + groups.length + (groups.length === 1 ? ' peer group' : ' peer groups');
+  const coverage = peerPolicy?.version === 3 ? peers + ' · Five-level hierarchy' : peers + ' in ' + groups.length + (groups.length === 1 ? ' peer group' : ' peer groups');
   const policy = count ? count + (peerPolicy
     ? (count === 1 ? ' policy setting declaration' : ' policy setting declarations')
     : (count === 1 ? ' expected setting' : ' expected settings')) +
     ' · ' + platforms.map(vendor => consistencyVendors[vendor]).join(', ') : 'No policy expectations';
   const consistency: ScopeOption = {
     scope: 'consistency', label: 'Configuration consistency', description: coverage,
-    detail: 'Peer differences and evidence gaps · ' + policy + '.',
+    detail: (peerPolicy?.version === 3 ? 'Device requirements and coverage · ' : 'Peer differences and evidence gaps · ') + policy + '.',
   };
   if (!snapshot.security) return [consistency];
   const security: ScopeOption = {

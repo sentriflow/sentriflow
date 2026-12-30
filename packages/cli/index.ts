@@ -12,6 +12,7 @@ import {
   getVendor,
   getAvailableVendors,
   extractIPSummary,
+  assertValidPolicy,
   buildPolicyImpact,
   filterIPSummary,
   formatConsistency,
@@ -35,6 +36,7 @@ import {
 import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import {
+  assertHierarchyInventory,
   directoryConsistency,
   directoryConsistencyPolicy,
   directoryGroupingAdvice,
@@ -42,11 +44,15 @@ import {
   formatDirectoryPolicyImpact,
   loadConsistencyPolicy,
   formatDirectoryPeerPolicy,
+  serializePolicyResult,
   parsePeerGrouping,
   readPeerGroupArgument,
   resolvePeerGrouping,
   type PolicyResult,
   readConsistencyPolicyArgument,
+  readValidationArgument,
+  policyChecks,
+  formatPolicyChecks,
   resolveConsistencyPolicyArgument,
 } from './src/consistency';
 import { compareScans, formatComparison } from './src/compareScans';
@@ -246,6 +252,7 @@ async function exitIfVendorUndetected(): Promise<void> {
 
 const program = new Command();
 let reportArguments: ReturnType<typeof readReportArguments>;
+let validationArgument: string | undefined;
 let peerGroupArgument: string | undefined;
 let consistencyPolicyArgument: ReturnType<typeof readConsistencyPolicyArgument>;
 
@@ -371,7 +378,8 @@ program
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
   .option('--consistency', 'Compare peer settings by platform in a directory (advisory, human or JSON)')
-  .option('--consistency-policy <file>', 'Enforce expected settings across platforms and peer groups (implies --consistency)')
+  .option('--validate-policy <file>', 'Check a v1, v2 or v3 consistency policy without scanning captures (human or JSON)')
+  .option('--consistency-policy <file>', 'Enforce expected settings across platforms, peer groups or policy members (implies --consistency)')
   .option('--peer-group-by <method>', 'Group peers by platform, directory, hostname, site, role, site-role or inventory (implies --consistency)')
   .option('--inventory <path>', 'Report directory scan coverage against a JSON device inventory (JSON or human output)')
   .option('--inventory-max-age-hours <hours>', 'Report captures older than this many hours (with --inventory)')
@@ -431,6 +439,22 @@ program
   )
   .action(async (files: string[], options) => {
     try {
+      if (validationArgument !== undefined || options.validatePolicy !== undefined) {
+        const allowed = new Set(['validatePolicy', 'format', 'quiet', 'allowExternal']);
+        const otherOptions = program.options.some(option => {
+          const name = option.attributeName();
+          return program.getOptionValueSource(name) === 'cli' && !allowed.has(name) && !(name === 'config' && options.config === false);
+        });
+        if (validationArgument === undefined || validationArgument !== options.validatePolicy || files.length ||
+            otherOptions || options.format === 'sarif' || consistencyPolicyArgument !== undefined || reportArguments || peerGroupArgument) {
+          throw new InventoryError('Use --validate-policy <file> on its own with human or JSON output. For directory scans use --consistency-policy.');
+        }
+        const document = await loadConsistencyPolicy(validationArgument, options.allowExternal ? undefined : [process.cwd()]);
+        const policyValidation = policyChecks(document);
+        await stdout().writeLine(options.format === 'human'
+          ? formatPolicyChecks(policyValidation) : JSON.stringify({ policyValidation }));
+        return exitAfterOutput(policyValidation.valid ? 0 : 2);
+      }
       const assessmentRequest = resolveReportRequest(reportArguments, options);
       const consistencyPolicyPath = resolveConsistencyPolicyArgument(consistencyPolicyArgument, options.consistencyPolicy);
       if (assessmentRequest && (options.ast || options.compare !== undefined || options.changedOnly !== undefined ||
@@ -520,8 +544,9 @@ program
       const consistencyPolicy = consistencyPolicyPath === undefined
         ? undefined
         : await loadConsistencyPolicy(consistencyPolicyPath, allowedBaseDirs);
+      if (consistencyPolicy) assertValidPolicy(consistencyPolicy);
       const groupBy = resolvePeerGrouping(explicitGrouping, consistencyPolicy);
-      if (groupBy === 'inventory' && options.inventory === undefined &&
+      if (groupBy === 'inventory' && options.inventory === undefined && consistencyPolicy?.version !== 3 &&
           !(consistencyPolicy?.version === 2 && consistencyPolicy.grouping.members?.length)) {
         throw new InventoryError('Inventory grouping requires --inventory or version 2 policy members');
       }
@@ -541,6 +566,7 @@ program
         }
         const includeSiteRole = groupBy !== undefined || (consistencyRequested ? 'advisory' : false);
         inventory = loadInventory(validation.canonicalPath, collectConsistency, includeSiteRole);
+        assertHierarchyInventory(consistencyPolicy, inventory);
       }
 
       // FR-003: Validate and compile regex exclusion patterns at startup
@@ -745,11 +771,12 @@ program
         discoveryWarnings?: number,
         consistency?: ConsistencyReport,
         policyResult?: PolicyResult,
+        hierarchyPaths?: ReadonlyMap<string, string>,
       ): Promise<void> => {
         if (!assessmentRequest) return;
         const maxAgeHours = inventoryFreshness && inventoryFreshness.maxAgeMs / 3_600_000;
         await saveAssessmentReport(assessmentRequest, {
-          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult, groupBy,
+          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult, groupBy, hierarchyPaths,
           version: cliVersion, beganAt: runStartedAt,
         });
       };
@@ -785,6 +812,7 @@ program
           filterSpecialIps,
           checkPassedValues: assessmentRequest !== undefined,
           consistency: collectConsistency,
+          ...(consistencyPolicy?.version === 3 && { verifyConsistencyVendor: true }),
           allowedBaseDirs,
           ...(options.format === 'sarif' && {
             maskedLines: options.includePassed ? ('all' as const) : ('failed' as const),
@@ -1099,6 +1127,13 @@ program
         const scannedInventory = inventory === undefined
           ? undefined
           : reconcileScannedInventory(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
+        // Policy paths resolve through the same canonical capture aliases as an external inventory.
+        const hierarchyPaths = !scannedInventory && consistencyPolicy?.version === 3
+          ? new Map([...reconcileScannedInventory(
+              consistencyPolicy.members.map(({ path }) => ({ deviceId: path, path, required: true })),
+              canonicalDir, allFileResults, scanResult,
+            ).filesByPath].map(([path, file]) => [file.filePath, path]))
+          : undefined;
         const inventoryCoverage = scannedInventory?.coverage;
         const hidePeerGroups = reportNeedsConsistency && !consistencyRequested;
         const coverage = inventoryCoverage && (hidePeerGroups || (consistencyRequested && groupBy === undefined))
@@ -1113,14 +1148,16 @@ program
           }
           : inventoryCoverage;
         const consistency = collectConsistency
-          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, groupBy)
+          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, groupBy, hierarchyPaths)
           : undefined;
         const peerGrouping = consistencyRequested
-          ? directoryGroupingAdvice(allFileResults, canonicalDir, scannedInventory, consistencyPolicy)
+          ? directoryGroupingAdvice(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, hierarchyPaths)
           : undefined;
-        const policyResult = consistencyPolicy && consistency
+        const evaluatedPolicy = consistencyPolicy && consistency
           ? directoryConsistencyPolicy(consistency, consistencyPolicy, canonicalDir, scanResult.errors, scannedInventory)
           : undefined;
+        const policyResult = evaluatedPolicy?.result;
+        const policyValidation = evaluatedPolicy?.validation;
         const policyImpact = consistency && policyResult ? buildPolicyImpact(consistency, policyResult) : undefined;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
@@ -1157,18 +1194,20 @@ program
           if (consistencyRequested && consistency) await stdout().writeLine(formatConsistency(consistency));
           if (peerGrouping) await stdout().writeLine(formatDirectoryGroupingAdvice(peerGrouping));
           if (policyResult) {
-            const summary = policyResult.version === 2
-              ? formatDirectoryPeerPolicy(policyResult)
-              : formatConsistencyPolicy(policyResult);
+            const summary = policyResult.version === 1
+              ? formatConsistencyPolicy(policyResult)
+              : formatDirectoryPeerPolicy(policyResult);
             await stdout().writeLine(summary);
           }
+          if (policyValidation?.diagnostics.length) await stdout().writeLine(formatPolicyChecks(policyValidation));
           if (policyImpact) await stdout().writeLine(formatDirectoryPolicyImpact(policyImpact));
         } else {
           // Combined JSON output with summary (default)
           const output = {
             ...(consistencyRequested && consistency && { consistency }),
             ...(peerGrouping && { peerGrouping }),
-            ...(policyResult && { consistencyPolicy: policyResult }),
+            ...(policyResult && { consistencyPolicy: serializePolicyResult(policyResult) }),
+            ...(policyValidation && { policyValidation }),
             ...(policyImpact && { policyImpact }),
             ...(coverage && { coverage }),
             ...(provenance && { provenance }),
@@ -1209,7 +1248,7 @@ program
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
         await saveReport(allFileResults, rules, canonicalDir, scannedInventory, scanResult.errors.length,
-          consistency, policyResult);
+          consistency, policyResult, hierarchyPaths);
         if (noConfigurationFiles || partial || filesSkipped > 0 || policyResult?.status === 'incomplete') {
           await exitAfterOutput(2);
         }
@@ -1639,7 +1678,7 @@ program
       if (error instanceof SentriflowError) {
         console.error(`Error: ${error.toUserMessage()}`);
       } else if (error instanceof ConsistencyPolicyError) {
-        console.error(`Error: --consistency-policy: ${error.message}`);
+        console.error(`Error: ${validationArgument !== undefined ? '--validate-policy' : '--consistency-policy'}: ${error.message}`);
       } else if (error instanceof InventoryError || error instanceof AssessmentReportError) {
         console.error(`Error: ${error.message}`);
       } else if (error instanceof InputValidationError) {
@@ -1671,25 +1710,41 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
     builtInRules: builtInRuleIds.size,
     ...runtimeVersions(),
   }));
+  const args = process.argv.slice(2);
+  try {
+    validationArgument = readValidationArgument(args);
+  } catch (error) {
+    console.error(error instanceof InventoryError ? 'Error: ' + error.message : 'Error: Invalid --validate-policy argument');
+    process.exit(2);
+  }
   loadPlugins(program, {
     cliVersion,
-    requestedModules: pluginRequests,
+    requestedModules: validationArgument !== undefined ? [] : pluginRequests,
   })
     .then((loaders) => {
       pluginPackLoaders = loaders;
     })
     .then(async () => {
-      const args = process.argv.slice(2);
       reportArguments = readReportArguments(args);
       consistencyPolicyArgument = readConsistencyPolicyArgument(args);
       peerGroupArgument = readPeerGroupArgument(args);
-      if (!reportArguments && consistencyPolicyArgument === undefined && peerGroupArgument === undefined) {
+      if (!reportArguments && validationArgument === undefined && consistencyPolicyArgument === undefined && peerGroupArgument === undefined) {
         program.parse();
         return;
       }
-      // Commander has already printed its error before invoking this callback.
-      program.exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2));
+      // Even a successful early exit (help or version, including clustered flags)
+      // would skip validation. Successful checks exit from the action above.
+      program.exitOverride(error => {
+        if (validationArgument !== undefined && error.exitCode === 0) {
+          console.error('Error: Use --validate-policy separately from help or version options.');
+          process.exit(2);
+        }
+        process.exit(error.exitCode === 0 ? 0 : 2);
+      });
       program.hook('preSubcommand', () => {
+        if (validationArgument !== undefined) {
+          throw new InventoryError('--validate-policy cannot be used with a subcommand');
+        }
         if (reportArguments) {
           throw new AssessmentReportError('--report requires a rule scan and cannot be used with a subcommand');
         }

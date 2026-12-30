@@ -30,6 +30,8 @@ export interface SourceRevision {
 
 export interface ConsistencySnapshot {
   scope: vscode.Uri[];
+  /** File set when the selection was last scanned, including excluded captures. */
+  discovered?: ReadonlyMap<string, string | undefined>;
   report: ConsistencyReport;
   devices?: readonly ConsistencyDevice[];
   sources: ReadonlyMap<string, SourceRevision>;
@@ -77,10 +79,15 @@ export function sourceLabel(uri: vscode.Uri): string {
   return vscode.workspace.asRelativePath(uri, true).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_');
 }
 
+export function captureStamp(stat: vscode.FileStat) {
+  return [stat.type, stat.size, stat.mtime, stat.ctime].join('/');
+}
+
 async function readDevice(
   uri: vscode.Uri,
   deviceId: string,
   localPaths: Set<string>,
+  discovered: Map<string, string | undefined>,
   assess?: (document: ConfigDocument, vendor: string, uri: vscode.Uri) => SecurityFile,
 ): Promise<{ device: ConsistencyDevice; source?: SourceRevision; security?: SecurityFile }> {
   const identity = { deviceId };
@@ -91,6 +98,7 @@ async function readDevice(
     };
   }
   const stat = await vscode.workspace.fs.stat(uri);
+  discovered.set(uri.toString(), captureStamp(stat));
   if ((stat.type & vscode.FileType.File) === 0 || (stat.type & vscode.FileType.SymbolicLink) !== 0) {
     return exclude('Only regular configuration files can be compared.', 'unsupported');
   }
@@ -119,9 +127,9 @@ async function readDevice(
 
   const setting = vscode.workspace.getConfiguration('sentriflow', uri).get<string>('defaultVendor', 'auto');
   const explicit = resolveExplicitVendor(getState().documentVendorOverrides.get(uri.toString()), setting);
-  const detection = explicit ? undefined : detectVendorWithConfidence(text);
+  const detection = detectVendorWithConfidence(text);
   const vendor = explicit?.option ?? detection?.vendor;
-  const uncertain = detection?.confidence === 'low';
+  const uncertain = !explicit && detection.confidence === 'low';
   const uncertainReason = 'Vendor uncertain. Choose the correct vendor and retry.';
   if (!vendor || (uncertain && !assess)) {
     return exclude(uncertainReason,
@@ -155,7 +163,11 @@ async function readDevice(
   try {
     const profile = extractConsistency(document, vendor.id);
     return {
-      device: { ...identity, vendor: vendor.id, profile },
+      device: {
+        ...identity, vendor: vendor.id, profile,
+        ...(explicit && detection.vendor && detection.confidence !== 'low' && detection.vendor.id !== vendor.id
+          ? { conflictingVendor: detection.vendor.id } : {}),
+      },
       source: profile ? { uri, fingerprint: fingerprint(text), hostname: profile.hostname } : undefined,
       security,
     };
@@ -164,7 +176,7 @@ async function readDevice(
   }
 }
 
-export async function openSource(source: SourceRevision, line?: number): Promise<void> {
+export async function openSource(source: SourceRevision, line?: number, viewColumn?: vscode.ViewColumn): Promise<void> {
   try {
     const document = await vscode.workspace.openTextDocument(source.uri);
     if (fingerprint(document.getText()) !== source.fingerprint) {
@@ -172,7 +184,7 @@ export async function openSource(source: SourceRevision, line?: number): Promise
       return;
     }
     const selection = line === undefined ? undefined : document.lineAt(line - 1).range;
-    await vscode.window.showTextDocument(document, { selection });
+    await vscode.window.showTextDocument(document, viewColumn ? { selection, viewColumn } : { selection });
   } catch {
     void vscode.window.showWarningMessage('SentriFlow: Could not open the configuration for this result.');
   }
@@ -244,6 +256,7 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
           return { vendor, state: 'error', results: [] };
         }
       } : undefined;
+      const discovered = new Map<string, string | undefined>(files.map(file => [file.toString(), undefined]));
       const devices: ConsistencyDevice[] = [];
       const sources = new Map<string, SourceRevision>();
       const labels = new Set<string>();
@@ -273,7 +286,7 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
         progress.report({ message: `${index + 1}/${files.length}: ${deviceId}`, increment: 100 / files.length });
         let security: SecurityFile | undefined;
         try {
-          const { device, source, security: captured } = await readDevice(file, deviceId, localPaths, assess);
+          const { device, source, security: captured } = await readDevice(file, deviceId, localPaths, discovered, assess);
           devices.push({ ...device, path: relativePath(file) });
           if (source) sources.set(deviceId, source);
           security = captured;
@@ -285,6 +298,7 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
       if (token.isCancellationRequested) return;
       return {
         devices,
+        discovered,
         report: analyzeConsistency(devices),
         sources,
         skipped: entries.filter((entry) => entry.status === 'Skipped').length,
