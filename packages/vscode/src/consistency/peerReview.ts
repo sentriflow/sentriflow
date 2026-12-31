@@ -1,9 +1,10 @@
 import {
   analyzePeerPolicy, comparePeerGroupings, groupPeers, hierarchyLayers, hierarchyOrder, resolveHierarchySettings, isConsistencyVendor, serializePolicyDocument,
   parsePeerGrouping, type ConsistencyDevice, type ConsistencyDimension,
-  type ConsistencyPolicy, type ConsistencyReport, type ConsistencyVendor, type NoticeModes, type PeerGrouping,
+  type NoticeTemplate, type ConsistencyPolicy, type ConsistencyReport, type ConsistencyVendor, type NoticeModes, type PeerGrouping,
   type PeerMember, type PeerPolicy,
 } from '@sentriflow/core';
+import { retainTemplates, templateChanges } from './policyTemplates';
 import type { AttachedPeerPolicy } from './policyImport';
 
 type Expected = ConsistencyPolicy['expected'];
@@ -28,6 +29,9 @@ export class PeerReview {
   file?: AttachedPeerPolicy;
   private hierarchy?: Extract<PeerPolicy, {version:3}>;
   private overrides = new Map<ConsistencyVendor, Map<string, Expected>>();
+  // Separate v1 policies can approve different sample text for the same normalized key.
+  private platformTemplates = new Map<ConsistencyVendor, NoticeTemplate[]>();
+  private shared: NoticeTemplate[] = [];
   private modes = new Map<string, NoticeModes>();
   private draft?: { grouping: PeerGrouping; requestId: unknown };
   private members?: PeerMember[] | null;
@@ -41,6 +45,8 @@ export class PeerReview {
     result.scope = this.scope;
     result.file = this.file;
     result.replaceExpectations(this.document(defaults));
+    result.platformTemplates = new Map(this.platformTemplates);
+    result.shared = this.shared;
     result.modes = structuredClone(this.modes);
     return result;
   }
@@ -69,6 +75,8 @@ export class PeerReview {
   /** Replace only the choices. Preserve the original attachment for diff and refresh. */
   replaceExpectations(document: PeerPolicy): Defaults {
     this.overrides.clear();
+    this.platformTemplates.clear();
+    this.shared = document.noticeTemplates ?? [];
     this.hierarchy = document.version === 3 ? document : undefined;
     if (this.hierarchy) {
       this.grouping = this.hierarchy.grouping;
@@ -102,6 +110,29 @@ export class PeerReview {
     this.setGroup(vendor, this.active, next);
   }
 
+  platform(vendor: ConsistencyVendor, expected: Expected): ConsistencyPolicy {
+    return retainTemplates({version:1, vendor, expected}, this.platformTemplates.get(vendor) ?? this.shared);
+  }
+
+  setTemplates(vendor: ConsistencyVendor, entries?: NoticeTemplate[]) {
+    this.platformTemplates.set(vendor, entries ?? []);
+  }
+
+  // After removing requirements, a later majority choice must not reintroduce saved text.
+  pruneTemplates(defaults: Defaults) {
+    if (this.hierarchy) return;
+    if (this.enabled) {
+      this.shared = this.document(defaults).noticeTemplates ?? [];
+      this.platformTemplates.clear();
+    } else {
+      for (const vendor of Object.keys(defaults).filter(isConsistencyVendor)) {
+        this.setTemplates(vendor, this.platform(vendor, defaults[vendor]!).noticeTemplates);
+      }
+      for (const vendor of this.platformTemplates.keys()) if (!defaults[vendor]) this.platformTemplates.delete(vendor);
+      this.shared = [];
+    }
+  }
+
   document(defaults: Defaults): PeerPolicy {
     if (this.hierarchy) return this.hierarchy;
     const platforms: Platforms = {};
@@ -111,7 +142,26 @@ export class PeerReview {
       const groups = Object.fromEntries(this.overrides.get(vendor) ?? []);
       if (Object.keys(expected).length || Object.keys(groups).length) platforms[vendor] = { expected, groups };
     }
-    return { version: 2, grouping: this.grouping, platforms };
+    const document = {version:2 as const, grouping:this.grouping, platforms};
+    if (!this.platformTemplates.size) return retainTemplates(document, this.shared);
+    const entries = this.mergedTemplates(defaults);
+    return retainTemplates(document, [...entries.values()].filter(entry => entry !== undefined));
+  }
+
+  templateConflicts(defaults: Defaults): number {
+    return [...this.mergedTemplates(defaults).values()].filter(entry => !entry).length;
+  }
+
+  private mergedTemplates(defaults: Defaults) {
+    const byKey = new Map<string, NoticeTemplate | undefined>();
+    for (const vendor of this.platformTemplates.keys()) {
+      for (const template of this.platform(vendor, defaults[vendor] ?? {}).noticeTemplates ?? []) {
+        const key = template.fingerprint;
+        if (!byKey.has(key)) byKey.set(key, template);
+        else if (JSON.stringify(byKey.get(key)) !== JSON.stringify(template)) byKey.set(key, undefined);
+      }
+    }
+    return byKey;
   }
 
   modified(defaults: Defaults): boolean {
@@ -127,7 +177,7 @@ export class PeerReview {
       [[vendor, '', platform.expected] as const, ...Object.entries(platform.groups).map(([group, settings]) =>
         [vendor, group, settings] as const)].map(([id, group, settings]) =>
         JSON.stringify([id, group, Object.entries(settings).sort(([a], [b]) => a.localeCompare(b))]))).sort();
-    return JSON.stringify(ordered(current)) !== JSON.stringify(ordered(original));
+    return templateChanges(original, current).length > 0 || JSON.stringify(ordered(current)) !== JSON.stringify(ordered(original));
   }
 
   noticeModes(vendor: ConsistencyVendor, group: string): NoticeModes {

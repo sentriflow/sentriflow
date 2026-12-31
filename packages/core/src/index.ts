@@ -3,7 +3,7 @@
 export * from './types/ConfigNode';
 export * from './consistency/types';
 export * from './consistency/notices';
-export { analyzeConsistency, formatConsistency, formatConsistencyPolicy } from './consistency/analyze';
+export { analyzeConsistency, analyzeNoticeVariants, formatConsistency, formatConsistencyPolicy } from './consistency/analyze';
 export { extractConsistency } from './consistency/extract';
 export { canonicalEndpoint } from './consistency/endpoints';
 export { sshCipherNames, sshMacNames } from './consistency/access-values';
@@ -11,7 +11,7 @@ export { junosPermissionNames } from './consistency/junos-access';
 export { assertValidPolicy, validatePolicy, type PolicyDiagnostic } from './consistency/validation';
 export {
   ConsistencyPolicyError, compareConsistencyCheck, consistencySetKey, evaluateConsistencyPolicy,
-  normalizePolicyRows, parseConsistencyPolicy, sameConsistencyValues,
+  normalizePolicyRows, parseConsistencyPolicy, parseNoticeTemplate, referencedNoticeTemplates, sameConsistencyValues,
 } from './consistency/policy';
 export type {
   ConsistencyPolicy, ConsistencyPolicyMismatch, ConsistencyPolicyResult, ConsistencyPolicyUnassessed,

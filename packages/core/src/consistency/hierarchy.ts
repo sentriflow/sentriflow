@@ -1,6 +1,7 @@
 import { validGroupLabel, validMemberPath } from './grouping';
+import type { NoticeTemplate } from './notices';
 import type { PeerPolicy } from './peer-policy';
-import { ConsistencyPolicyError, isRecord, parseExpected, type ConsistencyPolicy } from './policy';
+import { ConsistencyPolicyError, isRecord, parseExpected, withNoticeTemplates, type ConsistencyPolicy } from './policy';
 import { consistencyVendors, isConsistencyVendor, type ConsistencyDimension, type ConsistencyVendor } from './types';
 
 export interface HierarchyMember {
@@ -27,6 +28,7 @@ export interface HierarchyRule {
 
 export interface HierarchyPolicy {
   version: 3;
+  noticeTemplates?: NoticeTemplate[];
   /** Role wins by default. Role selectors always include their site. */
   precedence?: HierarchyPrecedence;
   members: HierarchyMember[];
@@ -116,7 +118,7 @@ function only(input: Record<string, unknown>, keys: readonly string[]): boolean 
 }
 
 function parseHierarchy(input: unknown): HierarchyPolicy {
-  if (!isRecord(input) || input.version !== 3 || !only(input, ['version', 'members', 'rules', 'precedence']) ||
+  if (!isRecord(input) || input.version !== 3 || !only(input, ['version', 'members', 'rules', 'precedence', 'noticeTemplates']) ||
       !Array.isArray(input.members) || !input.members.length || !Array.isArray(input.rules)) {
     throw new ConsistencyPolicyError('Hierarchy policy must specify version 3, at least one member and an array of rules');
   }
@@ -191,7 +193,7 @@ function parseHierarchy(input: unknown): HierarchyPolicy {
     if (enforced.size !== value.enforced.length) throw new ConsistencyPolicyError('Enforced settings must be unique');
     return { ...selector, expected, enforced: [...enforced] };
   });
-  return { version: 3, ...(precedence && { precedence }), members, rules };
+  return withNoticeTemplates({ version: 3, ...(precedence && { precedence }), members, rules }, input.noticeTemplates);
 }
 
 /** Validate the authored structure and compile exact setting sets for each member. */

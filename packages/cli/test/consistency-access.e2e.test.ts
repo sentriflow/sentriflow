@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-  consistencyDimensions, isEndpointDimension, isNoticeDimension,
+  consistencyDimensions, isEndpointDimension, isNoticeDimension, noticeKeysFor, type PeerPolicy,
   parseConsistencyPolicy, type ConsistencyPolicy, type ConsistencyPolicyResult, type ConsistencyReport, type NoticeMode,
 } from '@sentriflow/core';
 
@@ -159,3 +159,64 @@ test.each(['exact', 'hostname', 'fields', 'hostname+fields'] as const)(
     ]);
   }, 30000,
 );
+
+test('approved templates work for every platform without disclosing their metadata to CLI output', () => {
+  const path = join(root, 'all-notices.json');
+  const policy: PeerPolicy = { version: 2, grouping: { by: 'platform' }, platforms: {}, noticeTemplates: [] };
+  const hostname = 'Sample-Canary';
+  for (const [vendor, body] of [
+    ['cisco-ios', iosLogin(hostname, 'PRIVATE-SITE')],
+    ['cisco-nxos', notice + ' NX'],
+    ['arista-eos', notice + ' EOS login'],
+    ['juniper-junos', notice + ' Junos login'],
+    ['fortinet-fortigate', notice + ' FortiOS login'],
+    ['mikrotik-routeros', notice + ' RouterOS login'],
+  ] as const) {
+    const dimension = vendor === 'cisco-nxos' ? 'motdBanner' : 'loginBanner';
+    const fingerprint = noticeKeysFor(body, hostname)['hostname+fields'];
+    policy.platforms[vendor] = { expected: { [dimension]: [fingerprint] }, groups: {} };
+    policy.noticeTemplates!.push({ name: 'PrivateTemplate ' + vendor, fingerprint, hostname, text: body });
+  }
+  writeFileSync(path, JSON.stringify(policy));
+  function execute(args: string[], exit: number) {
+    const child = Bun.spawnSync([process.execPath, entry, '--no-config', ...args], { cwd: root });
+    const stdout = child.stdout.toString();
+    const stderr = child.stderr.toString();
+    expect({ exit: child.exitCode, stderr }).toEqual({ exit, stderr: expect.not.stringMatching(/fall(?:ing)? back|could not start/i) });
+    expect(stdout + stderr).not.toMatch(/Sample-Canary|PrivateTemplate|PRIVATE-SITE|PRIVATE-NOTICE-CANARY|noticeTemplates/);
+    return stdout;
+  }
+  const gate = ['-D', fleet, '--fail-on', 'never', '--consistency-policy', path];
+  expect(JSON.parse(execute(['--validate-policy', path], 0)).policyValidation.valid).toBe(true);
+  for (const jobs of ['1', '4']) {
+    const output = JSON.parse(execute([...gate, '-f', 'json', '--jobs', jobs], 0));
+    expect(output.consistencyPolicy).toEqual({
+      version: 2, grouping: policy.grouping, platforms: policy.platforms, status: 'pass', mismatches: [], unassessed: [],
+    });
+    expect(output.policyImpact.matched).toBe(18);
+  }
+  expect(execute([...gate, '-f', 'human'], 0)).toContain('Configuration consistency policy');
+  policy.noticeTemplates![0]!.text = 'PrivateTemplate changed';
+  writeFileSync(path, JSON.stringify(policy));
+  for (const args of [['--validate-policy', path], gate]) execute(args, 2);
+}, 60_000);
+
+test('ordinary rule findings never use an inline RouterOS note or malformed NX-OS banner body as a label', () => {
+  const identity = '# RouterOS 7.16\n/system identity set name=branch\n';
+  for (const [vendor, rule, source] of [
+    ['mikrotik-routeros', 'MIK-SYS-001', '/system note set note="CANARY Cisco" show-at-login=yes'],
+    ['mikrotik-routeros', 'MIK-SEC-015', identity + '/system note set show-at-login=no note="CANARY"'],
+    ['mikrotik-routeros', 'MIK-SEC-015', identity + '/system note set show-at-login=yes note="CANARY RouterOS version"'],
+    ['cisco-nxos', 'NXOS-MGMT-008', '!Command: show running-config\nversion 10.4(4)\nhostname nexus-1\nbanner motd ##CANARY Cisco#'],
+  ] as const) {
+    const path = join(root, vendor === 'mikrotik-routeros' ? 'note.rsc' : 'banner.cfg');
+    writeFileSync(path, source + '\n');
+    const child = Bun.spawnSync([process.execPath, entry, '--no-config', '--quiet', '--fail-on', 'never', '-v', vendor, '-f', 'json', path], {cwd: root});
+    const stdout = child.stdout.toString();
+    expect(child.exitCode).toBe(0);
+    expect(JSON.parse(stdout).results).toContainEqual(expect.objectContaining({
+      ruleId: rule, passed: false, nodeId: expect.stringContaining('****'),
+    }));
+    expect(stdout + child.stderr.toString()).not.toContain('CANARY');
+  }
+}, 30_000);

@@ -17,6 +17,8 @@ export interface EditorInput {
   enforced?: boolean;
   noticeMode?: NoticeMode;
   noticeText?: boolean;
+  templateName?: string;
+  storeText?: boolean;
   hostname?: string;
 }
 export type EditorStatus = 'matched' | 'mismatched' | 'unassessed' | 'unchecked';
@@ -79,7 +81,15 @@ export interface EditorImpact {
   rows: EditorRow[];
 }
 
+interface TemplateSummary { fingerprint: string; name: string; hasText: boolean }
+export interface EditorNotice {
+  mode: NoticeMode;
+  expected?: string;
+  variants: {fingerprint?: string; count: number; source: string; index: number; majority: boolean}[];
+  unassessed: number;
+}
 export interface EditorChange {
+  template?: { before?: TemplateSummary; after?: TemplateSummary; textChanged?: boolean; hostnameChanged?: boolean };
   vendor: string;
   group?: string;
   dimension: string;
@@ -124,6 +134,8 @@ export interface EditorState {
   hierarchy?: EditorHierarchy;
   inspector?: ReturnType<typeof import('./editorInspector').deviceInspector>;
   pendingHierarchy?: boolean;
+  templates: TemplateSummary[];
+  notice?: EditorNotice;
   platform?: string[];
   override?: string[];
   variants: {values: string[]; count: number; majority: boolean}[];
@@ -140,7 +152,8 @@ export type EditorMessage = {type:'ready'} | ({revision: number} & (
   | {type:'preview' | 'stage'; input: EditorInput; requestId: number}
   | {type:'target'; target: EditorTarget}
   | {type:'precedence'; value: 'site-wins' | 'role-wins'}
-  | {type:'notice'; index:number}
+  | {type:'noticeAction'; action:'view' | 'edit' | 'compare' | 'sample' | 'compareSamples' | 'preview';
+      dimension?: EditorSetting; fingerprint?: string; index?: number; base?: number; requestId?: number}
   | {type:'open'; deviceId:string; line?:number}
   | {type:'apply' | 'save' | 'inheritBelow' | 'undo' | 'new' | 'import' | 'hierarchy' | 'reload'}
 ));

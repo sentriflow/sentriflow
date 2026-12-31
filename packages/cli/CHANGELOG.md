@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-31
+
+### Added
+
+- Validate approved banner and message templates in version 1, 2 and 3 consistency policies. Keep template names, wording and sample hostnames out of scan workers, results and saved reports.
+
 ## [0.33.0] - 2026-12-31
 
 ### Added

@@ -130,7 +130,7 @@ export const fleetScript = String.raw`
       || report.groups.find(item => item.vendor === (selected?.vendor || model.activeVendor)) || report.groups[0];
     const groupPicker = report.groups.map(({vendor, group, devices}) => ({vendor, group, count: devices}));
     return { ...model, report, activeVendor: group?.vendor, activeGroup: group?.group, groupPicker,
-      peerMode: true, hierarchy: undefined, retainedVendors: [], canViewNotices: false, expected: {},
+      peerMode: true, hierarchy: undefined, retainedVendors: [], canViewNotices: !!model.canViewNotices, expected: {},
       policyMatches: {}, dimensions: [], platformExpected: {}, groupExpected: {}, readOnly: true };
   }
 

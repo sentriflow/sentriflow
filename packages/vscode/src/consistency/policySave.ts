@@ -15,6 +15,18 @@ export async function savePolicy(
   };
   try {
     validate();
+    const textCount = policy.noticeTemplates?.filter(entry => entry.text).length;
+    if (textCount) {
+      const choice = await vscode.window.showWarningMessage(
+        'SentriFlow: Include approved notice text in the saved policy?', {modal:true,
+          detail: (textCount === 1 ? 'One notice includes' : textCount + ' notices include') +
+            ' readable wording. Anyone with the JSON file can read that text and any sample hostnames. Choose Fingerprints only to keep names and checks without the wording.'},
+        'Fingerprints only', 'Include approved text');
+      if (!choice) return;
+      validate();
+      if (choice === 'Fingerprints only') policy = {...policy, noticeTemplates:policy.noticeTemplates?.map(({fingerprint,name}) => ({fingerprint,name}))};
+      else if (choice !== 'Include approved text') return;
+    }
     let json = serializePolicyDocument(policy, 2) + '\n';
     if (Buffer.byteLength(json) > MAX_CONFIG_SIZE) json = serializePolicyDocument(policy);
     if (Buffer.byteLength(json) > MAX_CONFIG_SIZE) {

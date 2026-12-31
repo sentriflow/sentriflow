@@ -1,6 +1,6 @@
 import { displayConsistencyValue } from './notices';
 import type { ConsistencyPolicyResult } from './policy';
-import { agreementLevel, implicitAccessSetting, consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor, isNoticeDimension, type NoticeMode, type NoticeModes, type NoticePreferences } from './types';
+import { agreementLevel, implicitAccessSetting, consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor, isNoticeDimension, type NoticeDimension, type NoticeMode, type NoticeModes, type NoticePreferences } from './types';
 import type {
   ConsistencyCheck, ConsistencyDevice, ConsistencyDimension, ConsistencyGroup,
   ConsistencyProfile, ConsistencyReport,
@@ -15,7 +15,15 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function checkSetting(peers: Peer[], dimension: ConsistencyDimension, mode?: NoticeMode): ConsistencyCheck {
+/**
+ * Review an explicit selection across policy scopes using the same comparison as fleet analysis.
+ * Callers supply distinct eligible captures on platforms that support this dimension.
+ */
+export function analyzeNoticeVariants(peers: readonly Peer[], dimension: NoticeDimension, mode: NoticeMode): ConsistencyCheck {
+  return checkSetting(peers, dimension, mode);
+}
+
+function checkSetting(peers: readonly Peer[], dimension: ConsistencyDimension, mode?: NoticeMode): ConsistencyCheck {
   const unknown: string[] = [];
   const unassessed: ConsistencyCheck['unassessed'] = [];
   const vtyIssues: NonNullable<ConsistencyCheck['vtyIssues']> = [];

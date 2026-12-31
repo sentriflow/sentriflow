@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { strFromU8, unzipSync } from 'fflate/browser';
+import { noticeKeysFor } from '../../core/src/consistency/notices';
 import { analyzePeerPolicy, parsePeerPolicy } from '../../core/src/consistency/peer-policy';
 import { renderFleetHtml } from '../src/fleet-html';
 import { renderFleetXlsx } from '../src/xlsx';
@@ -458,5 +459,32 @@ test('repository exclusions are outside device totals and custom field names rem
     expect(sheet).toContain('Layout exclusions');
     expect(sheet).toContain('ySplit="11"');
     for (const body of [sheet, html]) expect(body.toLowerCase().includes('privateunit')).toBe(audience === 'internal');
+  }
+});
+
+test('approved template metadata stays out of every fleet model and HTML and Excel audience', () => {
+  const hostname = 'PrivateSampleHost';
+  const text = 'PrivateSampleText on ' + hostname;
+  const fingerprint = noticeKeysFor(text, hostname).hostname;
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 2, grouping: { by: 'platform' },
+    platforms: { 'cisco-ios': { expected: { loginBanner: [fingerprint] } } },
+    noticeTemplates: [{ name: 'PrivateSampleName', text, hostname, fingerprint }],
+  }));
+  const devices = ['a', 'b', 'c'].map(id => {
+    const input = peer(id, true);
+    const noticeKeys = noticeKeysFor('Observed notice', id);
+    input.profile!.loginBanner = { values: [noticeKeys.exact], noticeKeys, lines: [9] };
+    return input;
+  });
+  const report = analyzePeerPolicy(devices, policy);
+  for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+    const fleet = buildFleetReport({ report, peerPolicy: policy, audience });
+    expect(fleet).toMatchObject({ mismatchDevices: 3, policyStatus: 'Mismatch' });
+    const xml = Object.values(unzipSync(renderFleetXlsx(fleet))).map(bytes => strFromU8(bytes)).join(' ');
+    for (const artifact of [JSON.stringify(fleet), renderFleetHtml(fleet), xml]) {
+      expect(artifact).not.toMatch(/PrivateSample|noticeTemplates|Observed notice/);
+      expect(artifact).not.toContain(fingerprint);
+    }
   }
 });

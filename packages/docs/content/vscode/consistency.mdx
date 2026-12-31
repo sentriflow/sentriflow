@@ -174,7 +174,7 @@ The other controls follow the capabilities of the selected platform. [Supported 
 | AAA authorization | On IOS, NX-OS and EOS, choose the supported scope, list and methods. On Junos, set permissions by login class. On FortiOS, choose the access profile sources. On RouterOS, match group sources to the login setting and include the default RADIUS group if configured. |
 | SNMP versions and security | Select every required profile. The editor offers version, security level and agent or trap options where supported. It excludes usernames, community strings and keys. |
 | Inbound VTY ACLs on IOS / IOS XE | Map each VTY range to an IPv4 or IPv6 ACL. Specify the VRF option where applicable. A matching binding can still reference an undefined ACL. Check missing ranges and undefined references separately under **Fleet impact**. |
-| Login, MOTD and post-login banners | Select **View sample** for the local text or **Use this banner** for its fingerprint. To author one, enter the text without commands or delimiters. Choose **Compose replacement** if a fingerprint already exists. Choose a comparison mode and supply the sample hostname when ignoring hostnames. Expand **Preview compared text** to check the result. Only the fingerprint goes into JSON. Keep a separate copy of your source text before switching settings. |
+| Login, MOTD and post-login banners | Choose **View text** to read a local example, then **Use this banner** to set a requirement. Choose **Edit text** to start from the current wording or **Write replacement** to enter your own. Leave out commands and delimiters. [Review and store notices](#compare-notice-variants) |
 | Banner display | Choose the display state for each supported login stage. This is separate from the banner text. |
 | SSH | Choose a version, arrange cipher and MAC names in the expected order, or set platform-specific controls such as RouterOS strong cryptography. A recognized choice can still violate a security rule. |
 | Management session timeouts | Choose the timer and its scope, such as VTY lines, a login class or an administrator profile. Enter minutes and, when available, extra seconds. |
@@ -216,10 +216,29 @@ Choose **Notices** from **Topic** and select a banner check such as **Login bann
 | --- | --- |
 | **Exact text** | The comparison matches the decoded text after normalising line endings, trimming trailing line whitespace and removing outer blank lines. |
 | **Ignore device hostname** | A standalone occurrence of the configured hostname can vary. |
-| **Ignore named fields** | One simple value on a labelled `Location`, `Site`, `Asset ID` or `Device ID` line can vary. For example, `Site: branch-a` can match `Site: branch-b`. |
+| **Ignore named fields** | One simple value on a labelled `Location`, `Site`, `Asset`, `Asset ID` or `Device ID` line can vary. For example, `Site: branch-a` can match `Site: branch-b`. |
 | **Ignore hostname and named fields** | Both the hostname and supported fields can vary. |
 
-In a trusted local workspace, choose **View text** to inspect a notice or **Compare** to open two observed variants side by side. Each editor shows a normalized sample from the first device in the variant, even when filtered. Match the short notice ID to the report card, or open a device's source line to inspect its own text. Compare uses the observed expected variant when it differs, then the majority or another available variant. Select **Set as expected** to approve a variant in the current mode. Use **Clear expectation** before changing an approved mode. Export the JSON policy and use the CLI's `--consistency-policy` option to enforce the same fingerprint and matching mode. Raw notice text stays in the local review. Exported policies and reports use fingerprints and source references. [CLI policy enforcement](/cli/commands/#enforce-approved-settings)
+### Inspect the wording before approving it
+
+1. In a trusted local workspace, choose **View text** on a variant. The card gives the device count and a representative capture. To check a particular device, follow its source line. Save or revert edits and refresh captures if the representative has changed.
+2. Choose a reference under **Compare with**, then compare another variant against it. VS Code opens a read-only diff with the reference on the left. In modes that ignore values, **Preview ignored text** shows what changed during comparison.
+3. Open **Edit policy…** and select the intended scope. The observed list covers the selected scope, even when a device is selected for preview. A majority describes the captures. Verify the wording against your approved standard before choosing **Use this banner**. **Require absence** checks for no explicit banner. An unassessed capture cannot establish absence.
+4. To author a new notice, enter the message and choose a comparison mode. For a hostname mode, supply the sample hostname. Expand **Preview compared text** to check the highlighted placeholders. For example, with both options enabled, the hostname in `Access to sw01` and the value in `Site: Sydney` may vary. A change to the word `Access` still counts.
+5. Stage the edit, review its impact and inspect the effective requirement on a device. Narrower rules may still take priority. Apply to the review or save a JSON policy for the [CLI](/cli/commands/#notice-fingerprint-modes).
+
+### Choose what the policy stores
+
+Policies with the optional `noticeTemplates` field require CLI and core 0.34.0 or later and SentriFlow for VS Code 0.27.0 or later. Older readers reject this field even when a template contains only a name and fingerprint.
+
+| Policy storage | What another engineer can see |
+| --- | --- |
+| **Fingerprint only** (default) | The comparison fingerprint and an optional name. **Find matching sample** looks for a current local capture with that fingerprint. A fingerprint cannot recover missing wording. A matching example can contain different ignored values. |
+| **Approved text + fingerprint** | The named, approved wording remains readable even if every capture has drifted. Use **View approved text** to see it. Anyone with access to the JSON can read the text, including ignored fields and any sample hostname. |
+
+Use **Reuse a policy template** to apply a named message to another supported notice or scope. Each full fingerprint has one shared name and storage choice in the policy. Changing either affects all requirements using it. Removing the last reference also removes that template. Changing a comparison mode can create a new fingerprint.
+
+When a policy includes wording, saving asks whether to **Include approved text** or keep **Fingerprints only**. The latter preserves names and removes wording and sample hostnames from the saved copy. Use a neutral name if the file will be shared. Consistency reports omit template names and text. To use an older CLI that rejects `noticeTemplates`, remove that optional top-level property from a copy and leave the requirements intact.
 
 ## Import a consistency policy
 

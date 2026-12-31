@@ -47,7 +47,7 @@ export function selectedRequirement(report: ConsistencyReport, document: EditorP
   const selectedReport = groups.length === report.groups.length ? report : { ...report, groups };
   const only = (expected: Expected): Expected => expected[dimension] ? { [dimension]: expected[dimension] } : {};
   if (document.version === 1) {
-    return { report: selectedReport, document: { ...document, expected: only(document.expected) } };
+    return { report: selectedReport, document: { version: document.version, vendor: document.vendor, expected: only(document.expected) } };
   }
   const platforms: PeerPolicy['platforms'] = {};
   for (const [vendor, platform] of Object.entries(document.platforms)) {
@@ -58,7 +58,9 @@ export function selectedRequirement(report: ConsistencyReport, document: EditorP
       .map(([name, settings]) => [name, only(settings)]);
     if (expected[dimension] || overrides.length) platforms[vendor] = { expected, groups: Object.fromEntries(overrides) };
   }
-  return { report: selectedReport, document: { ...document, platforms } };
+  const selected = {...document, platforms};
+  delete selected.noticeTemplates;
+  return { report: selectedReport, document: selected };
 }
 
 export function editorOverview(

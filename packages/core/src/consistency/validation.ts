@@ -2,7 +2,7 @@ import { fortiosEndpointLimits } from './fortios';
 import { hierarchyLayerResolver, hierarchySelector, resolveHierarchySettings, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
 import { noticeModeFor } from './notices';
 import { effectivePeerExpected, type PeerPolicy } from './peer-policy';
-import { checkPolicyRow, ConsistencyPolicyError, parseExpected, PolicyScopeConflict, sameConsistencyValues, type ConsistencyPolicy } from './policy';
+import { checkPolicyRow, ConsistencyPolicyError, parseExpected, PolicyScopeConflict, sameConsistencyValues, withNoticeTemplates, type ConsistencyPolicy } from './policy';
 import {
   consistencyDimensions, consistencyLabels, consistencyVendors, isConsistencyVendor, isNoticeDimension,
   type ConsistencyCheck, type ConsistencyDimension, type ConsistencyGroup, type ConsistencyReport, type ConsistencyVendor,
@@ -283,6 +283,12 @@ function validateHierarchy(
  */
 export function validatePolicy(document: ConsistencyPolicy | PeerPolicy, report?: ConsistencyReport): PolicyDiagnostic[] {
   const out: PolicyDiagnostic[] = [];
+  try {
+    withNoticeTemplates(document, document.noticeTemplates);
+  } catch (error) {
+    if (!(error instanceof ConsistencyPolicyError)) throw error;
+    out.push({ severity: 'error', code: 'invalid-notice-template', message: error.message });
+  }
   if (document.version === 3) {
     validateHierarchy(out, document, report);
     addExcludedDiagnostic(out, report);

@@ -2,7 +2,9 @@ import {
   consistencyLabels, consistencyDimensions, consistencyVendors, isConsistencyVendor, isEndpointDimension, isNoticeDimension,
   type ConsistencyVendor, type ConsistencyCheck, type ConsistencyDimension, type ConsistencyReport, type EndpointDimension,
 } from './types';
-import { noticeModeFor } from './notices';
+import { normaliseNotice, noticeKeyFor, noticeModeFor, validNoticeHostname, type NoticeTemplate } from './notices';
+import type { HierarchyPolicy } from './hierarchy';
+import type { PeerPolicy } from './peer-policy';
 import { validAccessValue } from './access-policy';
 import { switchAaaScope } from './switch-access';
 import { lastSupportedVty } from './vty-issues';
@@ -11,6 +13,7 @@ import { compactVtyBindings } from './extract';
 
 export interface ConsistencyPolicy {
   version: 1;
+  noticeTemplates?: NoticeTemplate[];
   vendor: ConsistencyVendor;
   /** Each array is an exact set. An empty array expects no explicit setting. */
   expected: Partial<Record<ConsistencyDimension, string[]>>;
@@ -38,6 +41,7 @@ export interface ConsistencyPolicyUnassessed {
 }
 
 export interface ConsistencyPolicyResult extends ConsistencyPolicy {
+  noticeTemplates?: never;
   status: 'pass' | 'mismatch' | 'incomplete';
   mismatches: ConsistencyPolicyMismatch[];
   unassessed: ConsistencyPolicyUnassessed[];
@@ -241,8 +245,8 @@ export function parseConsistencyPolicy(json: string): ConsistencyPolicy {
 
 export function parsePlatformDocument(source: string, policy: unknown): ConsistencyPolicy {
   if (!isRecord(policy)) throw new ConsistencyPolicyError('Policy must be an object');
-  if (Object.keys(policy).some((key) => !['version', 'vendor', 'expected'].includes(key))) {
-    throw new ConsistencyPolicyError('Policy supports only version, vendor and expected keys');
+  if (Object.keys(policy).some((key) => !['version', 'vendor', 'expected', 'noticeTemplates'].includes(key))) {
+    throw new ConsistencyPolicyError('Policy supports only version, vendor, expected and noticeTemplates keys');
   }
   if (policy.version !== 1) throw new ConsistencyPolicyError('Policy version must be 1');
   if (typeof policy.vendor !== 'string' || !isConsistencyVendor(policy.vendor)) {
@@ -251,7 +255,87 @@ export function parsePlatformDocument(source: string, policy: unknown): Consiste
   const vendor = policy.vendor;
   const expected = parseExpected(vendor, policy.expected);
   rejectDuplicateKeys(source);
-  return { version: 1, vendor, expected };
+  return withNoticeTemplates({ version: 1, vendor, expected }, policy.noticeTemplates);
+}
+
+type NoticePolicy = ConsistencyPolicy | PeerPolicy | HierarchyPolicy;
+
+/** Validate a private template without exposing its name, wording or sample hostname in errors. */
+export function parseNoticeTemplate(input: unknown): NoticeTemplate {
+  if (!isRecord(input) || Object.keys(input).some(key => !['fingerprint', 'name', 'text', 'hostname'].includes(key))) {
+    throw new ConsistencyPolicyError('A notice template supports only fingerprint, name, text and hostname.');
+  }
+  const { fingerprint, name, text, hostname } = input;
+  const mode = typeof fingerprint === 'string' && noticeModeFor(fingerprint);
+  if (!mode) throw new ConsistencyPolicyError('Use a full notice fingerprint with a supported comparison mode.');
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) {
+    throw new ConsistencyPolicyError('Enter a notice name of 1 to 80 plain text characters.');
+  }
+  const entry: NoticeTemplate = { fingerprint, name: name.trim() };
+  if (!Object.hasOwn(input, 'text')) {
+    if (Object.hasOwn(input, 'hostname')) throw new ConsistencyPolicyError('A fingerprint-only notice cannot include a hostname.');
+    return entry;
+  }
+  const normalized = typeof text === 'string' && normaliseNotice(text);
+  if (!normalized) throw new ConsistencyPolicyError('Notice text is blank, exceeds 65,536 characters or contains unsupported characters.');
+  // With no reliable hostname, extraction keeps literal tokens in hostname modes.
+  if (Object.hasOwn(input, 'hostname')) {
+    if (!mode.includes('hostname')) throw new ConsistencyPolicyError('Only hostname comparisons accept a sample hostname.');
+    if (typeof hostname !== 'string' || !validNoticeHostname(hostname)) {
+      throw new ConsistencyPolicyError('Supply a valid sample hostname to compare this notice.');
+    }
+    entry.hostname = hostname;
+  }
+  if (noticeKeyFor(normalized, mode, entry.hostname) !== fingerprint) {
+    throw new ConsistencyPolicyError('Notice text does not match its fingerprint. Review the wording and comparison mode.');
+  }
+  entry.text = normalized;
+  return entry;
+}
+
+/** Resolve authored expectations, including rules currently blocked by enforcement or overrides. */
+export function referencedNoticeTemplates(
+  document: NoticePolicy, templates: readonly NoticeTemplate[] = document.noticeTemplates ?? [],
+): NoticeTemplate[] {
+  if (!templates.length) return [];
+  const references = new Set<string>();
+  function collect(expected: ConsistencyPolicy['expected']): void {
+    for (const [key, values] of Object.entries(expected)) {
+      if (isNoticeDimension(key) && values?.length) references.add(values[0]!);
+    }
+  }
+  if (document.version === 1) collect(document.expected);
+  else if (document.version === 3) {
+    for (const rule of document.rules) collect(rule.expected);
+  } else {
+    for (const platform of Object.values(document.platforms)) {
+      collect(platform.expected);
+      for (const group of Object.values(platform.groups)) collect(group);
+    }
+  }
+  return templates.filter(entry => references.has(entry.fingerprint));
+}
+
+/** Parsers reject orphaned entries. Only an explicit edit should drop approved wording. */
+export function withNoticeTemplates<T extends NoticePolicy>(document: T, input: unknown): T {
+  if (input === undefined) return document;
+  if (!Array.isArray(input) || input.length > 1_024) {
+    throw new ConsistencyPolicyError('noticeTemplates must be an array of at most 1,024 templates.');
+  }
+  let total = 0;
+  const seen = new Set<string>();
+  const noticeTemplates = Array.from(input, (value: unknown) => {
+    if (isRecord(value) && typeof value.text === 'string') total += value.text.length;
+    if (total > 1_048_576) throw new ConsistencyPolicyError('Combined notice text exceeds 1,048,576 characters.');
+    const entry = parseNoticeTemplate(value);
+    if (seen.has(entry.fingerprint)) throw new ConsistencyPolicyError('Each notice fingerprint may have only one template.');
+    seen.add(entry.fingerprint);
+    return entry;
+  });
+  if (referencedNoticeTemplates(document, noticeTemplates).length !== noticeTemplates.length) {
+    throw new ConsistencyPolicyError('Each notice template must match a declared banner or message expectation.');
+  }
+  return { ...document, noticeTemplates };
 }
 
 export function parseExpected(vendor: ConsistencyVendor, input: unknown): ConsistencyPolicy['expected'] {
@@ -347,5 +431,6 @@ export function evaluateConsistencyPolicy(report: ConsistencyReport, policy: Con
     }
   }
   const status = unassessed.length ? 'incomplete' : mismatches.length ? 'mismatch' : 'pass';
-  return { ...policy, status, mismatches, unassessed };
+  const { version, vendor, expected } = policy;
+  return { version, vendor, expected, status, mismatches, unassessed };
 }

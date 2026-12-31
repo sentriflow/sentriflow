@@ -25,7 +25,15 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { isNoticeDimension, noticeModes, type ConsistencyDimension, type NoticeDimension, type NoticeMode, type NoticeModes } from './types';
 
-/** Only the local editor opts into text, never worker messages, reports or policies. */
+/** Optional, private policy metadata. A fingerprint alone is sufficient to evaluate a notice. */
+export interface NoticeTemplate {
+  fingerprint: string;
+  name: string;
+  text?: string;
+  hostname?: string;
+}
+
+/** Only a local observer opts into captured text. Profiles and results carry fingerprints. */
 export type NoticeObserver = (dimension: NoticeDimension, exact: string, text: string) => void;
 
 export function validNoticeHostname(value: string): boolean {
@@ -35,7 +43,7 @@ export function validNoticeHostname(value: string): boolean {
 export function normaliseNotice(body: string): string | undefined {
   // Reject terminal controls and bidi overrides while permitting tabs and line breaks.
   // eslint-disable-next-line no-control-regex
-  if (body.length > 65_536 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(body)) return undefined;
+  if (body.length > 65_536 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Bidi_Control}\p{Cs}]/u.test(body)) return undefined;
   const lines = body.replace(/\r\n?/g, '\n').split('\n').map(line => line.trimEnd());
   let first = 0;
   while (first < lines.length && !lines[first]) first++;
@@ -60,13 +68,16 @@ export function noticeTemplate(text: string, mode: NoticeMode, hostname?: string
   return result.replaceAll('\0', '{{field}}');
 }
 
+/** Compute only the requested mode when verifying stored wording. Pass normalized text. */
+export function noticeKeyFor(text: string, mode: NoticeMode, hostname?: string): string {
+  const template = noticeTemplate(text, mode, hostname);
+  const digest = bytesToHex(sha256(new TextEncoder().encode(template)));
+  return (mode === 'exact' ? 'sha256:' : 'sha256+' + mode + ':') + digest;
+}
+
 export function noticeKeysFor(text: string, hostname?: string): Record<NoticeMode, string> {
   const keys = {} as Record<NoticeMode, string>;
-  for (const mode of noticeModes) {
-    const template = noticeTemplate(text, mode, hostname);
-    const digest = bytesToHex(sha256(new TextEncoder().encode(template)));
-    keys[mode] = (mode === 'exact' ? 'sha256:' : 'sha256+' + mode + ':') + digest;
-  }
+  for (const mode of noticeModes) keys[mode] = noticeKeyFor(text, mode, hostname);
   return keys;
 }
 

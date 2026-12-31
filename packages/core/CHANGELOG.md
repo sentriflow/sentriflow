@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-31
+
+### Added
+
+- Support named fingerprints and optional approved wording in all three consistency policy formats. Validate the comparison mode and wording when parsing, and expose notice variants for a selected set of devices. Evaluation omits private template metadata.
+
+### Fixed
+
+- Hide inline banner wording in finding identifiers while retaining the command and source location.
+
 ## [0.33.0] - 2026-12-31
 
 ### Added

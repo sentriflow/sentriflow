@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
-  assertValidPolicy, validatePolicy, displayConsistencyValue, implicitAccessSetting, isNoticeDimension, noticeModes,
+  assertValidPolicy, validatePolicy, implicitAccessSetting, isNoticeDimension, noticeModes,
   compareConsistencyCheck, consistencyDimensions, consistencyLabels, consistencyVendors, ConsistencyPolicyError,
   isConsistencyVendor, getPolicyImpactEvidence, sameConsistencyValues, type ConsistencyPolicy, type ConsistencyDimension, type ConsistencyVendor,
 } from '@sentriflow/core';
@@ -94,6 +94,14 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     return peers.enabled ? { ...defaults, ...peers.current(activeVendor) } : defaults;
   }
 
+  async function confirmTemplateMerge() {
+    const count = peers.templateConflicts(expectedByVendor);
+    if (!count) return true;
+    const choice = await vscode.window.showWarningMessage('SentriFlow: Merge policies with different notice templates?',
+      {modal:true, detail:count + ' shared fingerprint(s) have different names or wording across platform policies. The merged policy keeps those fingerprints and drops the conflicting names and wording. Cancel to save each platform separately.'}, 'Keep fingerprints');
+    return choice === 'Keep fingerprints';
+  }
+
   function editorReview(vendor = activeVendor): EditorReview {
     const scan = snapshot;
     if (scan && vendor && !groupFor(scan, vendor)) {
@@ -105,7 +113,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     const reviewRevision = revision;
     const file = peers.enabled ? peers.file ?? policy : policy?.vendor === vendor ? policy : undefined;
     const document = (): EditorPolicy => peers.enabled ? peers.document(expectedByVendor)
-      : {version: 1, vendor, expected: expectations(vendor)};
+      : peers.platform(vendor, expectations(vendor));
     const original = document();
     const expectedRevision = expectationsRevision;
     return {
@@ -124,13 +132,14 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   }
 
   const editor = new PolicyEditor(prefix, {
-    showNotice: (scan, vendor, check, index, current) => viewer.show(scan, vendor, check, index, undefined, current),
+    viewer,
     review: editorReview,
     createHierarchy: async current => {
       if (!snapshot || busy || !current() || peers.hierarchical) return;
       busy = true;
       try {
         const scan = snapshot;
+        if (!await confirmTemplateMerge() || !current()) return;
         const previous = peers.document(expectedByVendor);
         const created = await configureHierarchy(scan, previous, current);
         if (!created || !current()) return;
@@ -217,6 +226,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           expectedByVendor[attached.vendor] = { ...attached.expected };
         } else if (Object.keys(draft.expected).length) expectedByVendor[draft.vendor] = draft.expected;
         else delete expectedByVendor[draft.vendor];
+        if (draft.version === 1) peers.setTemplates(draft.vendor, attached && !('document' in attached) ? attached.noticeTemplates : draft.noticeTemplates);
         activeVendor = target.vendor;
         peers.active = target.group;
         peers.scope = target.scope;
@@ -334,11 +344,16 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     else attach(next);
   }
 
+  function attachmentInfo(file: AttachedPolicy) {
+    const current = peers.platform(file.vendor, expectations(file.vendor));
+    return policyInfo(file, current.expected, current.noticeTemplates ?? []);
+  }
+
   function hasEdits(): boolean {
     if (peers.enabled) return peers.modified(expectedByVendor);
     return supportedVendors.some(vendor => {
       const expected = expectations(vendor);
-      return policy?.vendor === vendor ? policyInfo(policy, expected).modified : Object.keys(expected).length > 0;
+      return policy?.vendor === vendor ? attachmentInfo(policy).modified : Object.keys(expected).length > 0;
     });
   }
 
@@ -346,16 +361,20 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     if (policy) {
       const vendor = policy.vendor;
       const expected = expectations(vendor);
-      delete expectedByVendor[vendor];
       if (keepOtherPlatformEdits && vendor !== next?.vendor) {
         const manual = { ...expected };
-        for (const key of policyInfo(policy, expected).dimensions) delete manual[key];
+        for (const key of attachmentInfo(policy).dimensions) delete manual[key];
         if (Object.keys(manual).length) expectedByVendor[vendor] = manual;
-      }
+        else delete expectedByVendor[vendor];
+      } else delete expectedByVendor[vendor];
     }
     policy = next;
     // Choices replace arrays instead of mutating the imported policy or window default.
-    if (next) expectedByVendor[next.vendor] = { ...next.expected };
+    if (next) {
+      expectedByVendor[next.vendor] = { ...next.expected };
+      peers.setTemplates(next.vendor, next.noticeTemplates);
+    }
+    peers.pruneTemplates(expectedByVendor);
   }
 
   function retainedVendors(current: ConsistencySnapshot): ConsistencyVendor[] {
@@ -368,6 +387,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     fleet = undefined;
     if (!snapshot?.devices) return;
     const devices = snapshot.devices;
+    peers.pruneTemplates(expectedByVendor);
     snapshot = { ...snapshot, report: peers.analyze(devices, expectedByVendor) };
     if (peers.hierarchical) {
       comparison ??= {peers:new PeerReview(), defaults:{}};
@@ -390,14 +410,10 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     const groupExpected = peers.current(activeVendor);
     const checks = groupFor(snapshot, activeVendor, peers.active)?.checks ?? [];
     const suggested = checks.filter(check => check.majority && !implicitAccessSetting(check)).map(check => check.dimension);
-    const noticeLabels: Record<string, string> = {};
-    for (const dimension of activeVendor ? consistencyDimensions(activeVendor) : []) {
-      if (!isNoticeDimension(dimension)) continue;
-      const check = checks.find(item => item.dimension === dimension);
-      for (const value of [...(expected[dimension] ?? []), ...(check?.frequencies.map(item => item.value) ?? [])]) {
-        noticeLabels[value] = displayConsistencyValue(dimension, value);
-      }
-    }
+    const templates = activeVendor && local ? (peers.enabled ? peers.document(expectedByVendor)
+      : peers.platform(activeVendor, platformExpected)).noticeTemplates ?? [] : [];
+    const noticeNames = Object.fromEntries(templates.map(entry => [entry.fingerprint, entry.name]));
+    const noticeTextAvailable = templates.filter(entry => entry.text).map(entry => entry.fingerprint);
     const policyMatches = Object.fromEntries(checks.map(check =>
       [check.dimension, compareConsistencyCheck(check, expected[check.dimension])]));
     if (!revealOnly || !local) clearDrafts();
@@ -420,8 +436,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         scope: peers.file.mode === 'selection' ? 'This exact selection' : 'This report only' },
       dimensions: activeVendor ? consistencyDimensions(activeVendor) : [],
       generatedAt: snapshot.generatedAt, securityCoverage: securityCoverage(snapshot),
-      scopeLabel: scopeLabel(snapshot.scope), policy: policy && policyInfo(policy, expectations(policy.vendor)),
-      policyFilesAvailable: local, canViewNotices: local, noticeLabels, suggested,
+      scopeLabel: scopeLabel(snapshot.scope), policy: policy && attachmentInfo(policy),
+      policyFilesAvailable: local, canViewNotices: local, noticeNames, noticeTextAvailable, suggested,
       canDetachPolicy: peers.hierarchical && !peers.file || !!(policy ?? peers.file) && ((policy ?? peers.file)?.mode !== 'selection' || local),
     });
     preview = false;
@@ -634,7 +650,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     }
     // Per-device evaluation groups are derived from v3 rules. A legacy edit
     // must never mutate that projection or silently flatten the hierarchy.
-    if (peers.hierarchical && (['previewGroups', 'loadInventory', 'applyGroups', 'expectationScope', 'choose', 'remove'].includes(String(message.type)) ||
+    if (peers.hierarchical && (['previewGroups', 'loadInventory', 'applyGroups', 'expectationScope', 'choose', 'remove', 'setNoticeMode'].includes(String(message.type)) ||
         message.mode === 'merged')) return;
     if (message.type === 'cancelGroups') {
       peers.cancel();
@@ -665,6 +681,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       if (!grouping || !policyFilesAvailable(snapshot.scope)) return;
       busy = true;
       try {
+        if ((grouping.by !== 'platform' || grouping.members) && (!await confirmTemplateMerge() || !current())) return;
         if (peers.changes(grouping) && peers.hasOverrides) {
           const choice = await vscode.window.showWarningMessage(
             'SentriFlow: Changing groups clears the current group overrides. Platform defaults are kept.',
@@ -744,7 +761,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           exportDraft = undefined;
           if (typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)) return;
           const original = peers.enabled ? peers.document(expectedByVendor)
-            : activeVendor && { version: 1 as const, vendor: activeVendor, expected: expectations(activeVendor) };
+            : activeVendor && peers.platform(activeVendor, expectations(activeVendor));
           if (!original) return;
           const { report, sources } = snapshot;
           const proposal = previewPolicy(report, original, message.mode);
@@ -783,15 +800,37 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       } finally { busy = false; }
       return;
     }
+    if (message.type === 'viewNotice' || message.type === 'compareNotice' || message.type === 'previewNotice') {
+      let selection = activeVendor && groupFor(snapshot, activeVendor, peers.active);
+      if (message.comparison !== undefined) {
+        const requested = message.comparison;
+        if (!requested || typeof requested !== 'object' || !('vendor' in requested) || !('group' in requested)) return;
+        selection = fleet?.comparison.groups.find(item => item.vendor === requested.vendor && item.group === requested.group);
+      }
+      const check = selection?.checks.find(item => item.dimension === message.dimension);
+      if (!selection || !isConsistencyVendor(selection.vendor) || !check || !isNoticeDimension(check.dimension) || typeof message.variant !== 'number') return;
+      const base = message.type === 'compareNotice' ? message.base : undefined;
+      if (message.type === 'compareNotice' && typeof base !== 'number') return;
+      return viewer.show(snapshot, selection.vendor, check, message.variant, typeof base === 'number' ? base : undefined, current,
+        message.type === 'previewNotice');
+    }
     if (!activeVendor) return;
     const dimension = consistencyDimensions(activeVendor).find(key => key === message.dimension);
     if (!dimension) return;
     const check = groupFor(snapshot, activeVendor, peers.active)?.checks.find(item => item.dimension === dimension);
-    if (message.type === 'viewNotice' || message.type === 'compareNotice') {
-      if (!check || !isNoticeDimension(dimension) || typeof message.variant !== 'number') return;
-      const base = message.type === 'compareNotice' ? message.base : undefined;
-      if (message.type === 'compareNotice' && typeof base !== 'number') return;
-      return viewer.show(snapshot, activeVendor, check, message.variant, typeof base === 'number' ? base : undefined, current);
+    if (message.type === 'viewExpectedNotice' || message.type === 'compareExpectedNotice') {
+      if (!isNoticeDimension(dimension) || message.comparison !== undefined) return;
+      const key = activeExpectations()[dimension]?.[0];
+      if (!key) return;
+      const document = peers.enabled ? peers.document(expectedByVendor) : peers.platform(activeVendor, expectations(activeVendor));
+      const template = document.noticeTemplates?.find(item => item.fingerprint === key);
+      const match = check?.variants.findIndex(item => item.values[0] === key) ?? -1;
+      const reference = check && match >= 0 ? {vendor:activeVendor,check,index:match} : undefined;
+      if (message.type === 'viewExpectedNotice') return viewer.showExpected(snapshot, dimension, key, template, current, undefined, reference);
+      if (check && typeof message.variant === 'number') {
+        return viewer.showExpected(snapshot, dimension, key, template, current, {vendor:activeVendor, check, index:message.variant}, reference);
+      }
+      return;
     }
     if (message.type === 'setNoticeMode') {
       const mode = noticeModes.find(item => item === message.mode);
@@ -874,6 +913,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       if (!next) return;
       if (!different && !policy && !peers.file && !peers.hierarchical) {
         const mapped = next.layout?.config.groupBy.length ? next.layout : undefined;
+        if (mapped && peers.origin === 'default' && !await confirmTemplateMerge()) return;
         const membershipChanged = peers.changes(mapped ? {by:'inventory', members:mapped.members} : {by:'platform'});
         if (peers.origin === 'layout' && membershipChanged && peers.hasOverrides && !confirmedLayout) {
           const choice = await vscode.window.showWarningMessage(
@@ -898,7 +938,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           resetReview(saved && 'document' in saved ? saved : undefined);
         }
       } else if (policy?.mode !== 'review' && (bindings.hasLink(next.scope) || (!policy && resumeWindowPolicy)) &&
-          (!policy || !policyInfo(policy, expectations(policy.vendor)).modified)) {
+          (!policy || !attachmentInfo(policy).modified)) {
         const saved = await bindings.resolve(next.scope);
         if (!saved) attach(undefined);
         else if ('document' in saved) resetReview(saved);

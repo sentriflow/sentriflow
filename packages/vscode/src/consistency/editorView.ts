@@ -1,4 +1,5 @@
 import { consistencyLabels, consistencyVendors, isConsistencyVendor } from '@sentriflow/core';
+import { noticeCss, noticeScript } from './editorNoticeView';
 import { inspectorHtml, inspectorStyles, inspectorScript } from './editorInspector';
 import { inheritanceScript } from './editorInheritance';
 import { editorScopeNames } from './editorHierarchy';
@@ -140,6 +141,7 @@ export function editorHtml(nonce: string): string {
   @media (max-width: 380px) { .target-fields .field { flex-basis: 100%; } }
   @media (max-width: 330px) { h1 { font-size: 21px; } .fact { grid-template-columns: minmax(76px, max-content) minmax(0, 1fr); } }
   ${fieldsCss}
+  ${noticeCss}
   ${resultsCss}
   ${inspectorStyles}
   #enforce-setting { display: flex; gap: 6px; align-items: center; }
@@ -248,6 +250,7 @@ export function editorHtml(nonce: string): string {
             </select>
           </div>
           <p id="mode-help" class="small muted" hidden></p>
+          <div class="field" id="notice-picker" hidden></div>
           <div id="special-fields" hidden></div>
           <div id="values-field" class="field" hidden>
             <label for="values" id="value-label">Expected values</label>
@@ -258,6 +261,7 @@ export function editorHtml(nonce: string): string {
             <label id="enforce-setting"><input type="checkbox" id="enforce" aria-describedby="enforce-help"> Enforce this setting</label>
             <p id="enforce-help" class="muted small">Keep this requirement in effect at later levels. Their saved overrides return when you turn enforcement off.</p>
           </div>
+          <p id="notice-load-error" class="error small" role="alert" hidden></p>
           <p id="value-error" class="error small" role="alert" hidden></p>
         </div>
       </div>
@@ -267,7 +271,8 @@ export function editorHtml(nonce: string): string {
         <h2 id="variants-title">Observed sets</h2>
         <p id="variants-count" class="muted small"></p>
       </div>
-      <p id="banner-mode-hint" class="small muted" hidden>Samples use the staged comparison mode. Review changes to update them.</p>
+      <div class="field" id="notice-comparison" hidden></div>
+      <p id="banner-mode-hint" class="small muted" hidden>Samples and comparisons use the staged policy. Review changes to update them.</p>
       <ul id="variants" class="variants"></ul>
       <p id="variants-empty" class="muted small empty" hidden>No assessed sets in this scope.</p>
       <button id="more-variants" type="button" class="text-button more" hidden>Show more sets</button>
@@ -354,8 +359,8 @@ export function editorHtml(nonce: string): string {
   const countOf = (count, noun, plural = noun + 's') => number(count) + ' ' + (count === 1 ? noun : plural);
   const vendorName = vendor => Object.hasOwn(labels.vendors, vendor) ? labels.vendors[vendor] : vendor;
   const settingName = setting => Object.hasOwn(labels.settings, setting) ? labels.settings[setting] : setting;
-  const valueNode = (values, unset, absent) => values?.length
-    ? node('code', values.map(displayValue).join(', ')) : node('span', values ? absent : unset);
+  const valueNode = (values, unset, absent, templates) => values?.length
+    ? node(isFingerprint(values[0]) ? 'span' : 'code', values.map(value => displayValue(value, templates)).join(', ')) : node('span', values ? absent : unset);
   const statuses = {
     matched: ['Matches', 'good'],
     mismatched: ['Differs', 'warning'],
@@ -404,7 +409,7 @@ export function editorHtml(nonce: string): string {
   let typing = false;
 
   const post = (type, body) => vscode.postMessage({ type, revision: state.revision, ...body });
-  const sameInput = (left, right) => ['mode','text','noticeText','hostname','noticeMode','enforced'].every(key => left[key] === right[key]);
+  const sameInput = (left, right) => ['mode','text','noticeText','hostname','noticeMode','templateName','storeText','enforced'].every(key => left[key] === right[key]);
   const dirty = () => !sameInput(input, staged);
   const focusInput = () => {
     const host = byId('special-fields');
@@ -413,6 +418,7 @@ export function editorHtml(nonce: string): string {
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: target.getAttribute('aria-invalid') === 'true' ? 'center' : 'nearest' });
   };
+  ${noticeScript}
   ${fieldsScript}
   ${inspectorScript}
   ${resultsScript}
@@ -458,7 +464,9 @@ export function editorHtml(nonce: string): string {
     byId('enforce').disabled = disabled || !!waitingFor || input?.mode === 'clear';
     byId('remove-requirement').disabled = disabled || !!waitingFor;
     byId('inherit-below').disabled = disabled || !!waitingFor || !!preview?.error || awaitingPreview;
-    byId('special-fields').inert = disabled || !!waitingFor;
+    for (const id of ['special-fields','notice-picker','notice-comparison','hierarchy-layers','effective-info']) {
+      byId(id).inert = disabled || !!waitingFor;
+    }
     if (waitingFor) for (const id of ['mode','values','setting-picker']) byId(id).disabled = true;
     byId('overview-list').inert = disabled;
     byId('validation').inert = disabled;
@@ -500,6 +508,9 @@ export function editorHtml(nonce: string): string {
     const label = !inGroup && usesOverride ? 'Effective for this group' : 'Effective value';
     setText('effective-label', dirty() && !hasPreview ? 'Staged value' : label);
     byId('effective').replaceChildren(valueNode(override ?? platform, 'Unchecked', 'Require absence'));
+    if (!state.hierarchy && input.text !== (override ?? platform)?.[0]) {
+      addNoticeView(byId('effective'), (override ?? platform)?.[0], state.target.dimension);
+    }
     const source = override !== undefined ? 'Peer group override' : platform !== undefined ? 'Platform default' : 'No requirement';
     setText('source', source);
     byId('scope-field').hidden = state.version !== 2;
@@ -521,7 +532,8 @@ export function editorHtml(nonce: string): string {
     setText('exact-mode', ['loginBanner','motdBanner','execBanner'].includes(state.target.dimension) ? 'Require banner' : 'Require exact set');
     byId('mode').value = input.mode;
     const special = renderFields();
-    byId('banner-mode-hint').hidden = !input.noticeText || !dirty();
+    markSelectedNotice();
+    byId('banner-mode-hint').hidden = !state.notice || !dirty();
     byId('special-fields').hidden = !special || input.mode !== 'exact';
     byId('values-field').hidden = special || input.mode !== 'exact';
     if (!special && values.value !== input.text) values.value = input.text;
@@ -537,6 +549,10 @@ export function editorHtml(nonce: string): string {
   }
 
   function renderVariants(focusIndex) {
+    byId('notice-comparison').hidden = !state.notice;
+    setText('more-variants', state.notice ? 'Show more variants' : 'Show more sets');
+    if (state.notice) return renderNoticeVariants(focusIndex);
+    byId('notice-comparison').replaceChildren();
     const group = currentGroup();
     const where = state.version === 2 && state.grouping !== 'platform' ? state.target.group : group?.label;
     setText('variants-title', state.hierarchy ? 'Observed on ' + deviceName(group) : where ? 'Observed in ' + where : 'Observed sets');
@@ -557,11 +573,6 @@ export function editorHtml(nonce: string): string {
         use.setAttribute('aria-label', 'Use observed set ' + variant.values.join(', '));
         use.dataset.variant = String(index);
         use.disabled = blocked();
-        if (isFingerprint(variant.values[0])) {
-          row.append(button('View sample', () => post('notice', { index })));
-          use.textContent = 'Use this banner';
-          use.setAttribute('aria-label', 'Use ' + displayValue(variant.values[0]));
-        }
         if (state.hierarchy && editScope() !== 'device') {
           const where = ' at ' + scopeNames[editScope()] + ' scope';
           use.textContent += where;
@@ -597,6 +608,7 @@ export function editorHtml(nonce: string): string {
       .some(value => value?.toLowerCase().includes(query))));
     rows.sort((a,b) => priority(a) - priority(b));
     list.replaceChildren();
+    const templates = comparisonSide === 'before' ? previousTemplates() : undefined;
     rows.slice(0, deviceLimit).forEach(row => {
       const item = node('li', undefined, 'impact-row');
       const head = node('div', undefined, 'device-title');
@@ -629,8 +641,8 @@ export function editorHtml(nonce: string): string {
       } else if (supported) {
         const setting = row.issueSetting || settingName(state.target.dimension);
         const unknown = row.expected?.length === 0 ? 'Cannot verify absence' : 'Could not determine';
-        const observed = valueNode(row.observed, unknown, 'No explicit setting');
-        data.append(fact('Observed', observed), fact(original ? 'Original requirement' : 'Draft expects', valueNode(row.expected, 'Unchecked', 'Require absence')));
+        const observed = valueNode(row.observed, unknown, 'No explicit setting', templates);
+        data.append(fact('Observed', observed), fact(original ? 'Original requirement' : 'Draft expects', valueNode(row.expected, 'Unchecked', 'Require absence', templates)));
         item.append(node('strong', setting, 'small'), data);
       }
       if (row.reason) item.append(node('p', row.reason, 'muted small'));
@@ -705,7 +717,7 @@ export function editorHtml(nonce: string): string {
     }
     for (const id of ['target-fields','effective-info','requirement-fields']) byId(id).hidden = !!waitingFor;
     byId('hierarchy-inheritance').hidden = !state.hierarchy || !!waitingFor;
-    byId('observed-section').hidden = !!state.hierarchy && !showingDevice();
+    byId('observed-section').hidden = !!waitingFor || !!state.hierarchy && !state.notice && !showingDevice();
     byId('preview-fact').hidden = !state.hierarchy || !showingDevice();
     byId('target-field').hidden = state.version !== 2 || state.groups.length < 2;
     const picker = byId('target-picker');
@@ -716,6 +728,7 @@ export function editorHtml(nonce: string): string {
       return option;
     }));
     byId('editor').hidden = false;
+    renderTemplatePicker();
     renderForm();
     renderVariants();
     renderImpact();
@@ -745,6 +758,7 @@ export function editorHtml(nonce: string): string {
     const warning = inactive.length ? ' ' + countOf(inactive.length, 'requirement') +
       (inactive.length === 1 ? ' applies' : ' apply') + ' to zero devices because other rules take precedence. See Policy checks.' : '';
     setText('review-coverage', coverageText(after) + warning);
+    const originals = previousTemplates();
     const evidence = failures.slice(0, 3).map(policyRow).map(row => {
       const item = node('li');
       const where = row.hostname || row.deviceId;
@@ -752,7 +766,7 @@ export function editorHtml(nonce: string): string {
       item.append(node('strong', where + ' · New mismatch · ' + issue, 'warning'));
       if (row.observed && row.expected) {
         const detail = node('p', undefined, 'small');
-        detail.append('Observed ', valueNode(row.observed, 'Could not determine', 'No explicit setting'), ' · Expected ',
+        detail.append('Observed ', valueNode(row.observed, 'Could not determine', 'No explicit setting', originals), ' · Expected ',
           valueNode(row.expected, 'Unchecked', 'Require absence'));
         item.append(detail);
       }
@@ -762,6 +776,10 @@ export function editorHtml(nonce: string): string {
     byId('review-evidence').replaceChildren(...evidence);
     const changes = state.changes.map(change => {
       const item = node('li');
+      if (change.template) {
+        describeNoticeChange(item, change.template);
+        return item;
+      }
       if (change.precedence) {
         const name = order => order === 'site-wins' ? 'Site overrides Role' : 'Role overrides Site';
         item.append(node('h3', 'Policy precedence · all devices'), node('p',
@@ -774,9 +792,9 @@ export function editorHtml(nonce: string): string {
       const inheritedLabel = change.inheritedScope ? 'Inherit from ' + scopeNames[change.inheritedScope] : 'Inherit default';
       const label = change.hierarchyLabel && !change.inherited ? 'No local requirement' :
         change.group === undefined && !change.hierarchyLabel ? 'Unchecked' : inheritedLabel + ' · ' +
-        (change.inherited?.length ? change.inherited.map(displayValue).join(', ') : change.inherited ? 'Require absence' : 'Unchecked');
+        (change.inherited?.length ? change.inherited.map(value => displayValue(value)).join(', ') : change.inherited ? 'Require absence' : 'Unchecked');
       const details = node('dl');
-      details.append(fact(change.beforeEnforced ? 'Before · enforced' : 'Before', valueNode(change.before, label, 'Require absence')),
+      details.append(fact(change.beforeEnforced ? 'Before · enforced' : 'Before', valueNode(change.before, label, 'Require absence', originals)),
         fact(change.afterEnforced ? 'Draft · enforced' : 'Draft', valueNode(change.after, label, 'Require absence')));
       item.append(node('h3', settingName(change.dimension)), node('p', place, 'muted small'), details);
       return item;
@@ -807,6 +825,8 @@ export function editorHtml(nonce: string): string {
 
   function replaceInput(next, fromTyping = false) {
     const previousDirty = dirty();
+    byId('notice-load-error').hidden = true;
+    noticeLoad = undefined;
     input = next;
     if (previousDirty !== dirty()) post('dirty', { dirty: dirty() });
     preview = undefined;
@@ -922,7 +942,7 @@ export function editorHtml(nonce: string): string {
   byId('more-variants').addEventListener('click', () => {
     const start = variantLimit;
     variantLimit += variantPageSize;
-    const focusIndex = state.variants.findIndex((variant, index) => index >= start && index < variantLimit && variant.values.length);
+    const focusIndex = state.notice ? start : state.variants.findIndex((variant, index) => index >= start && index < variantLimit && variant.values.length);
     renderVariants(focusIndex);
   });
   byId('more-devices').addEventListener('click', () => {
@@ -975,6 +995,8 @@ export function editorHtml(nonce: string): string {
       if (wasAction === 'inheritBelow') selectedOnly = true;
       const enteringHierarchy = state && state.version !== 3 && message.version === 3;
       const changeDevice = message.version === 3 && (!state || state.target.group !== message.target.group);
+      noticeLoad = undefined;
+      byId('notice-load-error').hidden = true;
       state = message;
       focusedDevice = message.focusDevice ?? (changeDevice ? undefined : focusedDevice);
       const current = state.hierarchy ? state.hierarchy.declared : groupTarget() ? state.override : state.platform;
@@ -1005,6 +1027,8 @@ export function editorHtml(nonce: string): string {
       }
       notice(status + '. ' + coverageText(state.impact.after));
       setText('draft-status', status);
+    } else if (message.type === 'noticeEdit') {
+      acceptNoticeEdit(message);
     } else if (message.type === 'preview') {
       if (pending === 'stage' || !state || stale || message.revision !== state.revision || message.requestId !== requestId) return;
       preview = message;
@@ -1013,6 +1037,14 @@ export function editorHtml(nonce: string): string {
       renderImpact();
       updateControls();
     } else if (message.type === 'stale' || message.type === 'error' || message.type === 'info') {
+      if (message.type === 'error' && noticeLoad && !pending) {
+        noticeLoad = undefined;
+        const failed = byId('notice-load-error');
+        failed.textContent = message.message;
+        failed.hidden = false;
+        failed.scrollIntoView({block:'nearest'});
+        return;
+      }
       const wasPending = pending;
       const stageError = wasPending === 'stage' && message.type === 'error';
       const restoreFocus = finishAction();

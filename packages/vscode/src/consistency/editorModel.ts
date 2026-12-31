@@ -1,6 +1,6 @@
 import {
   compileHierarchy, hierarchySelector, consistencyLabels, validatePolicy, ConsistencyPolicyError, isConsistencyVendor,
-  isEndpointDimension, isNoticeDimension, normaliseNotice, normalizePolicyRows, noticeKeysFor, noticeModes, parsePolicyDocument,
+  isEndpointDimension, isNoticeDimension, normaliseNotice, normalizePolicyRows, noticeKeysFor, noticeModes, parsePolicyDocument, serializePolicyDocument,
   sameConsistencyValues, validGroupLabel, validNoticeHostname, type ConsistencyGroup, type ConsistencyPolicy, type ConsistencyReport,
   type HierarchyRule, type PolicyDeviceImpact, type ConsistencyDevice,
 } from '@sentriflow/core';
@@ -9,6 +9,7 @@ import {
   type EditorRow, type EditorSetting, type EditorTarget,
 } from './editorTypes';
 import { editorScopes, hierarchyKey, hierarchyLabel, inheritedFor } from './editorHierarchy';
+import { editTemplates, templateChanges } from './policyTemplates';
 import { previewPolicy } from './policyPreview';
 import { editorOverview, editorReport, groupExpected, selectedRequirement } from './editorMetrics';
 export { editorReport } from './editorMetrics';
@@ -31,7 +32,7 @@ function parseEditorInput({ vendor, dimension }: EditorTarget, input: EditorInpu
     if (mode.includes('hostname') && !validNoticeHostname(host)) {
       throw new ConsistencyPolicyError('Enter a valid sample hostname for this comparison mode.');
     }
-    // Only the fingerprint can enter the draft, history and downstream policy evaluation.
+    // Requirements are always fingerprints. Optional approved wording lives in separate policy metadata.
     return [noticeKeysFor(body, host)[mode]];
   }
   if (input.text.length > maxInputLength) throw new ConsistencyPolicyError('The value list is too long.');
@@ -58,6 +59,16 @@ export function editPolicy(document: EditorPolicy, target: EditorTarget, input: 
     throw new ConsistencyPolicyError('Enforcement requires a setting at Global, Vendor, Site or Role scope.');
   }
   const values = parseEditorInput(target, input);
+  function finish(draft: EditorPolicy): EditorPolicy {
+    const next = editTemplates(document, draft, target, input, values);
+    if (next.version === 1 && !Object.keys(next.expected).length) return next;
+    if (next.version === 3) {
+      // Compilation checked the rules. Revalidate template count and combined size on additions.
+      if (input.templateName || input.storeText) return parsePolicyDocument(serializePolicyDocument(next));
+      return next;
+    }
+    return parsePolicyDocument(JSON.stringify(next));
+  }
   function update(expected: Expected): void {
     if (values === undefined) delete expected[dimension];
     else expected[dimension] = values;
@@ -82,15 +93,13 @@ export function editPolicy(document: EditorPolicy, target: EditorTarget, input: 
       if (Object.keys(expected).length) rules[index] = rule;
       else rules.splice(index, 1);
     } else if (Object.keys(expected).length) rules.push(rule);
-    return compileHierarchy({version: 3, members: document.members, rules,
-      ...(document.precedence && {precedence: document.precedence})});
+    return finish(compileHierarchy({version: 3, members: document.members, rules,
+      ...(document.precedence && {precedence: document.precedence})}));
   }
 
   const draft = structuredClone(document);
   if (draft.version === 1) {
     update(draft.expected);
-    // The in-memory draft can be empty while the engineer decides what to require.
-    if (!Object.keys(draft.expected).length) return draft;
   } else {
     const platform = draft.platforms[vendor] ?? { expected: {}, groups: {} };
     if (scope === 'platform') update(platform.expected);
@@ -103,7 +112,7 @@ export function editPolicy(document: EditorPolicy, target: EditorTarget, input: 
     if (Object.keys(platform.expected).length || Object.keys(platform.groups).length) draft.platforms[vendor] = platform;
     else delete draft.platforms[vendor];
   }
-  return parsePolicyDocument(JSON.stringify(draft));
+  return finish(draft);
 }
 
 function evaluate(report: ConsistencyReport, document: EditorPolicy) {
@@ -253,7 +262,7 @@ export function policyChanges(before: EditorPolicy, after: EditorPolicy): Editor
   if (before === after) return [];
   const start = declarations(before);
   const end = declarations(after);
-  const changes: EditorChange[] = [];
+  const changes = templateChanges(before, after);
   const previousOrder = before.version === 3 ? before.precedence ?? 'role-wins' : 'role-wins';
   if (after.version === 3 && previousOrder !== (after.precedence ?? 'role-wins')) {
     changes.push({vendor:'', dimension:'precedence', precedence:{

@@ -87,6 +87,7 @@ export const inspectorScript = String.raw`
       const lock = rule.enforced ? ' · Enforcement inactive' : '';
       item.append(node('p', scopeNames[rule.scope] + ' · ' + reason + lock, 'muted'),
         valueNode(rule.values, 'Unchecked', 'Require absence'));
+      addNoticeView(item, rule.values[0], row.dimension);
       rules.append(item);
     }
     trace.append(summary, rules);

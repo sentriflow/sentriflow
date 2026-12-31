@@ -169,3 +169,23 @@ test.each(invalid)('rejects invalid, overlapping or contradictory %s %s rows wit
     expect(attempt).toThrow(ConsistencyPolicyError);
     expect(attempt).not.toThrow(/private-key/);
   });
+
+test.each(samples)('both notice storage options preserve decisions across all supported %s notice settings', (vendor) => {
+  for (const dimension of consistencyDimensions(vendor).filter(isNoticeDimension)) {
+    const selected = target(vendor, dimension);
+    for (const noticeMode of noticeModes) {
+      const input = {mode:'exact',text:'Access to sw1\nSite: North', noticeMode, noticeText:true,
+        hostname:'sw1',templateName:'Corporate notice',storeText:true} satisfies EditorInput;
+      const approved = editPolicy(blank, selected, input);
+      const [template] = approved.noticeTemplates!;
+      const key = noticeKeysFor(input.text, 'sw1')[noticeMode];
+      expect(template).toEqual({fingerprint:key,name:input.templateName,text:input.text,
+        ...(noticeMode.includes('hostname') && {hostname:'sw1'})});
+      const privatePolicy = editPolicy(approved, selected, {...exact(key),templateName:input.templateName, storeText:false});
+      expect(privatePolicy).toEqual({...approved, noticeTemplates:[{name:input.templateName, fingerprint:key}]});
+      expect(JSON.stringify(privatePolicy)).not.toMatch(/sw1|North/);
+      expect(() => editPolicy(privatePolicy, selected, {...exact(key), templateName:'Original', storeText:true})).toThrow(/Load or enter/);
+      expect(editPolicy(privatePolicy, selected, {mode:'clear',text:''})).toEqual(blank);
+    }
+  }
+});

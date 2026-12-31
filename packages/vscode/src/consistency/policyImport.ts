@@ -17,7 +17,7 @@ type PolicyLink = { path: string; digest: string };
 export type AttachedPeerPolicy = { name: string; mode: Exclude<Mode, 'window'>; document: PeerPolicy };
 export type PolicyAttachment = AttachedPolicy | AttachedPeerPolicy;
 type PolicyImport = { scope: vscode.Uri[]; policy: PolicyAttachment; link: PolicyLink };
-export type AttachedPolicy = { name: string; mode: Mode; vendor: ConsistencyVendor; expected: Expected };
+export type AttachedPolicy = { name: string; mode: Mode; vendor: ConsistencyVendor; expected: Expected; noticeTemplates?: ConsistencyPolicy['noticeTemplates'] };
 type ImportOptions = {
   validateVendor?: (vendor: ConsistencyVendor) => void;
   replacingPeers?: boolean;
@@ -131,7 +131,7 @@ function describePeers(document: PeerPolicy): string {
   return [grouping, ...counts, !entries.length ? 'Grouping only, without required settings.' : ''].filter(Boolean).join('\n');
 }
 
-export function policyInfo(policy: AttachedPolicy, expected: Expected) {
+export function policyInfo(policy: AttachedPolicy, expected: Expected, templates: ConsistencyPolicy['noticeTemplates'] = policy.noticeTemplates) {
   const matches = (key: ConsistencyDimension) => {
     const original = policy.expected[key];
     const current = expected[key];
@@ -141,7 +141,7 @@ export function policyInfo(policy: AttachedPolicy, expected: Expected) {
     name: policy.name,
     vendor: policy.vendor,
     scope: modes.find(item => item.mode === policy.mode)!.label,
-    modified: !dimensions.every(matches),
+    modified: !dimensions.every(matches) || JSON.stringify(templates ?? []) !== JSON.stringify(policy.noticeTemplates ?? []),
     dimensions: dimensions.filter(key => policy.expected[key] !== undefined && matches(key)),
   };
 }
@@ -182,7 +182,7 @@ export class PolicyBindings {
     const name = displayName(file.fsPath);
     const document = parsePolicyDocument(json);
     const policy: PolicyAttachment = document.version !== 1 ? { name, mode, document }
-      : { name, mode, vendor: document.vendor, expected: document.expected };
+      : { name, mode, vendor: document.vendor, expected: document.expected, ...(document.noticeTemplates && {noticeTemplates:document.noticeTemplates}) };
     const link = { path: file.fsPath, digest: createHash('sha256').update(json).digest('hex') };
     await this.apply({ scope, link, policy }, current);
     return policy;
@@ -230,6 +230,7 @@ export class PolicyBindings {
     const detail = [
       name + ' · ' + (policy.version === 3 ? 'Hierarchy policy' : policy.version !== 1 ? 'Peer policy' : consistencyVendors[policy.vendor]) + ' · ' + choice.label,
       'Selected configurations — ' + scopeLabel(scope), policy.version !== 1 ? describePeers(policy) : describe(policy.expected),
+      policy.noticeTemplates?.some(entry => entry.text) ? 'This policy includes approved notice text. Saving it again will ask whether to include that text.' : '',
       choice.detail,
       mode === 'selection' ? 'Store the file path and fingerprint in this workspace, replacing any link for this selection.' : '',
       mode === 'window' ? 'This replaces any current window default and can apply to other folders with this platform.' : '',
@@ -245,7 +246,7 @@ export class PolicyBindings {
     requirePolicyFiles(scope);
     return { scope, link, policy: policy.version !== 1
       ? { name, mode: mode === 'selection' ? 'selection' : 'review', document: policy }
-      : { name, mode, vendor: policy.vendor, expected: policy.expected } };
+      : { name, mode, vendor: policy.vendor, expected: policy.expected, ...(policy.noticeTemplates && {noticeTemplates:policy.noticeTemplates}) } };
   }
 
   async apply({ scope, link, policy }: PolicyImport, current?: () => boolean): Promise<void> {
@@ -275,7 +276,7 @@ export class PolicyBindings {
       if (!policyFilesAvailable(scope)) return;
       const name = displayName(link.path);
       const attached: PolicyAttachment = policy.version !== 1 ? { name, mode: 'selection', document: policy }
-        : { name, mode: 'selection', vendor: policy.vendor, expected: policy.expected };
+        : { name, mode: 'selection', vendor: policy.vendor, expected: policy.expected, ...(policy.noticeTemplates && {noticeTemplates:policy.noticeTemplates}) };
       this.origins.set(attached, link);
       return attached;
     } catch {
