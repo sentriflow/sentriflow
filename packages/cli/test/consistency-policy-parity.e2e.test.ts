@@ -151,6 +151,25 @@ test('hierarchy enforcement reports the winning scope across six platforms in se
     { vendor, path: branchIos.path, dimension: 'ntp', expected: [branch], hierarchyScope: 'vendor' },
     { vendor: 'arista-eos', path: 'campus/arista-eos.cfg', dimension: 'ntp', expected: [baseline], hierarchyScope: 'global' },
   ]));
+  const humanGate = () => Bun.spawnSync([process.execPath, entry, '--no-config', '-D', fleet, '-R', '--fail-on', 'never',
+    '-f', 'human', ...gate], { cwd: root });
+  const complete = humanGate();
+  expect(complete.exitCode).toBe(0);
+  expect(complete.stdout.toString()).toContain('Peer comparison by platform · independent of policy membership');
+  expect(complete.stdout.toString()).toContain('12 of 12 policy members targeted · 0 unchecked (no requirements)');
+  writeHierarchy({ rules: [{ ...campusIos, expected: { ntp: [baseline] } }] });
+  const partial = humanGate();
+  expect(partial.exitCode).toBe(0);
+  expect(partial.stdout.toString()).toContain('Targeted checks match');
+  expect(partial.stdout.toString()).toContain('1 of 12 policy members targeted · 11 unchecked (no requirements)');
+  expect(run(...gate).policyImpact).toMatchObject({ devices: 1, matched: 1, untargeted: 11, status: 'pass' });
+  writeHierarchy({ rules: [] });
+  const empty = humanGate();
+  expect(empty.exitCode).toBe(0);
+  expect(empty.stdout.toString()).toContain('Warning · No eligible device has a setting requirement');
+  expect(empty.stdout.toString()).not.toMatch(/policy · pass|Policy impact · pass/);
+  expect(run(...gate).policyImpact).toMatchObject({ devices: 0, matched: 0, untargeted: 12, status: 'pass' });
+  writeHierarchy();
   const devices = members.map(({ path: name, site, role }, index) => ({ path: name, site, role, deviceId: 'id-' + index }));
   writeFileSync(join(root, 'hierarchy-inventory.json'), JSON.stringify({ devices }));
   const inventory = ['--inventory', 'hierarchy-inventory.json'];
@@ -165,8 +184,7 @@ test('hierarchy enforcement reports the winning scope across six platforms in se
   const mismatch = run(...gate);
   expect(mismatch.exitCode).toBe(1);
   expect(mismatch.consistencyPolicy?.mismatches).toEqual([expect.objectContaining({ vendor, group: path, dimension: 'dns', hierarchyScope: 'role' })]);
-  const human = Bun.spawnSync([process.execPath, entry, '--no-config', '-D', fleet, '-R', '--fail-on', 'never',
-    '-f', 'human', ...gate], { cwd: root });
+  const human = humanGate();
   expect(human.stdout.toString()).toContain('Global → Vendor → Site → Role → Device');
   expect(human.stdout.toString()).toContain('Role expectation (campus / access)');
 

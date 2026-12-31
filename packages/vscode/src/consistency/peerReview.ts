@@ -21,6 +21,8 @@ function sameGrouping(a: PeerGrouping, b: PeerGrouping): boolean {
 /** Changes are local to one exact Explorer selection. Group names are never device identifiers. */
 export class PeerReview {
   grouping: PeerGrouping = { by: 'platform' };
+  /** Automatic repository grouping can follow discovery. Explicit or imported groups stay fixed. */
+  origin: 'default' | 'layout' | 'manual' = 'default';
   scope: 'platform' | 'group' = 'group';
   active = 'selection';
   file?: AttachedPeerPolicy;
@@ -29,6 +31,19 @@ export class PeerReview {
   private modes = new Map<string, NoticeModes>();
   private draft?: { grouping: PeerGrouping; requestId: unknown };
   private members?: PeerMember[] | null;
+
+  /** Keep an independent review for one-step undo. Documents and captures are immutable. */
+  copy(defaults: Defaults): PeerReview {
+    const result = new PeerReview();
+    result.grouping = this.grouping;
+    result.origin = this.origin;
+    result.active = this.active;
+    result.scope = this.scope;
+    result.file = this.file;
+    result.replaceExpectations(this.document(defaults));
+    result.modes = structuredClone(this.modes);
+    return result;
+  }
 
   get hierarchical(): boolean { return !!this.hierarchy; }
 
@@ -45,6 +60,7 @@ export class PeerReview {
 
   import(file: AttachedPeerPolicy): Defaults {
     this.file = file;
+    this.origin = 'manual';
     this.grouping = file.document.grouping;
     return this.replaceExpectations(file.document);
   }
@@ -98,7 +114,9 @@ export class PeerReview {
   }
 
   modified(defaults: Defaults): boolean {
-    if (!this.file) return this.enabled;
+    if (!this.file) return this.origin === 'layout'
+      ? this.hasOverrides || Object.values(defaults).some(values => Object.keys(values).length > 0)
+      : this.enabled;
     const original = this.file.document;
     if (this.hierarchy) return original !== this.hierarchy &&
       serializePolicyDocument(original) !== serializePolicyDocument(this.hierarchy);
@@ -155,12 +173,12 @@ export class PeerReview {
     this.members = undefined;
   }
 
-  preview(devices: readonly ConsistencyDevice[], request: Record<string, unknown>, inventory?: PeerMember[]) {
+  preview(devices: readonly ConsistencyDevice[], request: Record<string, unknown>, inventory?: PeerMember[], mapped?: PeerMember[]) {
     this.invalidatePreview();
     if (inventory) this.members = inventory;
     if (request.clearInventory === true && !inventory) this.members = null;
-    const members = this.members === null ? undefined : this.members ?? this.grouping.members;
     const useMembers = typeof request.by === 'string' && ['site', 'role', 'site-role', 'inventory'].includes(request.by);
+    const members = this.members === null ? undefined : this.members ?? this.grouping.members ?? (useMembers ? mapped : undefined);
     const by = inventory && !useMembers ? 'inventory' : request.by;
     const patterns = request.patterns ?? this.grouping.patterns;
     const custom = patterns && !(Array.isArray(patterns) && !patterns.length);
@@ -189,7 +207,7 @@ export class PeerReview {
     if (canApply) this.draft = { grouping, requestId: request.requestId };
     return {
       by, patterns: grouping.patterns, rows, ...comparePeerGroupings(devices, members, comparisonPatterns), canApply, hasOverrides,
-      hasInventory: !!members, warning: !canApply
+      layoutInventory: !!members && members === mapped, hasInventory: !!members, warning: !canApply
         ? by === 'inventory' && !members ? 'Load an inventory with a peerGroup for each capture.'
           : 'No captures match. Check the selected method, names and inventory paths.'
         : this.grouping.members && !members ? 'Inventory removed. Check the newly included captures before applying.' : undefined,
@@ -202,9 +220,16 @@ export class PeerReview {
 
   changes(grouping: PeerGrouping): boolean { return !sameGrouping(this.grouping, grouping); }
 
-  apply(grouping: PeerGrouping): void {
+  apply(grouping: PeerGrouping, origin: PeerReview['origin'] = 'manual'): void {
     this.cancel();
-    if (!this.changes(grouping)) return;
+    if (!this.changes(grouping)) {
+      if (origin === 'layout') {
+        this.origin = origin;
+        this.grouping = grouping;
+      }
+      return;
+    }
+    this.origin = origin;
     this.overrides.clear();
     this.modes.clear();
     this.grouping = grouping;

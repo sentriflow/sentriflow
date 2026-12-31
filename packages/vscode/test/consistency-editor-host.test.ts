@@ -45,7 +45,10 @@ function configuration(host: string, ntp: string) {
 }
 
 type ReportState = {
-  type: 'report'; revision: number; expectationsRevision: number; report: {excluded: {reason: string}[]}; expected: Record<string, string[]>;
+  type: 'report'; revision: number; expectationsRevision: number; report: {groups:{group:string}[]; excluded: {reason: string}[]}; expected: Record<string, string[]>;
+  showFleet: boolean; canUndoApply: boolean; restoreView: boolean; activeGroup: string;
+  comparison?: {groups:{group:string}[]}; changedDevices?: string[]; focusDimension?: string;
+  fleet?: {matched:number; mismatched:number; untargeted:number};
   peerFile?: {name: string; scope: string; modified: boolean}; policy?: {name: string; modified: boolean};
 };
 type Preview = {type: 'preview'; requestId: number; impact?: EditorImpact; error?: string};
@@ -189,7 +192,8 @@ test('opens beside the v1 capture, previews and undoes a stage, then applies onl
   expect(host.state()).toMatchObject({ canUndo: false, platform: [oldNtp] });
   await host.stage(campusNtp);
   await host.edit('apply');
-  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'state' });
+  expect(host.policyEditor().updates.at(-2)).toMatchObject({ type: 'state', changes: [] });
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'applied' });
   expect(host.report().expected).toEqual({ ntp: [campusNtp], dns: [] });
   expect(host.report().policy).toMatchObject({ name: 'imported.json', modified: true });
   expect(host.output.options).toEqual([]);
@@ -597,12 +601,183 @@ test('new hierarchy preserves vendor settings and group overrides as device exce
   notification.answer = (_text, actions) => actions.find(action => action === 'Keep requirements');
   await host.edit('hierarchy');
   expect(host.state()).toMatchObject({version:3, target:{hierarchyScope:'global'}, impact:{after:{matched:1,mismatched:1}}});
-  expect(host.report().peerFile).toBeUndefined();
+  expect(host.state().pendingHierarchy).toBe(true);
+  expect(host.report().peerFile?.name).toBe('imported.json');
   await host.edit('save');
+  expect(host.report().peerFile?.name).toBe('imported.json');
+  expect(host.report().fleet).toBeUndefined();
   const saved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
   expect(saved.rules).toEqual([
     {vendor:'cisco-ios', expected:{ntp:[oldNtp],dns:[]}},
     {vendor:'cisco-ios', site:'branch', role:'access', path:'branch/capture.cfg', expected:{ntp:[branchNtp],syslog:[]}},
   ]);
   expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+});
+
+type Host = ReturnType<typeof setup>;
+
+async function reportAction(host: Host, type: string, fields: Record<string, unknown> = {}) {
+  const {revision, expectationsRevision} = host.report();
+  return host.reportPanel().receive({revision, expectationsRevision, type, ...fields});
+}
+
+async function prepareDraft(host: Host, choice: string) {
+  quickPick.answer = items => items.find(item => item.assignment === 'single');
+  patch(fake.window, 'showInputBox', async () => 'shared');
+  notification.answer = (_text, actions) => actions.find(action => action === choice);
+  await host.edit('hierarchy');
+  expect(host.state()).toMatchObject({pendingHierarchy:true, version:3});
+}
+
+test('report toolbar opens the selected setting, rejects stale messages and requires a trusted workspace', async () => {
+  const host = setup();
+  await host.scan();
+  await reportAction(host, 'editPolicy', {dimension:'dns', revision:-1});
+  await reportAction(host, 'editPolicy', {dimension:'invalid'});
+  expect(host.policyEditor()).toBeUndefined();
+  patch(fake.workspace, 'isTrusted', false);
+  await reportAction(host, 'editPolicy');
+  expect(host.policyEditor()).toBeUndefined();
+  patch(fake.workspace, 'isTrusted', true);
+  await reportAction(host, 'editPolicy', {dimension:'dns'});
+  await host.policyEditor().receive({ type: 'ready' });
+  expect(host.state()).toMatchObject({version:1, target:{dimension:'dns', vendor:'cisco-ios'}});
+  await host.stage('192.0.2.53');
+  await reportAction(host, 'editPolicy');
+  expect(host.state().changes).toHaveLength(1);
+});
+
+test('hierarchy draft leaves the directory report intact, Apply lands on fleet, Undo restores file, grouping and focus', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await reportAction(host, 'selectGroup', {group:'campus'});
+  const before = host.report();
+  await prepareDraft(host, 'Start blank');
+  expect(host.state().impact).toMatchObject({before:{matched:1,mismatched:1}, after:{untargeted:2}});
+  expect(host.report()).toBe(before);
+  await reportAction(host, 'editPolicy', {dimension:'dns'});
+  expect(host.state().pendingHierarchy).toBe(true);
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'device', group:'campus/capture.cfg', dimension:'ntp'}});
+  await host.stage(campusNtp);
+  await host.edit('apply');
+  expect(host.report()).toMatchObject({showFleet:true,canUndoApply:true,fleet:{matched:1,untargeted:1}});
+  expect(host.report().comparison?.groups.map(group => group.group).sort()).toEqual(['branch','campus']);
+  expect(host.report().peerFile).toBeUndefined();
+  expect(host.state().pendingHierarchy).toBe(false);
+  const applied = host.report();
+  await reportAction(host, 'inspectDevice', {vendor:'cisco-ios',group:'other.cfg'});
+  expect(host.report()).toBe(applied);
+  await reportAction(host, 'inspectDevice', {vendor:'cisco-ios',group:'branch/capture.cfg'});
+  expect(host.report()).toMatchObject({activeGroup:'branch/capture.cfg',showFleet:false,focusDimension:'ntp'});
+  await reportAction(host, 'undoApply');
+  expect(host.report()).toMatchObject({canUndoApply:false,restoreView:true,activeGroup:'campus',peerFile:before.peerFile,expected:before.expected});
+  expect(host.report().fleet).toBeUndefined();
+  expect(host.report().report).toEqual(before.report);
+  expect(host.state()).toMatchObject({version:2, target:{group:'campus'}, impact:{after:{matched:1,mismatched:1}}});
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+  expect(host.output.options).toEqual([]);
+});
+
+test('a blank hierarchy is a discardable draft even without edits', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open(false);
+  const before = host.report();
+  await prepareDraft(host, 'Create hierarchy');
+  await host.edit('reload');
+  expect(host.state().pendingHierarchy).toBe(true);
+  notification.answer = (_text, actions) => actions.find(action => action === 'Discard draft');
+  await host.edit('reload');
+  expect(host.state()).toMatchObject({version:1, pendingHierarchy:false});
+  expect(host.report()).toBe(before);
+});
+
+test('hierarchy Undo cannot overwrite pending edits, cross a refresh or bypass capture validation', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy'].includes(action));
+  await host.scan();
+  await host.open();
+  expect(host.report()).toMatchObject({showFleet:true,fleet:{matched:1,mismatched:1}});
+  expect(host.report().comparison?.groups).toHaveLength(1);
+  await host.stage(campusNtp);
+  await host.edit('apply');
+  expect(host.report()).toMatchObject({fleet:{matched:2},canUndoApply:true,changedDevices:['campus/capture.cfg']});
+  const original = host.report();
+  await host.stage(oldNtp);
+  await reportAction(host,'undoApply');
+  expect(host.report()).toBe(original);
+  expect(messages.at(-1)?.text).toMatch(/pending edits/i);
+  await host.edit('undo');
+  writeFileSync(host.campus.fsPath, configuration('campus-01', oldNtp));
+  await reportAction(host,'undoApply');
+  expect(host.report()).toBe(original);
+  expect(messages.at(-1)?.text).toMatch(/differs/i);
+  await host.scan();
+  expect(host.report().canUndoApply).toBe(false);
+});
+
+test('unmappable groups keep actual before counts and defaults when starting blank', async () => {
+  const host = setup({version:2, grouping:{by:'directory'}, platforms:{
+    'cisco-ios':{expected:{ntp:[campusNtp]}, groups:{missing:{ntp:[oldNtp]}}},
+  }});
+  await host.scan();
+  await host.open();
+  await prepareDraft(host, 'Start blank');
+  expect(host.state().impact).toMatchObject({
+    before:{matched:1,mismatched:1,untargeted:0}, after:{matched:0,mismatched:0,untargeted:2},
+  });
+  expect(host.state().impact.rows.every(row => row.prior.expected?.[0] === campusNtp)).toBe(true);
+  expect(host.report().peerFile?.name).toBe('imported.json');
+  await host.edit('apply');
+  expect(host.report().fleet).toMatchObject({matched:0,untargeted:2});
+  expect(host.report().changedDevices?.sort()).toEqual(['branch/capture.cfg','campus/capture.cfg']);
+});
+
+test('new hierarchy marks one changed requirement, Undo restores both panes with prior results', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open(false);
+  await prepareDraft(host, 'Create hierarchy');
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'device', group:'campus/capture.cfg', dimension:'ntp'}});
+  await host.stage(campusNtp);
+  await host.edit('apply');
+  expect(host.report().changedDevices).toEqual(['campus/capture.cfg']);
+  await host.stage(oldNtp);
+  await host.edit('apply');
+  expect(host.report().fleet).toMatchObject({mismatched:1, matched:0, untargeted:1});
+  await reportAction(host, 'undoApply');
+  expect(host.report().fleet).toMatchObject({mismatched:0, matched:1, untargeted:1});
+  expect(host.state()).toMatchObject({version:3, target:{group:'campus/capture.cfg'}, impact:{after:{matched:1,mismatched:0}}});
+});
+
+test('peer comparison retains the original notice comparison mode after hierarchy conversion', async () => {
+  const host = setup();
+  replaceCampus(host, configuration('campus-01', campusNtp).replace('interface', 'banner login ^C\nHello campus-01\n^C\ninterface'), 4);
+  writeFileSync(host.captures[1]!.fsPath, configuration('branch-01', branchNtp).replace('interface', 'banner login ^C\nHello branch-01\n^C\ninterface'));
+  await host.scan();
+  await host.open(false);
+  const input: EditorInput = {mode:'exact', text:'Hello sample-01', noticeMode:'hostname', hostname:'sample-01', noticeText:true};
+  await host.edit('stage', {requestId:4, input});
+  await host.edit('apply');
+  expect(host.state().variants).toMatchObject([{count:2}]);
+  const initial = host.report().report;
+  await prepareDraft(host, 'Keep requirements');
+  await host.edit('apply');
+  expect(host.report().comparison).toEqual(initial);
+});
+
+test('only real peer evidence lines are navigable for a capture outside the policy inventory', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify({...hierarchy,members:hierarchy.members.slice(0,1),rules:hierarchy.rules.slice(0,1)}));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy'].includes(action));
+  await host.scan();
+  await host.open();
+  expect(host.report().report.excluded).toHaveLength(1);
+  await reportAction(host,'open',{deviceId:'branch/capture.cfg',line:123});
+  await reportAction(host,'open',{deviceId:'branch/capture.cfg',line:3,revision:-1});
+  expect(host.reveal).toHaveLength(0);
+  await reportAction(host,'open',{deviceId:'branch/capture.cfg',line:3});
+  expect(host.reveal).toHaveLength(1);
 });

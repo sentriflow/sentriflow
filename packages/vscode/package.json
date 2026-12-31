@@ -2,7 +2,7 @@
   "name": "sentriflow-vscode",
   "displayName": "SentriFlow — Network Config Linter",
   "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -197,6 +197,16 @@
         "command": "sentriflow.sanitiseFolder",
         "category": "SentriFlow",
         "title": "Sanitise Folder Copies…"
+      },
+      {
+        "command": "sentriflow.configureLayout",
+        "title": "Configure Repository Layout…",
+        "category": "SentriFlow"
+      },
+      {
+        "command": "sentriflow.excludeFolder",
+        "title": "Exclude Folder from Scans…",
+        "category": "SentriFlow"
       },
       {
         "command": "sentriflow.checkConsistency",
@@ -505,6 +515,16 @@
           "when": "!explorerResourceIsFolder && resourceScheme == file && !listMultiSelection"
         },
         {
+          "command": "sentriflow.configureLayout",
+          "group": "2_manage@1",
+          "when": "explorerResourceIsFolder && resourceScheme == file && !listMultiSelection && isWorkspaceTrusted"
+        },
+        {
+          "command": "sentriflow.excludeFolder",
+          "group": "2_manage@2",
+          "when": "explorerResourceIsFolder && resourceScheme == file && !listMultiSelection && isWorkspaceTrusted && !explorerResourceIsRoot"
+        },
+        {
           "command": "sentriflow.sanitiseFolder",
           "group": "2_manage@2",
           "when": "explorerResourceIsFolder && resourceScheme == file && !listMultiSelection"
@@ -516,6 +536,8 @@
         }
       ],
       "commandPalette": [
+        { "command": "sentriflow.excludeFolder", "when": "false" },
+        { "command": "sentriflow.configureLayout", "when": "isWorkspaceTrusted" },
         {
           "command": "sentriflow.showConsistency",
           "when": "sentriflow.hasConsistency"

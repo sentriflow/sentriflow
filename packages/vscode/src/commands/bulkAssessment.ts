@@ -114,7 +114,7 @@ export class BulkAssessment {
     }
   }
 
-  finish(discoveryFailures: number, categoryFiltered: boolean): ReportInput {
+  finish(discoveryFailures: number, categoryFiltered: boolean, layoutExcluded = 0): ReportInput {
     const trustedRuleIds = new Set<string>();
     const guidance = new Map<string, Guidance>();
     for (const [id, details] of this.rules) {
@@ -128,6 +128,7 @@ export class BulkAssessment {
       guidance: (id: string) => guidance.get(id),
       trustedRuleIds,
       discoveryWarnings: discoveryFailures,
+      ...(layoutExcluded ? {layoutExcluded} : {}),
       categoryFiltered,
     });
   }

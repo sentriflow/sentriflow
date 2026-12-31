@@ -147,25 +147,29 @@ function observedByDevice(group: ConsistencyGroup, dimension: EditorSetting): Ma
 
 export function editorImpact(
   report: ConsistencyReport, before: EditorPolicy, after: EditorPolicy, dimension: EditorSetting,
-  target?: EditorTarget, devices?: readonly ConsistencyDevice[],
+  target?: EditorTarget, devices?: readonly ConsistencyDevice[], previousReport?: ConsistencyReport,
 ): EditorImpact {
-  const start = evaluateDraft(report, before, dimension, devices);
+  const start = evaluateDraft(previousReport ?? report, before, dimension, devices);
   const end = before === after ? start : evaluateDraft(report, after, dimension, devices);
   const overview = editorOverview(end.report, after, end.policy.rows, target);
   const rows: EditorRow[] = [];
-  const previousGroups = new Map(start.report.groups.map(group => [JSON.stringify([group.vendor,group.group]), group]));
+  // When a peer grouping cannot be converted, compare by capture identity.
+  // A v2 directory name and a v3 inventory path are not interchangeable.
+  const priorByDevice = new Map<string, {observation: Observation; group: ConsistencyGroup}>();
+  for (const group of start.report.groups) {
+    for (const [id, observation] of observedByDevice(group, dimension)) priorByDevice.set(id, {observation, group});
+  }
   for (const group of end.report.groups) {
-    const original = previousGroups.get(JSON.stringify([group.vendor,group.group])) ?? group;
-    const priorExpected = groupExpected(before, original)[dimension];
     const expected = groupExpected(after, group)[dimension];
     const observations = observedByDevice(group, dimension);
-    const previous = original === group ? observations : observedByDevice(original, dimension);
     for (const deviceId of [...observations.keys()].sort()) {
       const { lines, observed, reason, vtyIssues } = observations.get(deviceId)!;
       const prior = start.policy.devices.get(deviceId);
       const priorSetting = start.setting.devices.get(deviceId);
       const priorOther = prior && prior.bucket !== 'matched' && prior.dimension !== dimension ? prior : undefined;
-      const priorData = previous.get(deviceId);
+      const priorEvidence = priorByDevice.get(deviceId);
+      const priorData = priorEvidence?.observation;
+      const priorExpected = priorEvidence && groupExpected(before, priorEvidence.group)[dimension];
       const priorLines = priorData?.lines.length ? priorData.lines : priorSetting?.lines ?? [];
       const next = end.policy.devices.get(deviceId);
       const setting = end.setting.devices.get(deviceId);

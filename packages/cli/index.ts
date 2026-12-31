@@ -17,6 +17,8 @@ import {
   filterIPSummary,
   formatConsistency,
   formatConsistencyPolicy,
+  layoutMembersFromMatches,
+  REPOSITORY_LAYOUT_FILE,
   ConsistencyPolicyError,
   InputValidationError,
 } from '@sentriflow/core';
@@ -55,6 +57,9 @@ import {
   formatPolicyChecks,
   resolveConsistencyPolicyArgument,
 } from './src/consistency';
+import {
+  formatLayoutSummary, layoutGrouping, layoutSummary, loadScanLayout, readLayoutArgument,
+} from './src/repositoryLayout';
 import { compareScans, formatComparison } from './src/compareScans';
 import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
 import {
@@ -254,6 +259,7 @@ const program = new Command();
 let reportArguments: ReturnType<typeof readReportArguments>;
 let validationArgument: string | undefined;
 let peerGroupArgument: string | undefined;
+let layoutArgument: ReturnType<typeof readLayoutArgument>;
 let consistencyPolicyArgument: ReturnType<typeof readConsistencyPolicyArgument>;
 
 const cliVersion = resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined);
@@ -377,6 +383,8 @@ program
   .option('--explain-vendor', 'Show vendor auto-detection evidence on stderr')
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
+  .option('--layout <path>', 'Use repository layout JSON for -D exclusions and peer groups (default: .sentriflow-layout.json at the scan root)')
+  .option('--no-layout', 'Ignore the scan root repository layout (also disabled by --no-config)')
   .option('--consistency', 'Compare peer settings by platform in a directory (advisory, human or JSON)')
   .option('--validate-policy <file>', 'Check a v1, v2 or v3 consistency policy without scanning captures (human or JSON)')
   .option('--consistency-policy <file>', 'Enforce expected settings across platforms, peer groups or policy members (implies --consistency)')
@@ -454,6 +462,11 @@ program
         await stdout().writeLine(options.format === 'human'
           ? formatPolicyChecks(policyValidation) : JSON.stringify({ policyValidation }));
         return exitAfterOutput(policyValidation.valid ? 0 : 2);
+      }
+      if (layoutArgument !== options.layout) throw new InventoryError('Provide --layout or --no-layout as a standalone option');
+      if (layoutArgument !== undefined && (!options.directory || files.length > 0 ||
+          options.listVendors || options.listRules || options.listCategories)) {
+        throw new InventoryError('--layout and --no-layout require a directory scan (-D) without positional files');
       }
       const assessmentRequest = resolveReportRequest(reportArguments, options);
       const consistencyPolicyPath = resolveConsistencyPolicyArgument(consistencyPolicyArgument, options.consistencyPolicy);
@@ -545,11 +558,7 @@ program
         ? undefined
         : await loadConsistencyPolicy(consistencyPolicyPath, allowedBaseDirs);
       if (consistencyPolicy) assertValidPolicy(consistencyPolicy);
-      const groupBy = resolvePeerGrouping(explicitGrouping, consistencyPolicy);
-      if (groupBy === 'inventory' && options.inventory === undefined && consistencyPolicy?.version !== 3 &&
-          !(consistencyPolicy?.version === 2 && consistencyPolicy.grouping.members?.length)) {
-        throw new InventoryError('Inventory grouping requires --inventory or version 2 policy members');
-      }
+      const configuredGrouping = resolvePeerGrouping(explicitGrouping, consistencyPolicy);
       let inventory: InventoryDevice[] | undefined;
       let inventoryFreshness: InventoryFreshnessPolicy | undefined;
       if (options.inventory !== undefined) {
@@ -564,7 +573,7 @@ program
         if (!validation.valid || !validation.canonicalPath) {
           throw new InventoryError(`--inventory: ${redactPaths(validation.error ?? 'invalid inventory path')}`);
         }
-        const includeSiteRole = groupBy !== undefined || (consistencyRequested ? 'advisory' : false);
+        const includeSiteRole = configuredGrouping !== undefined || (consistencyRequested ? 'advisory' : false);
         inventory = loadInventory(validation.canonicalPath, collectConsistency, includeSiteRole);
         assertHierarchyInventory(consistencyPolicy, inventory);
       }
@@ -772,11 +781,15 @@ program
         consistency?: ConsistencyReport,
         policyResult?: PolicyResult,
         hierarchyPaths?: ReadonlyMap<string, string>,
+        layout?: ReturnType<typeof layoutSummary>,
       ): Promise<void> => {
         if (!assessmentRequest) return;
         const maxAgeHours = inventoryFreshness && inventoryFreshness.maxAgeMs / 3_600_000;
         await saveAssessmentReport(assessmentRequest, {
-          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult, groupBy, hierarchyPaths,
+          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours, consistency, policyResult, hierarchyPaths,
+          groupBy: layout?.applied === 'peers' ? 'inventory' : configuredGrouping,
+          layoutExcluded: layout?.counts.excluded,
+          layoutGroupBy: layout?.applied === 'peers' ? layout.groupBy : undefined,
           version: cliVersion, beganAt: runStartedAt,
         });
       };
@@ -935,6 +948,13 @@ program
         }
 
         const canonicalDir = dirValidation.canonicalPath!;
+        const layout = await loadScanLayout(canonicalDir, layoutArgument, options.config === false, allowedBaseDirs);
+        const grouping = layoutGrouping(layout, configuredGrouping, consistencyPolicy, inventory !== undefined);
+        const groupBy = grouping.peers ? 'inventory' : configuredGrouping;
+        if (groupBy === 'inventory' && !grouping.peers && inventory === undefined && consistencyPolicy?.version !== 3 &&
+            !(consistencyPolicy?.version === 2 && consistencyPolicy.grouping.members?.length)) {
+          throw new InventoryError('Inventory grouping requires --inventory, version 2 policy members or a layout with groupBy');
+        }
 
         // FR-005: Load directory config from config file
         let directoryConfig: DirectoryConfig | undefined;
@@ -983,7 +1003,12 @@ program
           allowedBaseDirs,
           exclude: mergedOptions.exclude ?? [],
           excludePatterns: mergedOptions.excludePatterns ?? [],
+          layout,
         });
+        if (layout) {
+          const source = layout.automatic ? REPOSITORY_LAYOUT_FILE + ' (auto-discovered, use --no-layout to ignore)' : '--layout';
+          console.error(`Using repository layout: ${source}. Paths skipped: ${scanResult.layoutExcluded?.length ?? 0} (each skipped folder counts once).`);
+        }
 
         // Report scan errors (non-fatal)
         if (scanResult.errors.length > 0 && options.progress) {
@@ -1003,7 +1028,7 @@ program
           } else {
             console.error(`Searched extensions: ${(mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS).join(', ')}`);
           }
-          if (inventory === undefined && !consistencyPolicy) {
+          if (inventory === undefined && !consistencyPolicy && (!layout || options.ast || options.format === 'sarif')) {
             await saveReport([], rules, canonicalDir, undefined, scanResult.errors.length,
               collectConsistency ? directoryConsistency([], canonicalDir, undefined, undefined, groupBy) : undefined);
             process.exit(2);
@@ -1041,6 +1066,11 @@ program
             `\nFound ${scanResult.files.length} configuration file(s) to scan.\n`
           );
         }
+
+        const mapping = layout && layoutSummary(layout, canonicalDir, scanResult.files,
+          scanResult.layoutExcluded ?? [], grouping, collectConsistency);
+        const mappedMembers = mapping && mapping.applied !== 'scan' ? layoutMembersFromMatches(mapping.paths) : undefined;
+        const peerMembers = grouping.advisory ? undefined : mappedMembers;
 
         // AST mode for directory - output ASTs for all files
         if (options.ast) {
@@ -1110,6 +1140,7 @@ program
             summary: {
               filesParsed: allAsts.length,
             },
+            layout: mapping,
             files: allAsts,
           };
           await stdout().writeJson(output);
@@ -1148,10 +1179,16 @@ program
           }
           : inventoryCoverage;
         const consistency = collectConsistency
-          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, groupBy, hierarchyPaths)
+          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, groupBy, hierarchyPaths, peerMembers)
           : undefined;
+        const comparisonPaths = grouping.advisory ? undefined : hierarchyPaths;
         const peerGrouping = consistencyRequested
-          ? directoryGroupingAdvice(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, hierarchyPaths)
+          ? directoryGroupingAdvice(allFileResults, canonicalDir, scannedInventory, consistencyPolicy, comparisonPaths, mappedMembers)
+          : undefined;
+        // Policy scopes are independent of the optional comparison by mapped folders.
+        const advisory = consistencyRequested && consistencyPolicy?.version === 3 && (grouping.advisory || options.format === 'human')
+          ? directoryConsistency(allFileResults, canonicalDir, scannedInventory, undefined,
+              grouping.advisory ? 'inventory' : 'platform', comparisonPaths, mappedMembers)
           : undefined;
         const evaluatedPolicy = consistencyPolicy && consistency
           ? directoryConsistencyPolicy(consistency, consistencyPolicy, canonicalDir, scanResult.errors, scannedInventory)
@@ -1187,11 +1224,19 @@ program
             const findings = formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial });
             await stdout().writeLine(withHumanProvenance(findings, provenance));
           }
+          if (mapping) await stdout().writeLine(formatLayoutSummary(mapping));
           if (coverage) {
             const coverageReport = formatInventoryCoverage(coverage);
             await stdout().writeLine(withHumanProvenance(coverageReport, noConfigurationFiles ? provenance : undefined));
           }
-          if (consistencyRequested && consistency) await stdout().writeLine(formatConsistency(consistency));
+          if (consistencyRequested && consistency) {
+            if (advisory) {
+              await stdout().writeLine(grouping.advisory
+                ? 'Peer comparison by repository layout · independent of policy membership'
+                : 'Peer comparison by platform · independent of policy membership');
+              await stdout().writeLine(formatConsistency(advisory));
+            } else await stdout().writeLine(formatConsistency(consistency));
+          }
           if (peerGrouping) await stdout().writeLine(formatDirectoryGroupingAdvice(peerGrouping));
           if (policyResult) {
             const summary = policyResult.version === 1
@@ -1200,11 +1245,16 @@ program
             await stdout().writeLine(summary);
           }
           if (policyValidation?.diagnostics.length) await stdout().writeLine(formatPolicyChecks(policyValidation));
-          if (policyImpact) await stdout().writeLine(formatDirectoryPolicyImpact(policyImpact));
+          if (policyImpact) {
+            const memberCount = policyResult?.version === 3 ? policyResult.members.length : undefined;
+            await stdout().writeLine(formatDirectoryPolicyImpact(policyImpact, memberCount));
+          }
         } else {
           // Combined JSON output with summary (default)
           const output = {
             ...(consistencyRequested && consistency && { consistency }),
+            layout: mapping,
+            peerComparison: advisory,
             ...(peerGrouping && { peerGrouping }),
             ...(policyResult && { consistencyPolicy: serializePolicyResult(policyResult) }),
             ...(policyValidation && { policyValidation }),
@@ -1248,7 +1298,7 @@ program
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
         await saveReport(allFileResults, rules, canonicalDir, scannedInventory, scanResult.errors.length,
-          consistency, policyResult, hierarchyPaths);
+          consistency, policyResult, hierarchyPaths, mapping);
         if (noConfigurationFiles || partial || filesSkipped > 0 || policyResult?.status === 'incomplete') {
           await exitAfterOutput(2);
         }
@@ -1728,7 +1778,8 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       reportArguments = readReportArguments(args);
       consistencyPolicyArgument = readConsistencyPolicyArgument(args);
       peerGroupArgument = readPeerGroupArgument(args);
-      if (!reportArguments && validationArgument === undefined && consistencyPolicyArgument === undefined && peerGroupArgument === undefined) {
+      layoutArgument = readLayoutArgument(args);
+      if (layoutArgument === undefined && !reportArguments && validationArgument === undefined && consistencyPolicyArgument === undefined && peerGroupArgument === undefined) {
         program.parse();
         return;
       }
@@ -1747,6 +1798,9 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
         }
         if (reportArguments) {
           throw new AssessmentReportError('--report requires a rule scan and cannot be used with a subcommand');
+        }
+        if (layoutArgument !== undefined) {
+          throw new InventoryError('--layout and --no-layout require a directory scan (-D)');
         }
         if (peerGroupArgument !== undefined) {
           throw new InventoryError('--peer-group-by requires a directory scan (-D) with human or JSON output');

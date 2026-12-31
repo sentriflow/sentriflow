@@ -110,3 +110,39 @@ test('evaluates independent version 2 overrides on multiple platforms in the sam
   });
   expect(run('4', 'peer-policy.json')).toEqual(serial);
 }, 60000);
+
+test('a mapped role spans sites on all six platforms, with historical backups excluded before parsing', () => {
+  const tree = join(root, 'repository');
+  for (const [vendor, lines] of Object.entries(captures)) {
+    for (const id of [1, 2, 3]) {
+      const folder = join(tree, 'site-' + id, vendor, 'access', 'campus');
+      mkdirSync(join(folder, 'history', 'old'), { recursive: true });
+      const extension = vendor === 'mikrotik-routeros' ? '.rsc' : '.cfg';
+      writeFileSync(join(folder, 'device' + extension), lines.join('\n').replaceAll('-I', '-' + id) + '\n');
+      writeFileSync(join(folder, 'history', 'old', 'backup' + extension), 'UNREADABLE CAPTURE\n');
+    }
+  }
+  writeFileSync(join(tree, '.sentriflow-layout.json'), JSON.stringify({
+    version: 1, patterns: ['{site}/*/{role}/{deviceType}/{device}.*'],
+    groupBy: ['role', 'deviceType'], exclude: ['**/history/**'],
+  }));
+  function scan(jobs: string) {
+    const child = Bun.spawnSync([process.execPath, entry, '-D', tree, '-R', '--fail-on', 'never',
+      '--consistency', '--quiet', '-f', 'json', '--jobs', jobs], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    expect(child.stderr.toString()).toContain('Paths skipped: 18');
+    expect(child.exitCode).toBe(0);
+    return JSON.parse(child.stdout.toString()) as { consistency: ConsistencyReport };
+  }
+  const result = scan('1');
+  expect(result).toMatchObject({
+    summary: { filesScanned: 18 },
+    layout: { applied: 'peers', counts: { mapped: 18, excluded: 18, ambiguous: 0, unmatched: 0, incomplete: 0 } },
+  });
+  expect(result.consistency.excluded).toEqual([]);
+  expect(result.consistency.groups.map(group => group.vendor)).toEqual(Object.keys(captures).sort());
+  for (const group of result.consistency.groups) {
+    expect(group).toMatchObject({ group: 'access · campus', devices: 3 });
+    expect(group.checks[0]?.majority).toMatchObject({ count: 3, values: ['192.0.2.1'] });
+  }
+  expect(scan('3')).toEqual(result);
+}, 60000);

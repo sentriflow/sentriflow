@@ -24,10 +24,12 @@ import {
   type ConsistencyDimension,
   type GroupingMethod,
   type PeerGroupingAdvice,
+  type PeerMember,
   type PeerPolicy,
   type PeerPolicyResult,
   type PolicyImpact,
 } from '@sentriflow/core';
+import { hierarchyCoverage, hierarchyCoverageText, hierarchyPassLabel } from '../../reports/src/hierarchy-coverage';
 import { redactPaths } from './errorText';
 import { validateInputFilePath } from './security/pathValidator';
 import { InventoryError, worstOutcomes, type InventoryDevice, type ScannedInventory } from './scanInventory';
@@ -77,22 +79,24 @@ export function directoryConsistency(
   policy?: PolicyDocument,
   groupBy?: GroupingMethod,
   hierarchyPaths?: ReadonlyMap<string, string>,
+  members?: PeerMember[],
 ): ConsistencyReport {
   const legacyInventoryGrouping = groupBy === undefined && (!policy || policy.version === 1);
   const devices = directoryPeers(files, root, inventory, legacyInventoryGrouping, hierarchyPaths);
   if (policy && policy.version !== 1) return analyzePeerPolicy(devices, policy);
   const preferences: NoticePreferences = policy ? { [policy.vendor]: expectedNoticeModes(policy.expected) } : {};
-  return analyzeConsistency(groupBy ? groupPeers(devices, { by: groupBy }) : devices, preferences);
+  return analyzeConsistency(groupBy ? groupPeers(devices, { by: groupBy, members }) : devices, preferences);
 }
 
 export function directoryGroupingAdvice(
   files: readonly FileResults[], root: string, inventory?: ScannedInventory, policy?: PolicyDocument,
   hierarchyPaths?: ReadonlyMap<string, string>,
+  members?: PeerMember[],
 ): PeerGroupingAdvice {
   const captures = directoryPeers(files, root, inventory, false, hierarchyPaths);
   const devices = policy?.version === 3 ? captures.map(device => ({ ...device, group: undefined })) : captures;
   const grouping = policy && policy.version !== 1 ? policy.grouping : undefined;
-  return comparePeerGroupings(devices, grouping?.members, grouping?.patterns);
+  return comparePeerGroupings(devices, members ?? grouping?.members, grouping?.patterns);
 }
 
 export function formatDirectoryGroupingAdvice({ suggestion, comparisons }: PeerGroupingAdvice): string {
@@ -144,7 +148,7 @@ export function readPeerGroupArgument(args: readonly string[]): string | undefin
   ));
 }
 
-function readUniqueOption(
+export function readUniqueOption(
   args: readonly string[], flag: string, error: (duplicate: boolean) => Error,
 ): string | undefined {
   let path: string | undefined;
@@ -260,8 +264,9 @@ export function serializePolicyResult(result: PolicyResult) {
 }
 
 export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
-  const grouping = result.version === 3 ? 'Global → Vendor → Site → Role → Device' : 'grouping by ' + result.grouping.by;
-  const lines = [`Configuration consistency policy · ${result.status} · ${grouping}`];
+  const title = result.version === 3 ? 'Global → Vendor → Site → Role → Device'
+    : result.status + ' · grouping by ' + result.grouping.by;
+  const lines = [`Configuration consistency policy · ${title}`];
   const label = (value: string) => value.replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, ' ');
   const setting = (dimension: ConsistencyDimension, values: string[]) =>
     values.length ? values.map(value => displayConsistencyValue(dimension, value)).join(', ') : 'No explicit setting';
@@ -305,12 +310,15 @@ export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
   return lines.join('\n');
 }
 
-export function formatDirectoryPolicyImpact(impact: PolicyImpact): string {
+export function formatDirectoryPolicyImpact(impact: PolicyImpact, memberCount?: number): string {
   const { status, exitCode, devices, matched, mismatched, unassessed, untargeted, gaps } = impact;
+  const coverage = memberCount === undefined ? undefined : hierarchyCoverage(memberCount, impact);
+  const outcome = coverage && status === 'pass' ? hierarchyPassLabel(coverage) : status;
   return [
-    `Policy impact · ${status} · policy exit code ${exitCode}`,
+    `Policy impact · ${outcome} · policy exit code ${exitCode}`,
     `  Targeted devices · ${devices} total · ${matched} matched · ${mismatched} mismatched · ${unassessed} unassessed`,
-    `  Untargeted devices · ${untargeted}`,
+    coverage ? '  ' + hierarchyCoverageText(coverage) : `  Untargeted devices · ${untargeted}`,
+    ...(coverage?.targeted === 0 ? ['  Warning · No eligible device has a setting requirement. Membership is still checked.'] : []),
     ...(gaps.length ? [`  Coverage gaps · ${gaps.length}`] : []),
   ].join('\n');
 }

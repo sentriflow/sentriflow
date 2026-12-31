@@ -37,19 +37,22 @@ export function validHostnamePattern(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z0-9.*?_-]{1,128}$/i.test(value);
 }
 
-/** Match only hostname characters and the two wildcard operators. */
-function matchHostname(hostname: string, pattern: string): boolean {
+/** Iterative wildcard matching over characters or whole path segments. */
+export function wildcardMatch(
+  value: string | string[], pattern: string | string[], wildcard: '*' | '**',
+  matches: (part: string, token: string) => boolean,
+): boolean {
   let matched = 0;
   let current = 0;
   let star = -1;
   let retry = 0;
-  while (matched < hostname.length) {
-    if (pattern[current] === '?' || pattern[current] === hostname[matched]) {
-      current++;
-      matched++;
-    } else if (pattern[current] === '*') {
+  while (matched < value.length) {
+    if (pattern[current] === wildcard) {
       star = current++;
       retry = matched;
+    } else if (current < pattern.length && matches(value[matched]!, pattern[current]!)) {
+      current++;
+      matched++;
     } else if (star >= 0) {
       current = star + 1;
       matched = ++retry;
@@ -57,7 +60,12 @@ function matchHostname(hostname: string, pattern: string): boolean {
       return false;
     }
   }
-  return /^\**$/.test(pattern.slice(current));
+  while (pattern[current] === wildcard) current++;
+  return current === pattern.length;
+}
+
+export function matchSegment(value: string, pattern: string): boolean {
+  return wildcardMatch(value, pattern, '*', (character, token) => token === '?' || character === token);
 }
 
 function groupFor(device: ConsistencyDevice, grouping: PeerGrouping, member?: PeerMember): string | undefined {
@@ -78,7 +86,7 @@ function groupFor(device: ConsistencyDevice, grouping: PeerGrouping, member?: Pe
     if (!safeHostname) return undefined;
     if (grouping.patterns) {
       const matches = grouping.patterns.filter(({ pattern }) =>
-        validHostnamePattern(pattern) && matchHostname(safeHostname, pattern.toLowerCase()));
+        validHostnamePattern(pattern) && matchSegment(safeHostname, pattern.toLowerCase()));
       return matches.length === 1 ? matches[0]?.group : undefined;
     }
     return /^([a-z0-9]+(?:[._-][a-z0-9]+)*)[._-]\d+$/.exec(safeHostname)?.[1];

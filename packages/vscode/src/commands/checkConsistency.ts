@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import {
-  analyzeConsistency,
+  analyzeConsistency, ConsistencyPolicyError, layoutMembersFromMatches, mapLayoutPath, type PeerMember, type RepositoryLayout,
   detectVendorWithConfidence,
   extractConsistency,
   formatConsistency,
@@ -14,6 +14,7 @@ import {
 import type { ConfigDocument, ConsistencyDevice, ConsistencyReport, ScanSuppressions } from '@sentriflow/core';
 import type { InputFile, ReportInput } from '../../../reports/src/model';
 import { evaluateBulkFile } from '../services/bulkEvaluation';
+import { layoutRelative } from '../services/repositoryLayout';
 import { collectFilesToScan, explorerSelection } from '../services/explorerFiles';
 import { hasPartialScan, resolveExplicitVendor, unsupportedDetection, unsupportedFormatWarning } from '../services/vendorDetection';
 import { getState } from '../state/context';
@@ -37,6 +38,9 @@ export interface ConsistencySnapshot {
   sources: ReadonlyMap<string, SourceRevision>;
   skipped: number;
   generatedAt: string;
+  layoutRoot?: string;
+  layoutExcluded?: number;
+  layout?: { config: RepositoryLayout; members: PeerMember[]; unresolved: number };
   security?: { input: ReportInput; deviceIds: readonly string[] };
 }
 
@@ -222,7 +226,7 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
     async (progress, token) => {
       const generatedAt = new Date().toISOString();
       progress.report({ message: 'Discovering configuration files…' });
-      const { files, entries, failures, folderPaths } = await collectFilesToScan(scope, token);
+      const { files, entries, failures, folderPaths, layoutRoot, layout: saved, layoutExcluded } = await collectFilesToScan(scope, token);
       if (token.isCancellationRequested) return;
 
       // Use the selected capture folder as the inventory root, independent of
@@ -296,21 +300,39 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
         addSecurityFile(file, security);
       }
       if (token.isCancellationRequested) return;
+      // A subfolder review uses folder-relative policy identities but extracts attributes from the repository root.
+      let layout: ConsistencySnapshot['layout'];
+      if (saved) {
+        const identities = new Map(files.flatMap(file => {
+          const full = layoutRelative(saved.root, file.fsPath);
+          const path = relativePath(file);
+          return full && path ? [[full, path] as const] : [];
+        }));
+        const mapped = [...identities.keys()].sort().map(path => mapLayoutPath(saved.layout, path));
+        const members = layoutMembersFromMatches(mapped).map(member => ({...member, path: identities.get(member.path)!}));
+        const unresolved = mapped.filter(row => row.status !== 'mapped').length;
+        layout = {config:saved.layout, members, unresolved};
+      }
       return {
-        devices,
+        devices, layout, layoutRoot, layoutExcluded,
         discovered,
         report: analyzeConsistency(devices),
         sources,
-        skipped: entries.filter((entry) => entry.status === 'Skipped').length,
+        skipped: entries.filter((entry) => entry.status === 'Skipped').length - layoutExcluded,
         generatedAt,
         security: assessment && !suppressionFailed && canSaveAssessmentReport() ? {
-          input: Object.freeze({ ...assessment.finish(failures, Boolean(categoryFilter)), generatedAt }),
+          input: Object.freeze({ ...assessment.finish(failures, Boolean(categoryFilter), layoutExcluded), generatedAt }),
           deviceIds: Object.freeze(devices.map(({ deviceId }) => deviceId)),
         } : undefined,
       };
     },
-  );
+  ).then(value => value, (error: unknown) => {
+    if (!(error instanceof ConsistencyPolicyError)) throw error;
+    void vscode.window.showErrorMessage(`SentriFlow: Check stopped. ${error.message}`);
+    return null;
+  });
 
+  if (result === null) return;
   if (!result) {
     void vscode.window.showInformationMessage('SentriFlow: Configuration consistency check cancelled.');
     return;
@@ -320,9 +342,10 @@ export async function cmdCheckConsistency(uri?: vscode.Uri, selectedUris?: vscod
 }
 
 /** Emit the effective comparison only after group membership and policy modes have been resolved. */
-export function printConsistency({ report, skipped }: ConsistencySnapshot): void {
+export function printConsistency({ report, skipped, layoutExcluded }: ConsistencySnapshot): void {
   const { outputChannel } = getState();
   outputChannel.appendLine(`\n${formatConsistency(report)}`);
+  if (layoutExcluded) outputChannel.appendLine('Excluded by repository layout: ' + layoutExcluded);
   if (skipped) {
     const count = skipped === 1 ? '1 file' : `${skipped} files`;
     outputChannel.appendLine(`Skipped ${count} with unrecognized configuration names during folder discovery. Select a capture directly to include it.`);

@@ -105,8 +105,9 @@ export interface EditorState {
   file?: string;
   focusDevice?: string;
   target: EditorTarget;
-  groups: {vendor: string; group: string; label: string; count: number; hostname?: string}[];
+  groups: {vendor: string; group: string; label: string; count: number; hostname?: string; site?: string; role?: string}[];
   hierarchy?: EditorHierarchy;
+  pendingHierarchy?: boolean;
   platform?: string[];
   override?: string[];
   variants: {values: string[]; count: number; majority: boolean}[];

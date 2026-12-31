@@ -8,7 +8,7 @@ import type { ConsistencySnapshot } from '../commands/checkConsistency';
 import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
 import { pickPeerInventory, requirePolicyFiles, scopeLabel } from './policyImport';
 
-type Assignment = 'inventory' | 'current' | 'folders' | 'hostname' | 'single' | 'template';
+type Assignment = 'layout' | 'inventory' | 'current' | 'folders' | 'hostname' | 'single' | 'template';
 type Capture = Pick<HierarchyMember, 'path' | 'vendor'>;
 
 function eligible(devices: readonly ConsistencyDevice[]): Capture[] {
@@ -45,11 +45,11 @@ export function assignHierarchy(
   }
   return captures.map(({vendor, path}) => {
     const parts = path.split('/');
-    const {site, role} = assignment === 'folders' && parts.length >= 3
+    const {site, role} = assignment === 'folders' && parts.length === 3
       ? {site:parts[0], role:parts[1]} : labels.get(path) ?? {};
     if (!validGroupLabel(site) || !validGroupLabel(role)) {
       throw new ConsistencyPolicyError(assignment === 'folders'
-        ? 'Each capture must be under site/role/. Select the parent of the site folders.'
+        ? 'Each capture must be directly under site/role/. Select the parent of the site folders or configure a repository layout.'
         : 'Check the exact relative paths and provide both site and role for every eligible capture.');
     }
     return { vendor, path, site, role };
@@ -118,6 +118,11 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
   const devices = snapshot.devices ?? [];
   const captures = eligible(devices);
   const existing = previous.grouping.members;
+  const mapped = new Map(snapshot.layout?.members.map(member => [member.path,member]));
+  const fromLayout = captures.flatMap(({path}) => {
+    const member = mapped.get(path);
+    return member?.site && member.role ? [member] : [];
+  });
   const options: (vscode.QuickPickItem & {assignment: Assignment})[] = [
     {assignment:'inventory', label:'Load inventory…', detail:'Use path, site and role from a local JSON inventory.'},
     {assignment:'folders', label:'Use site and role folders', detail:'Read the first two folders in site/role/device.cfg.'},
@@ -127,6 +132,9 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
   ];
   if (existing?.length && existing.every(member => member.site && member.role)) {
     options.unshift({assignment:'current', label:'Reuse current inventory', detail:'Keep the site and role assignments in this review.'});
+  }
+  if (fromLayout.length === captures.length) {
+    options.unshift({assignment:'layout', label:'Use repository layout', detail:'Use mapped site and role for every eligible capture.'});
   }
   const choice = await vscode.window.showQuickPick(options, {
     title:'SentriFlow: New policy hierarchy', placeHolder: `Assign sites and roles for ${captures.length} eligible devices`,
@@ -139,7 +147,8 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
     return;
   }
   let inventory: PeerMember[] | undefined;
-  if (assignment === 'inventory') {
+  if (assignment === 'layout') inventory = fromLayout;
+  else if (assignment === 'inventory') {
     inventory = await pickPeerInventory(snapshot.scope);
     if (!inventory) return;
   } else if (assignment === 'current') inventory = existing;
@@ -169,8 +178,8 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
     counts.size > 8 ? 'Review all ' + counts.size + ' assignments in the editor.' : '',
     choices ? rules
       ? 'Keep approved settings as vendor defaults and existing group overrides as device exceptions, or start blank.'
-      : 'Some previous targets cannot be mapped. Starting blank clears all choices in this review.' : '',
-    'This replaces the grouping and policy for this review only. Saved files and remembered links stay unchanged.',
+      : 'Some previous targets cannot be mapped. Starting blank will remove ALL previous requirements if you apply the draft.' : '',
+    'Review your draft before applying. Your current policy and peer comparisons stay in place while you edit. Applying updates this review only.',
   ].filter(Boolean).join('\n\n');
   const keep = 'Keep requirements';
   const start = choices ? 'Start blank' : 'Create hierarchy';
@@ -178,5 +187,7 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
     'SentriFlow: Review hierarchy membership', {modal:true, detail}, ...(choices && rules ? [keep, start] : [start]));
   if (!answer) return;
   validate();
-  return compileHierarchy({version:3, members, rules:answer === keep && rules ? rules : []});
+  const baseline = compileHierarchy({version:3, members, rules:rules ?? []});
+  const initial = answer === keep || !rules?.length ? baseline : compileHierarchy({version:3, members, rules:[]});
+  return {baseline, initial, unmapped: !rules};
 }

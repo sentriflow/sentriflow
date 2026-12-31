@@ -1,4 +1,5 @@
 import { fleetOverviewNote, type FleetSource, type FleetException, type FleetGap, type FleetReport } from './fleet';
+import { hierarchyCoverageNote } from './hierarchy-coverage';
 import type { Action, Assessment, Device, Finding, Level } from './model';
 import { ExcelLimitError, serializeWorkbook } from './xlsx-ooxml';
 import type { Cell, Row, Sheet } from './xlsx-ooxml';
@@ -155,6 +156,7 @@ function coverageMetrics(report: Assessment): CoverageMetric[] {
     { label: 'Future capture time', value: s.future, meaning: 'Evidence with a capture time later than the assessment time.' },
     { label: 'Excluded findings', value: s.excludedFindings, meaning: 'Findings from evidence excluded from the main totals.' },
     { label: 'Suppressions recorded', value: s.suppressed, meaning: 'Suppressed evaluations recorded across included and excluded evidence.' },
+    ...(s.layoutExcluded ? [{ label:'Layout exclusions', value:s.layoutExcluded, meaning:'Paths skipped by repository layout before scanning, outside the totals.' }] : []),
     { label: 'Discovery warnings', value: s.discoveryWarnings, meaning: 'Warnings reported during discovery, counted independently of evidence.' },
   ];
 }
@@ -204,6 +206,7 @@ function brief(
     if (report.inventory) {
       yield { cells: ['Required', count(s.required), 'Required and included', count(s.requiredIncluded), 'Missing', count(s.missing)] };
     }
+    if (s.layoutExcluded) yield { cells: ['Layout exclusions', count(s.layoutExcluded)] };
     if (s.discoveryWarnings !== undefined && s.discoveryWarnings > 0) {
       yield { cells: ['Discovery warnings', count(s.discoveryWarnings)] };
     }
@@ -218,14 +221,15 @@ function brief(
         style: 'section', height: 26,
       };
       yield {
-        cells: ['Distinct eligible devices', count(fleet.devices), 'Peer outlier devices', count(fleet.outlierDevices),
+        cells: ['Distinct eligible devices', count(fleet.devices),
+          ...(fleet.coverage ? ['Devices with requirements', count(fleet.coverage.targeted)] : ['Peer outlier devices', count(fleet.outlierDevices)]),
           'Eligible devices with evidence gaps', count(fleet.gapDevices)],
         style: 'stripe',
       };
-      const policyStyle = fleet.policyStatus === 'Incomplete' || fleet.policyStatus === 'Mismatch' ? 'attention' : 'count';
+      const policyStyle = fleet.coverage?.targeted === 0 || fleet.policyStatus === 'Incomplete' || fleet.policyStatus === 'Mismatch' ? 'attention' : 'count';
       yield {
         cells: ['Policy comparison', { value: fleet.policyStatus, span: 2, style: policyStyle },
-          ...(fleet.expectedSettings ? [{ value: 'Devices with policy mismatches', span: 2 }, count(fleet.mismatchDevices)] : [])],
+          ...(fleet.expectedSettings ? [{ value: fleet.coverage ? 'Devices with any mismatch' : 'Devices with policy mismatches', span: 2 }, count(fleet.mismatchDevices)] : [])],
       };
       yield wholeRow(fleetOverviewNote(fleet), widths.length, 'subtitle');
     }
@@ -393,7 +397,8 @@ function method(report: Assessment, tabs: readonly string[]): Sheet {
 
 const fleetSummaryName = 'Fleet Summary';
 const fleetDetailNames = ['Configuration Variants', 'Device Exceptions', 'Coverage Gaps'] as const;
-const peerGroupColumn = { label: 'Peer group', width: 26 };
+const memberColumn = (fleet: FleetReport) => ({ label: fleet.hierarchyPolicy ? 'Policy member' : 'Peer group', width: 26 });
+const peerOnly = <T>(fleet: FleetReport, ...cells: T[]): T[] => fleet.hierarchyPolicy ? [] : cells;
 const settingColumn = { label: 'Setting', width: 25 };
 const observedColumn = { label: 'Observed setting', width: 44 };
 const majorityColumn = { label: 'Majority setting', width: 44 };
@@ -401,7 +406,7 @@ const expectedColumn = { label: 'Expected setting', width: 44 };
 const deviceColumn = { label: 'Device', width: 28 };
 const fileColumn = { label: 'Source file', width: 38 };
 const lineColumn = { label: 'Source lines', width: 23 };
-const peerStatusColumn = { label: 'Peer status', width: 23 };
+const evidenceStatus = (fleet: FleetReport) => ({ label: fleet.hierarchyPolicy ? 'Evidence' : 'Peer status', width: 23 });
 const policyStatusColumn = { label: 'Policy status', width: 24 };
 
 function rate(numerator: number | undefined, denominator: number): Cell {
@@ -411,17 +416,18 @@ function rate(numerator: number | undefined, denominator: number): Cell {
 function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
   const detailed = fleet.audience !== 'executive';
   const columns = [
-    peerGroupColumn, settingColumn,
+    memberColumn(fleet), settingColumn,
     { label: 'Eligible devices', width: 20 }, { label: 'Comparable', width: 19 },
-    { label: 'Unassessed', width: 19 }, peerStatusColumn, { label: 'Majority devices', width: 21 },
-    { label: 'Majority share', width: 20 }, { label: 'Peer outliers', width: 19 }, { label: 'Policy matches', width: 21 },
+    { label: 'Unassessed', width: 19 }, evidenceStatus(fleet),
+    ...peerOnly(fleet, { label: 'Majority devices', width: 21 }, { label: 'Majority share', width: 20 }, { label: 'Peer outliers', width: 19 }),
+    { label: 'Policy matches', width: 21 },
     { label: 'Policy mismatches', width: 23 }, { label: 'Policy match rate', width: 23 }, { label: 'Devices with gaps', width: 23 },
     ...(fleet.groupScopedPolicy ? [{ label: 'Expectation source', width: 22 }] : []),
-    ...(detailed ? [majorityColumn, expectedColumn] : []),
+    ...(detailed ? [fleet.hierarchyPolicy ? observedColumn : majorityColumn, expectedColumn] : []),
   ];
   const widths = columns.map(({ width }) => width);
   const count = (value: number | string): Cell => ({ value, style: 'count' });
-  const summaryHeaderRow = 10;
+  const summaryHeaderRow = fleet.layoutExcluded ? 11 : 10;
   if (fleet.summary.length > maxWorksheetRows - summaryHeaderRow) {
     throw new ExcelLimitError(`The ${fleetSummaryName} sheet exceeds the Excel row limit.`);
   }
@@ -429,38 +435,46 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
   function* rows(): Iterable<Row> {
     yield* introduction(fleetSummaryName, `Configuration consistency · ${fleet.audience} · ${fleet.generatedAt}`,
       widths.length, tabs, fleetSummaryName);
-    yield wholeRow('Compare at least three peers. Weak majority below 80%, high from 80%, strong from 95%, unanimous at 100%. Verify observed differences against the intended design.',
-      widths.length, 'subtitle');
+    const coverage = fleet.coverage;
+    const note = coverage ? hierarchyCoverageNote(coverage)
+      : 'Compare at least three peers. Weak majority below 80%, high from 80%, strong from 95%, unanimous at 100%. Verify observed differences against the intended design.';
+    yield wholeRow(note, widths.length, coverage?.targeted === 0 ? 'attention' : 'subtitle');
     yield {
-      cells: ['Peer groups', count(fleet.groups), 'Eligible devices', count(fleet.devices), 'Excluded captures', count(fleet.excluded),
+      cells: [...(coverage ? ['Policy members', count(coverage.members)] : ['Peer groups', count(fleet.groups)]),
+        'Eligible devices', count(fleet.devices), 'Excluded captures', count(fleet.excluded),
         'Skipped captures', count(fleet.skipped)],
       style: 'stripe',
     };
     yield {
       cells: ['Discovery warnings', count(fleet.discoveryWarnings),
         fleet.hierarchyPolicy ? 'Device settings' : fleet.groupScopedPolicy ? 'Group-level expectations' : 'Expected settings', count(fleet.expectedSettings),
-        'Policy result', count(fleet.policyStatus), ...(fleet.grouping ? ['Grouped by', count(fleet.grouping)] : [])],
+        'Policy result', count(fleet.policyStatus), ...(coverage ? ['Targeted devices', count(coverage.targeted)] : fleet.grouping ? ['Grouped by', count(fleet.grouping)] : [])],
     };
     yield {
-      cells: ['Peer outlier devices', count(fleet.outlierDevices), 'Policy mismatch devices',
-        count(fleet.expectedSettings === 0 ? '—' : fleet.mismatchDevices),
-        'Eligible devices with gaps', count(fleet.gapDevices)],
+      cells: coverage
+        ? ['Matched devices', count(coverage.matched), 'Mismatched devices', count(coverage.mismatched),
+          'Unassessed devices', count(coverage.unassessed), 'Unchecked devices', count(coverage.unchecked)]
+        : ['Peer outlier devices', count(fleet.outlierDevices), 'Policy mismatch devices',
+          count(fleet.expectedSettings === 0 ? '—' : fleet.mismatchDevices), 'Eligible devices with gaps', count(fleet.gapDevices)],
       style: 'stripe',
     };
-    yield wholeRow('Agreement by peer group and setting', widths.length, 'section', 26);
+    if (fleet.layoutExcluded) yield {cells:['Layout exclusions', count(fleet.layoutExcluded),
+      {value:'Paths skipped before scanning, outside capture totals.', span:widths.length - 2}]};
+    yield wholeRow(fleet.hierarchyPolicy ? 'Device requirements and evidence' : 'Agreement by peer group and setting', widths.length, 'section', 26);
     yield { cells: columns.map(({ label }) => label), style: 'header', height: 30 };
     for (const [index, item] of fleet.summary.entries()) {
       yield {
         cells: [item.group, item.setting, item.devices, item.compared, item.unassessed, item.status,
-          item.majorityCount, rate(item.majorityCount, item.compared), item.outliers, item.matches, item.mismatches,
+          ...peerOnly<number | Cell | undefined>(fleet, item.majorityCount, rate(item.majorityCount, item.compared), item.outliers),
+          item.matches, item.mismatches,
           rate(item.matches, item.compared), item.gapDevices,
           ...(fleet.groupScopedPolicy ? [item.expectationSource] : []),
-          ...(detailed ? [item.majority, item.expected] : [])],
+          ...(detailed ? [fleet.hierarchyPolicy ? item.observed : item.majority, item.expected] : [])],
         style: index % 2 === 0 ? 'body' : 'stripe',
       };
     }
     if (!fleet.summary.length) {
-      yield wholeRow('No eligible peer groups were available for comparison.', widths.length, 'subtitle');
+      yield wholeRow(fleet.hierarchyPolicy ? 'No eligible devices were available.' : 'No eligible peer groups were available for comparison.', widths.length, 'subtitle');
     }
   }
 
@@ -489,8 +503,8 @@ function evidenceCells(item: FleetSource, fleet: FleetReport): Row['cells'] {
 
 function fleetVariants(fleet: FleetReport, tabs: readonly string[]): Sheet {
   const [name] = fleetDetailNames;
-  const columns = [peerGroupColumn, settingColumn, { label: 'Variant', width: 24 }, { label: 'Devices', width: 19 },
-    { label: 'Comparable', width: 19 }, { label: 'Variant share', width: 20 }, peerStatusColumn,
+  const columns = [memberColumn(fleet), settingColumn, { label: 'Variant', width: 24 }, { label: 'Devices', width: 19 },
+    { label: 'Comparable', width: 19 }, { label: 'Variant share', width: 20 }, evidenceStatus(fleet),
     policyStatusColumn, observedColumn, expectedColumn, ...evidenceColumns(fleet)];
   const members = fleet.variants.reduce((total, variant) => total + (variant.members?.length ?? 0), 0);
   const lastRow = headerRow + fleet.variants.length + members;
@@ -541,20 +555,21 @@ function fleetSheets(fleet: FleetReport, assessment = false): Sheet[] {
     fleetVariants(fleet, tabs),
     ...table<FleetException>({
       name: exceptionsName,
-      subtitle: 'Devices with a peer outlier or a policy mismatch. Review both statuses when evaluating a difference.',
-      columns: [peerGroupColumn, settingColumn, ...evidenceColumns(fleet), peerStatusColumn, policyStatusColumn,
-        observedColumn, majorityColumn, expectedColumn],
+      subtitle: fleet.hierarchyPolicy ? 'Review differences between device settings and effective policy requirements.'
+        : 'Devices with a peer outlier or a policy mismatch. Review both statuses when evaluating a difference.',
+      columns: [memberColumn(fleet), settingColumn, ...evidenceColumns(fleet), evidenceStatus(fleet), policyStatusColumn,
+        observedColumn, ...peerOnly(fleet, majorityColumn), expectedColumn],
       items: fleet.exceptions,
       row: (item) => [item.group, item.setting, ...evidenceCells(item, fleet), item.peerStatus, item.policyStatus,
-        item.observed, item.majority, item.expected],
-      empty: 'No peer outliers or policy mismatches were recorded.',
+        item.observed, ...peerOnly(fleet, item.majority), item.expected],
+      empty: fleet.hierarchyPolicy ? 'No policy mismatches were recorded.' : 'No peer outliers or policy mismatches were recorded.',
       singleSheet: true,
       freezeColumns: 3,
     }, tabs),
     ...table<FleetGap>({
       name: gapsName,
       subtitle: 'Excluded captures, unassessed settings and evidence gaps. Fleet Summary includes skipped capture totals.',
-      columns: [peerGroupColumn, settingColumn, ...evidenceColumns(fleet), { label: 'Gap', width: 27 }, { label: 'Reason', width: 62 }],
+      columns: [memberColumn(fleet), settingColumn, ...evidenceColumns(fleet), { label: 'Gap', width: 27 }, { label: 'Reason', width: 62 }],
       items: fleet.gaps,
       row: (item) => [item.group, item.setting, ...evidenceCells(item, fleet), item.kind, item.reason],
       empty: 'No device-level coverage gaps were recorded.',

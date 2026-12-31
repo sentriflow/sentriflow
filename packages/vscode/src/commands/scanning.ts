@@ -8,6 +8,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import {
+  ConsistencyPolicyError,
   detectVendorWithConfidence,
   getVendor,
   isValidVendor,
@@ -538,7 +539,15 @@ export async function cmdScanBulk(
       reviewScope?: vscode.Uri[];
     }> => {
       progress.report({ message: 'Discovering files...' });
-      const { files, entries, failures, folderPaths } = await collectFilesToScan(scope, token, folderPattern);
+      let discovery;
+      try {
+        discovery = await collectFilesToScan(scope, token, folderPattern);
+      } catch (error) {
+        if (!(error instanceof ConsistencyPolicyError)) throw error;
+        return { entries:[], feedback: {revealProblems:false,
+          message: {level:'warning', text:'SentriFlow: Scan stopped. ' + error.message, actions:[]}} };
+      }
+      const { files, entries, failures, folderPaths, layoutExcluded } = discovery;
       const discoveryCancelled = token.isCancellationRequested;
       const assessment = localScope && !discoveryCancelled && files.every(isLocalReportFile)
         ? new BulkAssessment()
@@ -626,7 +635,8 @@ export async function cmdScanBulk(
             revealProblems: false,
             message: {
               level: 'info',
-              text: folderPattern
+              text: layoutExcluded ? 'SentriFlow: All ' + layoutExcluded + ' matching files were excluded by the repository layout.'
+                : folderPattern
                 ? 'SentriFlow: No files matched the pattern.'
                 : 'SentriFlow: No configuration files found. Use “SentriFlow: Scan Matching Files…” on the folder to check other filenames.',
               actions: [],
@@ -639,13 +649,15 @@ export async function cmdScanBulk(
         `Bulk scan complete: ${counts.scanned} files scanned, ${counts.findings} findings, ` +
           `${counts.undetected} undetected, ${counts.tooLarge} too large, ${counts.failed} failed`
       );
+      const feedback = bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal());
       return {
         entries,
-        feedback: bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal()),
+        feedback: layoutExcluded && feedback.message ? {...feedback, message:{...feedback.message,
+          text:feedback.message.text + ' · Excluded by repository layout: ' + layoutExcluded}} : feedback,
         // A filename pattern must never turn into an unrestricted folder review.
         reviewScope: folderPattern ? files : scope,
         report: analyzed > 0 && !reportSuppressionFailed && canSaveAssessmentReport()
-          ? assessment?.finish(failures, Boolean(categoryFilter))
+          ? assessment?.finish(failures, Boolean(categoryFilter), layoutExcluded)
           : undefined,
       };
     }

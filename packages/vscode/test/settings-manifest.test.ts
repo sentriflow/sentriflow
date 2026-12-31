@@ -56,14 +56,14 @@ describe('scan entry points', () => {
       const actions = pkg.contributes.menus[submenu]!;
       expect(actions.map(a => a.command.slice('sentriflow.'.length))).toEqual(surface === 'editor'
         ? ['scan', 'scanSelection', 'editConsistencyPolicy', 'selectVendor', 'sanitiseConfig']
-        : ['scanBulk', 'scanMatchingFiles', 'checkConsistency', 'sanitiseConfig', 'sanitiseFolder', 'suppressInExplorer']);
+        : ['scanBulk', 'scanMatchingFiles', 'checkConsistency', 'sanitiseConfig', 'configureLayout', 'excludeFolder', 'sanitiseFolder', 'suppressInExplorer']);
       for (const action of actions) {
         const command = pkg.contributes.commands.find(c => c.command === action.command);
         expect(command?.category).toBe('SentriFlow');
         expect(command?.title).not.toContain('SentriFlow:');
         expect(action.when).toBeTruthy();
         if (surface === 'explorer') {
-          expect(action.when?.includes('!listMultiSelection')).toBe(/sanitise|scanMatching/.test(action.command));
+          expect(action.when?.includes('!listMultiSelection')).toBe(/sanitise|scanMatching|configureLayout|excludeFolder/.test(action.command));
         }
       }
     });

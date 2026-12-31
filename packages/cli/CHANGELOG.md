@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-31
+
+### Added
+
+- Apply `.sentriflow-layout.json` during directory scans. Set `--layout` for a reviewed file or use `--no-layout` to disable discovery. Inspect mapped groups and skipped paths in human and JSON output.
+
+### Changed
+
+- Separate platform peer comparisons from version 3 policy checks in human output. Show checked, unchecked and unavailable inventory members in the CLI, HTML and Excel. An empty hierarchy shows that no requirements are defined. JSON fields and exit codes are unchanged.
+
 ## [0.31.0] - 2026-12-30
 
 ### Added

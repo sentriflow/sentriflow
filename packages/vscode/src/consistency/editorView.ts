@@ -1,5 +1,6 @@
 import { consistencyLabels, consistencyVendors, isConsistencyVendor } from '@sentriflow/core';
-import { editorScopes, editorScopeNames } from './editorHierarchy';
+import { editorScopeNames } from './editorHierarchy';
+import { scopePickerHtml, scopePickerScript } from './editorScopePicker';
 import { settingsFor } from './editorTypes';
 import { fieldsScript, fieldsCss } from './editorFields';
 import { validationScript, validationCss } from './editorValidation';
@@ -84,6 +85,17 @@ export function editorHtml(nonce: string): string {
   #hierarchy-device-picker { width: 100%; min-width: 0; padding-inline-end: 1.5em; text-overflow: ellipsis; }
   #hierarchy-device-path { overflow-wrap: anywhere; }
   #hierarchy-chooser { margin-bottom: 3px; }
+  .device-search { display: flex; align-items: center; gap: 6px; }
+  .device-search input { flex: 1; }
+  #hierarchy-picker > button { flex: 1 1 65px; }
+  #hierarchy-help { border-inline-start: 2px solid var(--focus); padding-inline-start: 8px; }
+  #draft-coverage { margin-top: 10px; }
+  #draft-coverage p { flex: 1 1 160px; }
+  #review-evidence { margin-top: 8px; }
+  #review-evidence li { padding: 3px 0; }
+  #hierarchy-layers { padding-inline-start: 18px; }
+  #hierarchy-inheritance { padding: 0 10px; }
+  #effective-info { border-radius: 0; border-block: 1px solid var(--border); }
   #hierarchy-layers { display: grid; gap: 4px; margin-block: 6px; }
   #hierarchy-layers li { padding: 4px 6px; border-inline-start: 2px solid var(--border); overflow-wrap: anywhere; }
   #hierarchy-layers .active-layer { border-inline-start-color: var(--focus); background: var(--surface); }
@@ -154,6 +166,11 @@ export function editorHtml(nonce: string): string {
     <button id="reload" type="button" hidden>Reload review</button>
   </div>
   <div id="editor" hidden>
+    <div id="draft-coverage" class="bar panel panel-body">
+      <p id="draft-summary" role="status"></p>
+      <button id="discard-hierarchy" type="button" class="text-button" hidden>Discard hierarchy…</button>
+      <button id="inspect-coverage" type="button" class="text-button">Review coverage</button>
+    </div>
     <div id="validation" aria-live="polite" hidden></div>
     <details id="overview" class="panel">
       <summary id="overview-title">Policy overview</summary>
@@ -166,11 +183,9 @@ export function editorHtml(nonce: string): string {
         <button id="undo" type="button" class="text-button" disabled>Undo</button>
       </div>
       <div class="panel">
-        <dl class="panel-head">
-          <div class="fact"><dt id="effective-label">Effective value</dt><dd id="effective"></dd></div>
-          <div class="fact"><dt>Source</dt><dd id="source"></dd></div>
-        </dl>
         <div class="panel-body fields">
+          ${scopePickerHtml}
+          <div class="target-fields" id="target-fields">
           <div class="target-fields">
             <div class="field">
               <label for="setting-picker">Setting</label>
@@ -181,22 +196,6 @@ export function editorHtml(nonce: string): string {
               <select id="target-picker"></select>
             </div>
           </div>
-          <div id="hierarchy-chooser" class="field" hidden>
-            <label for="hierarchy-device-search">Find an inventory device</label>
-            <input id="hierarchy-device-search" type="search" placeholder="Hostname, path, vendor, site or role">
-            <label for="hierarchy-device-picker">Inventory device</label>
-            <select id="hierarchy-device-picker" aria-describedby="hierarchy-device-path hierarchy-device-count"></select>
-            <p id="hierarchy-device-path" class="small muted"></p>
-            <p id="hierarchy-device-count" class="small muted" role="status"></p>
-          </div>
-          <div id="hierarchy-field" class="field" hidden>
-            <h3 id="hierarchy-title">Edit scope</h3>
-            <div id="hierarchy-picker" class="scope-picker" role="group" aria-labelledby="hierarchy-title" aria-describedby="hierarchy-help">
-              ${editorScopes.map(scope => `<button id="hierarchy-${scope}" type="button" aria-pressed="false">${editorScopeNames[scope]}</button>`).join('')}
-            </div>
-            <p id="hierarchy-help" class="small muted"></p>
-            <ol id="hierarchy-layers" class="small" aria-label="Requirement inheritance from Global to Device"></ol>
-          </div>
           <div id="scope-field" class="field">
             <h3 id="scope-title">Edit scope</h3>
             <div class="scope-picker" role="group" aria-labelledby="scope-title" aria-describedby="scope-help">
@@ -205,14 +204,30 @@ export function editorHtml(nonce: string): string {
             </div>
           </div>
           <p id="scope-help" class="muted small"></p>
+        </div>
+        <dl class="panel-head" id="effective-info">
+          <div class="fact"><dt id="effective-label">Effective value</dt><dd id="effective"></dd></div>
+          <div class="fact"><dt>Source</dt><dd id="source"></dd></div>
+          <div class="fact" id="preview-fact" hidden><dt>Device preview</dt><dd id="preview-result"></dd></div>
+        </dl>
+        <details id="hierarchy-inheritance" hidden>
+          <summary>How this requirement is inherited</summary>
+          <p class="small muted">The most specific rule wins. A local rule replaces the full inherited requirement.</p>
+          <ol id="hierarchy-layers" class="small" aria-label="Requirement inheritance from Global to Device"></ol>
+        </details>
+        <div class="panel-body fields" id="requirement-fields">
           <div class="field">
-            <label for="mode">Expected setting</label>
-            <select id="mode">
+            <div class="bar">
+              <label for="mode">Expected setting</label>
+              <button id="remove-requirement" type="button" class="text-button" aria-describedby="mode-help" hidden>Remove override</button>
+            </div>
+            <select id="mode" aria-describedby="mode-help">
               <option id="unset" value="clear">Clear default</option>
               <option id="exact-mode" value="exact">Require exact set</option>
               <option value="absent">Require absence</option>
             </select>
           </div>
+          <p id="mode-help" class="small muted" hidden></p>
           <div id="special-fields" hidden></div>
           <div id="values-field" class="field" hidden>
             <label for="values" id="value-label">Expected values</label>
@@ -223,7 +238,7 @@ export function editorHtml(nonce: string): string {
         </div>
       </div>
     </section>
-    <section class="editor-section" aria-labelledby="variants-title">
+    <section class="editor-section" id="observed-section" aria-labelledby="variants-title">
       <div class="bar">
         <h2 id="variants-title">Observed sets</h2>
         <p id="variants-count" class="muted small"></p>
@@ -281,15 +296,17 @@ export function editorHtml(nonce: string): string {
 </main>
 <dialog id="review-dialog" aria-labelledby="review-title">
   <h2 id="review-title" tabindex="-1">Review policy changes</h2>
-  <p id="review-impact" class="muted"></p>
+  <p id="review-coverage"></p>
+  <ul id="review-evidence"></ul>
+  <p id="review-impact" class="muted small"></p>
   <div id="review-validation"></div>
   <ul id="changes" class="changes panel"></ul>
-  <p class="muted small subtitle">The comparison uses the in-memory review. Apply to review updates it. Save as… creates a JSON policy file.</p>
+  <p class="muted small subtitle">Apply updates this review only. Save a copy… writes a JSON policy. Neither changes device configurations.</p>
   <p id="review-notice" class="notice" role="status" hidden></p>
   <div class="actions">
     <button id="back" type="button">Back</button>
-    <button id="apply" type="button">Apply to review</button>
-    <button id="save" type="button" class="primary">Save as…</button>
+    <button id="save" type="button">Save a copy…</button>
+    <button id="apply" type="button" class="primary">Apply to review</button>
   </div>
 </dialog>
 <script nonce="${safeNonce}">
@@ -389,6 +406,7 @@ export function editorHtml(nonce: string): string {
     return { ...state.target, vendor: candidate.vendor, group: candidate.group, hierarchyScope: scope,
       dimension: choices.includes(dimension) ? dimension : choices[0] };
   };
+  ${scopePickerScript}
   const diffNumber = (before, after) => number(before) + ' → ' + number(after);
 
   function notice(message, error = false) {
@@ -402,11 +420,17 @@ export function editorHtml(nonce: string): string {
 
   function updateControls() {
     const disabled = !state || blocked();
-    ['new', 'hierarchy', 'open', 'mode', 'values', 'group', 'platform', 'target-picker', 'setting-picker', 'hierarchy-device-picker', 'hierarchy-device-search'].forEach(id => {
+    ['new', 'hierarchy', 'open', 'mode', 'values', 'group', 'platform', 'target-picker', 'setting-picker', 'hierarchy-device-picker', 'hierarchy-device-search', 'hierarchy-path-picker'].forEach(id => {
       byId(id).disabled = disabled;
     });
     if (state?.version === 3) byId('hierarchy-picker').querySelectorAll('button').forEach(button => { button.disabled = disabled; });
-    byId('special-fields').inert = disabled;
+    byId('hierarchy-clear-device').disabled = disabled || !showingDevice();
+    byId('hierarchy-clear-search').disabled = disabled || !pickerSearch.value;
+    byId('discard-hierarchy').hidden = !state?.pendingHierarchy;
+    byId('discard-hierarchy').disabled = disabled;
+    byId('remove-requirement').disabled = disabled || !!waitingFor;
+    byId('special-fields').inert = disabled || !!waitingFor;
+    if (waitingFor) for (const id of ['mode','values','setting-picker']) byId(id).disabled = true;
     byId('overview-list').inert = disabled;
     byId('validation').inert = disabled;
     byId('review-validation').inert = disabled;
@@ -416,7 +440,7 @@ export function editorHtml(nonce: string): string {
     byId('reload').hidden = !stale || !state;
     byId('reload').disabled = !!pending;
     const invalid = disabled || hasErrors(state.impact);
-    byId('apply').disabled = invalid || !state.changes.length;
+    byId('apply').disabled = invalid || (!state.changes.length && !state.pendingHierarchy);
     byId('save').disabled = invalid || !state.canSave;
     byId('back').disabled = Boolean(pending);
     byId('variants').querySelectorAll('button').forEach(element => { element.disabled = disabled; });
@@ -427,28 +451,64 @@ export function editorHtml(nonce: string): string {
     else if (preview?.error) setText('draft-status', 'Fix the requirement to continue');
     else if (state && hasErrors(preview?.impact || state.impact)) setText('draft-status', 'Resolve policy errors before applying or saving');
     else if (state && dirty()) setText('draft-status', 'Review changes to stage this edit. Closing the editor discards unstaged input.');
+    else if (state?.pendingHierarchy) setText('draft-status', 'New hierarchy staged' + (changeCount ? ' · ' + countOf(changeCount, 'change') : ''));
     else if (changeCount) setText('draft-status', countOf(changeCount, 'draft change'));
     else setText('draft-status', 'No pending changes');
   }
 
+  function describeValue(values) {
+    return values?.length ? values.map(displayValue).join(', ') : values ? 'absence' : 'no requirement';
+  }
+
   function renderHierarchy() {
     const hierarchy = preview?.hierarchy || state.hierarchy;
-    const selected = state.target.hierarchyScope;
-    const winner = hierarchy.layers.find(layer => layer.scope === hierarchy.source);
-    setText('effective-label', dirty() && !preview?.hierarchy ? 'Staged effective value' : 'Effective for this device');
-    byId('effective').replaceChildren(valueNode(winner?.values, 'Unchecked', 'Require absence'));
-    setText('source', winner?.label || 'No requirement');
-    setText('hierarchy-help', countOf(hierarchy.affected, 'inventory device') + ' affected at this level' +
-      (hierarchy.overridden ? ' · ' + countOf(hierarchy.overridden, 'device') + ' with narrower overrides' : ''));
-    byId('hierarchy-layers').replaceChildren(...hierarchy.layers.map(layer => {
+    const selected = editScope();
+    const layerIndex = hierarchy.layers.findIndex(layer => layer.scope === selected);
+    const trail = hierarchy.layers.slice(0, layerIndex + 1);
+    const effective = trail.findLast(layer => layer.values !== undefined);
+    const inherited = trail.slice(0, -1).findLast(layer => layer.values !== undefined);
+    const device = currentGroup();
+    const isDevice = selected === 'device';
+    const text = showingDevice() ? ' · Preview only on ' + deviceName(device) : '';
+    const help = isDevice ? 'Editing only ' + deviceName(device) + '.' :
+      countOf(hierarchy.affected, 'inventory device') + ' affected at this level' +
+      (hierarchy.overridden ? ' · ' + countOf(hierarchy.overridden, 'device') + ' with narrower overrides' : '') + text;
+    setText('hierarchy-help', help);
+    setText('effective-label', dirty() && !preview?.hierarchy ? 'Staged value' : 'Effective at ' + scopeNames[selected]);
+    byId('effective').replaceChildren(valueNode(effective?.values, 'Unchecked', 'Require absence'));
+    setText('source', effective?.label || 'No requirement');
+    if (showingDevice()) {
+      const winner = hierarchy.layers.find(layer => layer.scope === hierarchy.source);
+      const row = (preview?.impact || state.impact).rows.find(row => row.vendor === device.vendor && row.group === device.group);
+      const evidence = byId('preview-result');
+      if (!row) evidence.replaceChildren(node('span', 'No eligible capture', 'muted'));
+      else {
+        const [label, style] = statuses[row.settingAfter];
+        evidence.replaceChildren('Observed ', valueNode(row.observed, 'Unassessed', 'No values observed'), ' · ',
+          ...(isDevice ? [] : [winner ? scopeNames[winner.scope] + ' expects ' : '',
+            valueNode(winner?.values, 'No requirement', 'Require absence'), ' · ']), node('strong', label, style));
+      }
+    }
+    const layers = showingDevice() ? hierarchy.layers : trail;
+    const winner = layers.findLast(layer => layer.values !== undefined);
+    byId('hierarchy-layers').replaceChildren(...layers.map(layer => {
       const item = node('li', undefined, layer.scope === selected ? 'active-layer' : '');
-      const winner = layer.scope === hierarchy.source;
       item.append(node('strong', layer.label),
-        node('div', winner ? 'Effective source' : layer.values !== undefined ? 'Overridden' : 'No local requirement', 'muted'),
+        node('div', layer === winner ? 'Effective source' : layer.values !== undefined ? 'Overridden' : 'No local requirement', 'muted'),
         ...(layer.values === undefined ? [] : [valueNode(layer.values, 'Unchecked', 'Require absence')]));
-      byId('hierarchy-' + layer.scope).setAttribute('aria-pressed', String(layer.scope === selected));
       return item;
     }));
+    const existing = state.hierarchy.declared !== undefined;
+    const parent = inherited && scopeNames[inherited.scope];
+    const clear = existing ? parent ? 'Remove override · inherit from ' + parent : 'Remove requirement' :
+      parent ? 'Inherit from ' + parent : 'No requirement';
+    setText('unset', clear);
+    setText('remove-requirement', parent ? 'Remove override' : 'Remove requirement');
+    const fallback = inherited ? 'Inherit ' + describeValue(inherited.values) + ' from ' + inherited.label + '.' :
+      (isDevice ? deviceName(device) + ' will be unchecked for this setting.' : 'Devices without a narrower rule will be unchecked for this setting.');
+    const hint = input.mode === 'absent' ? 'Require absence checks that the setting is missing.' : '';
+    const consequence = input.mode === 'clear' ? fallback : 'Without this rule · ' + fallback;
+    setText('mode-help', [hint, consequence].filter(Boolean).join(' '));
   }
 
   function renderForm() {
@@ -475,10 +535,10 @@ export function editorHtml(nonce: string): string {
     else if (state.version === 2) {
       setText('scope-help', 'This default applies to ' + affected + ' without a group override.');
     } else setText('scope-help', 'The platform requirement applies to ' + affected + '.');
-    if (state.hierarchy) {
-      renderHierarchy();
-      setText('unset', state.target.hierarchyScope === 'global' ? 'Clear global requirement' : 'Inherit requirement');
-    } else setText('unset', inGroup ? 'Inherit default' : 'Clear default');
+    if (state.hierarchy && !waitingFor) renderHierarchy();
+    else setText('unset', inGroup ? 'Inherit default' : 'Clear default');
+    byId('mode-help').hidden = !state.hierarchy;
+    byId('remove-requirement').hidden = state.hierarchy?.declared === undefined || input.mode === 'clear';
     setText('exact-mode', ['loginBanner','motdBanner','execBanner'].includes(state.target.dimension) ? 'Require banner' : 'Require exact set');
     byId('mode').value = input.mode;
     const special = renderFields();
@@ -500,7 +560,7 @@ export function editorHtml(nonce: string): string {
   function renderVariants(focusIndex) {
     const group = currentGroup();
     const where = state.version === 2 && state.grouping !== 'platform' ? state.target.group : group?.label;
-    setText('variants-title', state.hierarchy ? 'Observed on this device' : where ? 'Observed in ' + where : 'Observed sets');
+    setText('variants-title', state.hierarchy ? 'Observed on ' + deviceName(group) : where ? 'Observed in ' + where : 'Observed sets');
     const assessed = state.variants.reduce((total, variant) => total + variant.count, 0);
     const count = countOf(assessed, 'assessed capture');
     setText('variants-count', state.unassessed ? count + ' · ' + number(state.unassessed) + ' unassessed' : count);
@@ -510,7 +570,7 @@ export function editorHtml(nonce: string): string {
     state.variants.slice(0, variantLimit).forEach((variant, index) => {
       const row = node('li', undefined, 'variant');
       const info = node('div');
-      const usage = number(variant.count) + ' of ' + number(assessed) + (variant.majority ? ' · majority' : '');
+      const usage = number(variant.count) + ' of ' + number(assessed) + (variant.majority && !state.hierarchy ? ' · majority' : '');
       info.append(valueNode(variant.values, '', 'No values observed'), node('p', usage, 'muted small'));
       row.append(info);
       if (variant.values.length) {
@@ -522,6 +582,11 @@ export function editorHtml(nonce: string): string {
           row.append(button('View sample', () => post('notice', { index })));
           use.textContent = 'Use this banner';
           use.setAttribute('aria-label', 'Use ' + displayValue(variant.values[0]));
+        }
+        if (state.hierarchy && editScope() !== 'device') {
+          const where = ' at ' + scopeNames[editScope()] + ' scope';
+          use.textContent += where;
+          use.setAttribute('aria-label', use.getAttribute('aria-label') + where);
         }
         row.append(use);
       }
@@ -551,6 +616,7 @@ export function editorHtml(nonce: string): string {
     const active = document.activeElement?.dataset.device;
     const rows = visibleRows(impact).filter(row => filter(comparisonSide === 'before' ? {...row,after:row.before} : row) && (!query || [row.deviceId, row.hostname, vendorName(row.vendor), row.group, row.reason]
       .some(value => value?.toLowerCase().includes(query))));
+    rows.sort((a,b) => priority(a) - priority(b));
     list.replaceChildren();
     rows.slice(0, deviceLimit).forEach(row => {
       const item = node('li', undefined, 'impact-row');
@@ -573,7 +639,7 @@ export function editorHtml(nonce: string): string {
       if (row.before !== row.after) result.append(node('span', statuses[row.before][0] + ' → ', 'muted'));
       result.append(node('strong', label, style));
       head.append(link, result);
-      const context = node('p', [row.hostname && row.hostname !== row.deviceId ? row.deviceId : '', vendorName(row.vendor), row.group].filter(Boolean).join(' · '), 'muted small');
+      const context = node('p', [vendorName(row.vendor), state.hierarchy ? row.group : row.hostname && row.hostname !== row.deviceId ? row.deviceId : '', !state.hierarchy && row.group].filter(Boolean).join(' · '), 'muted small');
       const data = node('dl', undefined, 'small');
       const supported = labels.capabilities[row.vendor]?.includes(state.target.dimension);
       const observed = valueNode(row.observed, supported ? 'Unassessed' : 'Unsupported', 'No values observed');
@@ -606,31 +672,16 @@ export function editorHtml(nonce: string): string {
     const status = preview?.error ? 'Before → staged draft' : awaitingPreview ? 'Updating preview…' : 'Before → draft';
     setText('impact-status', status);
     renderValidation(impact);
+    const summary = byId('draft-summary');
+    summary.classList.toggle('warning', !assigned(after));
+    summary.textContent = (state.pendingHierarchy ? 'New hierarchy · ' : '') + coverageText(after);
+    byId('policy-exit').hidden = !assigned(after) && !hasErrors(impact);
     setText('policy-exit', hasErrors(impact) ? 'Invalid policy · Exit 2' : 'Policy exit ' + diffNumber(before.exitCode, after.exitCode));
     byId('policy-exit').className = hasErrors(impact) ? 'error' : after.exitCode === 0 ? 'good' : 'warning';
     byId('policy-gaps').hidden = !before.gaps && !after.gaps;
     setText('policy-gaps', 'Policy gaps ' + diffNumber(before.gaps, after.gaps));
     renderResults(impact);
     renderDevices(impact, focusIndex);
-  }
-
-  function renderDevicePicker() {
-    const search = byId('hierarchy-device-search').value.trim().toLowerCase();
-    const selected = currentGroup();
-    const choices = state.groups.filter(candidate => [candidate.label, candidate.hostname].some(value => value?.toLowerCase().includes(search)));
-    const pinned = !choices.includes(selected);
-    const display = pinned ? [selected, ...choices] : choices;
-    byId('hierarchy-device-picker').replaceChildren(...display.map(candidate => {
-      const name = candidate.hostname || candidate.group.split('/').at(-1);
-      const option = node('option', [pinned && candidate === selected ? 'Current (outside results)' : '', name, candidate.group].filter(Boolean).join(' · ') +
-        (candidate.count ? '' : ' · No eligible capture'));
-      option.value = candidate.group;
-      option.selected = candidate === selected;
-      return option;
-    }));
-    setText('hierarchy-device-path', selected.group);
-    setText('hierarchy-device-count', number(choices.length) + ' of ' + countOf(state.groups.length, 'device') +
-      (pinned ? ' · Current selection kept separately' : ''));
   }
 
   function renderState() {
@@ -640,7 +691,9 @@ export function editorHtml(nonce: string): string {
     byId('hierarchy').hidden = state.version === 3;
     byId('policy-name').title = [name, state.selection, state.grouping].filter(Boolean).join(' · ');
     setText('setting', settingName(state.target.dimension));
-    setText('target', group?.label || vendorName(state.target.vendor));
+    const heading = waitingFor ? scopeNames[waitingFor] + ' · No target selected' :
+      state.hierarchy ? state.hierarchy.layers.find(layer => layer.scope === editScope()).label : group?.label || vendorName(state.target.vendor);
+    setText('target', heading);
     const selection = 'Selection · ' + state.selection;
     const expandable = selection.length > 64;
     byId('selection').hidden = expandable || !state.selection;
@@ -656,8 +709,11 @@ export function editorHtml(nonce: string): string {
       return option;
     }));
     byId('hierarchy-field').hidden = !state.hierarchy;
-    byId('hierarchy-chooser').hidden = !state.hierarchy;
-    if (state.hierarchy) renderDevicePicker();
+    if (state.hierarchy) renderPicker();
+    for (const id of ['target-fields','effective-info','requirement-fields']) byId(id).hidden = !!waitingFor;
+    byId('hierarchy-inheritance').hidden = !state.hierarchy || !!waitingFor;
+    byId('observed-section').hidden = !!state.hierarchy && !showingDevice();
+    byId('preview-fact').hidden = !state.hierarchy || !showingDevice();
     byId('target-field').hidden = state.version !== 2 || state.groups.length < 2;
     const picker = byId('target-picker');
     picker.replaceChildren(...(state.version === 3 ? [] : state.groups).map((candidate, index) => {
@@ -673,17 +729,40 @@ export function editorHtml(nonce: string): string {
     updateControls();
   }
 
+  byId('inspect-coverage').addEventListener('click', () => {
+    inspect(false, 'all');
+    byId('impact-title').focus();
+  });
+
   function openReview() {
     const { before, after, rows } = state.impact;
-    const newFailures = rows.filter(filters['newly-failing']).length;
+    const failures = rows.filter(filters['newly-failing']);
     const resolved = rows.filter(filters.resolved).length;
     const noLongerCovered = rows.filter(filters['no-longer-covered']).length;
-    const settingImpact = [number(newFailures) + ' newly failing', number(resolved) + ' resolved',
+    const settingImpact = [number(failures.length) + ' newly failing', number(resolved) + ' resolved',
       number(noLongerCovered) + ' no longer covered'];
     const gaps = before.gaps || after.gaps ? ' · Policy gaps ' + diffNumber(before.gaps, after.gaps) : '';
     renderValidation(state.impact, true);
-    const exit = hasErrors(state.impact) ? 'Invalid policy · Exit 2' : 'Policy exit ' + diffNumber(before.exitCode, after.exitCode);
+    const exit = hasErrors(state.impact) ? 'Invalid policy · Exit 2' : !assigned(after) ? 'No devices evaluated' :
+      'Policy exit ' + diffNumber(before.exitCode, after.exitCode);
     setText('review-impact', 'Whole policy · ' + settingImpact.join(' · ') + '. ' + exit + gaps + '.');
+    byId('review-coverage').className = !assigned(after) || after.untargeted ? 'warning' : '';
+    setText('review-coverage', coverageText(after));
+    const evidence = failures.slice(0, 3).map(row => {
+      const item = node('li');
+      const where = row.hostname || row.deviceId;
+      const issue = row.issueSetting || settingName(state.target.dimension);
+      item.append(node('strong', where + ' · New mismatch · ' + issue, 'warning'));
+      if (!row.issueSetting) {
+        const detail = node('p', undefined, 'small');
+        detail.append('Observed ', valueNode(row.observed, 'Unassessed', 'No values observed'), ' · Expected ',
+          valueNode(row.expected, 'Unchecked', 'Require absence'));
+        item.append(detail);
+      }
+      return item;
+    });
+    if (failures.length > evidence.length) evidence.push(node('li', 'See all newly failing devices in Fleet impact.', 'small muted'));
+    byId('review-evidence').replaceChildren(...evidence);
     const changes = state.changes.map(change => {
       const item = node('li');
       const group = state.groups.find(candidate => candidate.vendor === change.vendor && candidate.group === change.group);
@@ -698,6 +777,7 @@ export function editorHtml(nonce: string): string {
       item.append(node('h3', settingName(change.dimension)), node('p', place, 'muted small'), details);
       return item;
     });
+    if (state.pendingHierarchy) changes.unshift(node('li', 'Create a hierarchy in this review. You can still compare peers.', 'small'));
     if (!changes.length) changes.push(node('li', 'The draft has the same requirements as the current review.'));
     byId('changes').replaceChildren(...changes);
     byId('review-notice').hidden = true;
@@ -733,7 +813,7 @@ export function editorHtml(nonce: string): string {
   }
 
   function changeInput(next, fromTyping = false) {
-    if (blocked() || (sameInput(input, next))) return;
+    if (blocked() || waitingFor || sameInput(input, next)) return;
     if (!fromTyping || !typing) {
       inputHistory.push(input);
       if (inputHistory.length > 30) inputHistory.shift();
@@ -763,7 +843,10 @@ export function editorHtml(nonce: string): string {
 
   function stageThen(next) {
     if (!dirty()) return next();
-    if (preview?.error) return focusInput();
+    if (preview?.error) {
+      notice('Fix the invalid value or use Undo before leaving this setting.', true);
+      return focusInput();
+    }
     clearPreviewTimer();
     afterStage = next;
     action('stage', { input, requestId: ++requestId });
@@ -774,15 +857,6 @@ export function editorHtml(nonce: string): string {
     stageThen(() => action('target', { target }));
   }
 
-  byId('hierarchy-device-search').addEventListener('input', renderDevicePicker);
-  byId('hierarchy-device-picker').addEventListener('change', event => {
-    const candidate = state.groups.find(candidate => candidate.group === event.target.value);
-    event.target.value = state.target.group;
-    if (candidate) switchTarget(targetFor(candidate, state.target.hierarchyScope));
-  });
-  for (const scope of Object.keys(scopeNames)) {
-    byId('hierarchy-' + scope).addEventListener('click', () => switchTarget(targetFor(currentGroup(), scope)));
-  }
   byId('group').addEventListener('click', () => switchTarget({ ...state.target, scope: 'group' }));
   byId('platform').addEventListener('click', () => switchTarget({ ...state.target, scope: 'platform' }));
   byId('target-picker').addEventListener('change', event => {
@@ -798,6 +872,10 @@ export function editorHtml(nonce: string): string {
     const dimension = event.target.value;
     event.target.value = state.target.dimension;
     switchTarget({ ...state.target, dimension });
+  });
+  byId('remove-requirement').addEventListener('click', () => {
+    changeInput({mode: 'clear', text: ''});
+    byId('mode').focus();
   });
   byId('mode').addEventListener('change', event => {
     const mode = event.target.value;
@@ -840,6 +918,7 @@ export function editorHtml(nonce: string): string {
   byId('new').addEventListener('click', () => action('new'));
   byId('open').addEventListener('click', () => action('import'));
   byId('reload').addEventListener('click', () => action('reload'));
+  byId('discard-hierarchy').addEventListener('click', () => action('reload'));
   byId('apply').addEventListener('click', () => { if (dialog.open) action('apply'); });
   byId('save').addEventListener('click', () => { if (dialog.open) action('save'); });
   byId('back').addEventListener('click', () => dialog.close());
@@ -855,7 +934,7 @@ export function editorHtml(nonce: string): string {
       if (dialog.open) dialog.close();
       const wasAction = pending;
       const next = pending === 'stage' && afterStage;
-      if (!state || !sameTarget(state.target, message.target)) {
+      if (!state || !sameTarget(state.target, message.target) || ['apply','save','import','reload','hierarchy','new'].includes(wasAction)) {
         variantLimit = variantPageSize;
         deviceLimit = devicePageSize;
         comparisonSide = 'after';
@@ -865,9 +944,11 @@ export function editorHtml(nonce: string): string {
       const restoreFocus = finishAction();
       clearPreviewTimer();
       stale = false;
-      if (!state || state.version !== message.version || ['hierarchy','import','reload'].includes(wasAction)) {
-        byId('hierarchy-device-search').value = '';
+      if (!state || !wasAction || state.version !== message.version || ['hierarchy','import','reload','new'].includes(wasAction)) {
+        resetPicker();
       }
+      if (wasAction === 'undo' && !waitingFor && !sameTarget(state.target, message.target)) resetPicker();
+      if (['apply','save','import','reload','hierarchy','new'].includes(wasAction)) selectedOnly = false;
       const enteringHierarchy = state && state.version !== 3 && message.version === 3;
       const changeDevice = message.version === 3 && (!state || state.target.group !== message.target.group);
       state = message;
@@ -884,6 +965,17 @@ export function editorHtml(nonce: string): string {
       if (enteringHierarchy || wasAction === 'hierarchy' || wasAction === 'reload') byId('setting-picker').focus({ preventScroll: true });
       else restoreFocus();
       if (next) next();
+    } else if ((message.type === 'applied' || message.type === 'restored') && state) {
+      const status = message.type === 'restored' ? 'Previous review restored' : 'Applied to this review';
+      if (message.type === 'restored') {
+        comparisonSide = 'after';
+        selectedOnly = false;
+        byId('filter').value = 'all';
+        byId('search').value = '';
+        renderImpact();
+      }
+      notice(status + '. ' + coverageText(state.impact.after));
+      setText('draft-status', status);
     } else if (message.type === 'preview') {
       if (pending === 'stage' || !state || stale || message.revision !== state.revision || message.requestId !== requestId) return;
       preview = message;

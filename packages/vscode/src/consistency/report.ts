@@ -1,4 +1,5 @@
 import { editableSettings } from './editorTypes';
+import { fleetCss, fleetHtml, fleetRowsScript, fleetScript } from './reportFleet';
 
 export function consistencyHtml(nonce: string): string {
   const safeNonce = nonce.replace(/[^a-zA-Z0-9+/_=-]/g, '');
@@ -186,6 +187,7 @@ export function consistencyHtml(nonce: string): string {
     .highlight, .preview-setting { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 450px) { h1 { font-size: 24px; } }
+  ${fleetCss}
 </style>
 </head>
 <body>
@@ -198,8 +200,13 @@ export function consistencyHtml(nonce: string): string {
     </div>
     <div class="actions">
       <button id="refresh" type="button" disabled>Refresh captures</button>
+      <button id="layout" type="button" disabled>Configure repository layout…</button>
       <button id="groups" type="button" disabled>Peer groups…</button>
       <button id="import" type="button" title="Apply expected settings from a JSON file" disabled>Import policy…</button>
+      <button id="edit-policy" type="button" disabled>
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 11L11.5 1.5L14.5 4.5L5 14L1.5 14.5ZM9.5 3.5L12.5 6.5"/></svg>
+        Edit policy…
+      </button>
       <button id="export" type="button" disabled>
         <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 2H5Q3.5 2 3.5 4V6Q3.5 8 1.5 8Q3.5 8 3.5 10V12Q3.5 14 5 14H6M10 2H11Q12.5 2 12.5 4V6Q12.5 8 14.5 8Q12.5 8 12.5 10V12Q12.5 14 11 14H10"/></svg>
         Export policy (JSON)…
@@ -213,6 +220,18 @@ export function consistencyHtml(nonce: string): string {
   <p class="intro subtle" id="loading" role="status">Loading peer groups…</p>
   <div id="content" hidden>
     <p class="intro subtle scope" id="snapshot-info"></p>
+    <p class="intro scope" id="layout-summary" hidden></p>
+    <button id="restore-layout" type="button" hidden>Use repository grouping</button>
+    <p class="intro" id="local-only" hidden>Open a trusted local workspace to configure peer groups, edit or import policies, or save files.</p>
+    <div id="attached-policy" class="policy-binding" hidden>
+      <div aria-live="polite">
+        <p><span id="policy-label">Policy</span> · <strong id="policy-name"></strong></p>
+        <p id="policy-scope" class="subtle"></p>
+      </div>
+      <button id="detach" type="button">Detach policy</button>
+    </div>
+    ${fleetHtml}
+    <div id="group-view">
     <div class="platform-bar">
       <p id="platform-count" class="subtle" role="status"></p>
       <div id="platform-picker" hidden>
@@ -232,14 +251,6 @@ export function consistencyHtml(nonce: string): string {
         </select>
       </div>
       <p id="expectation-scope-help" class="subtle" hidden></p>
-    </div>
-    <p class="intro" id="local-only" hidden>Open a trusted local workspace to configure peer groups, import policies or save files.</p>
-    <div id="attached-policy" class="policy-binding" hidden>
-      <div aria-live="polite">
-        <p>Attached policy · <strong id="policy-name"></strong></p>
-        <p id="policy-scope" class="subtle"></p>
-      </div>
-      <button id="detach" type="button">Detach policy</button>
     </div>
     <div class="facts" id="facts" aria-label="Capture counts"></div>
     <section id="overview" aria-labelledby="overview-title" hidden>
@@ -299,6 +310,7 @@ export function consistencyHtml(nonce: string): string {
       </div>
       <div id="excluded-results"></div>
     </section>
+    </div>
   </div>
 </main>
 <dialog id="groups-dialog" aria-labelledby="groups-title" aria-describedby="groups-description">
@@ -466,6 +478,9 @@ export function consistencyHtml(nonce: string): string {
     if (state) vscode.postMessage({ type, revision: state.revision, expectationsRevision: state.expectationsRevision, ...fields });
   }
 
+  ${fleetRowsScript}
+  ${fleetScript}
+
   function absenceLabel(dimension, expected) {
     const name = absenceNames[dimension];
     if (!name) return expected ? 'Expect no explicit setting' : 'No explicit setting';
@@ -541,11 +556,11 @@ export function consistencyHtml(nonce: string): string {
     }));
     groupPicker.value = state.activeGroup || '';
     byId('named-group-picker').hidden = !state.peerMode || !groupOptions.length;
-    byId('scope-picker').hidden = !!hierarchy || !state.peerMode || !activeVendor;
+    byId('scope-picker').hidden = state.readOnly || !!hierarchy || !state.peerMode || !activeVendor;
     byId('expectation-scope').value = state.scopeMode || 'group';
     byId('expectation-scope').options[0].disabled = !state.activeGroup;
     const help = byId('expectation-scope-help');
-    help.hidden = !state.peerMode || !activeVendor;
+    help.hidden = state.readOnly || !state.peerMode || !activeVendor;
     help.textContent = hierarchy
       ? [hierarchy.site, hierarchy.role, 'Use Edit policy… to change inherited requirements.'].filter(Boolean).join(' · ')
       : state.scopeMode === 'platform'
@@ -602,55 +617,80 @@ export function consistencyHtml(nonce: string): string {
     return visible;
   }
 
+  function renderToolbar() {
+    const { report, expected, scopeLabel, policy: attachment } = model;
+    byId('loading').hidden = true;
+    byId('content').hidden = false;
+    byId('scope').textContent = 'Scope · ' + (scopeLabel || 'Explorer selection');
+    byId('snapshot-info').textContent = model.generatedAt
+      ? 'Saved files · ' + new Date(model.generatedAt).toLocaleString() + ' · ' + model.securityCoverage : '';
+    const attached = model.peerFile || attachment;
+    const localHierarchy = !!model.hierarchy && !attached;
+    byId('detach').textContent = localHierarchy ? 'Leave hierarchy' : 'Detach policy';
+    byId('attached-policy').hidden = !attached && !localHierarchy;
+    byId('policy-label').textContent = localHierarchy ? 'This review only' : 'Attached policy';
+    byId('policy-name').textContent = attached?.name || (localHierarchy ? 'Unsaved hierarchy' : '');
+    byId('policy-scope').textContent = model.peerFile
+      ? [model.peerFile.scope, model.peerFile.modified ? 'Edited' : 'As imported',
+        model.missingGroups?.length ? plural(model.missingGroups.length, model.hierarchy ? 'device' : 'policy group') + ' without eligible captures' : '']
+        .filter(Boolean).join(' · ')
+      : attachment ? model.vendors[attachment.vendor] + ' · ' + attachment.scope +
+      ' · ' + (attachment.modified ? 'Edited' : 'As imported') +
+      (report.groups.some(group => group.vendor === attachment.vendor) ? '' : ' · No eligible captures') : '';
+    byId('refresh').disabled = false;
+    const local = model.policyFilesAvailable === true;
+    const required = 'Open a trusted local workspace to configure peer groups, edit or import policies, or save files.';
+    byId('layout').disabled = !local || !model.canConfigureLayout;
+    byId('layout').title = !local ? required : !model.canConfigureLayout
+      ? 'Choose a single folder to map its repository layout' : 'Map folder names, group peers and exclude paths before scanning';
+    const layoutNote = byId('layout-summary');
+    byId('restore-layout').hidden = !model.canRestoreLayout || !local;
+    layoutNote.hidden = !model.layoutFields && !model.layoutExcluded;
+    layoutNote.textContent = [
+      model.layoutFields?.length ? (model.layoutActive ? 'Peer comparison by ' + model.layoutFields.join(' + ')
+        : 'Policy or manual groups override layout grouping') : 'Repository layout',
+      (model.layoutExcluded || 0) + ' excluded before scanning',
+      model.layoutUnresolved ? plural(model.layoutUnresolved, 'path') + (model.layoutUnresolved === 1 ? ' needs' : ' need') + ' review in Configure repository layout' : '',
+    ].filter(Boolean).join(' · ');
+    byId('groups').hidden = !!model.hierarchy;
+    byId('groups').disabled = !!model.hierarchy || !local || !model.grouping;
+    byId('groups').title = local ? 'Preview and configure capture membership' : required;
+    byId('import').disabled = !local || !(report.groups.length || model.hasSources);
+    byId('import').title = !local ? required : (report.groups.length || model.hasSources) ? 'Apply expected settings to a matching platform' : 'Choose eligible captures first';
+    byId('edit-policy').disabled = !local || !report.groups.length;
+    byId('edit-policy').title = !local ? required : !report.groups.length ? 'Choose eligible captures first'
+      : view === 'fleet' || view === 'comparison' ? 'Open the policy for this selection'
+      : 'Edit the selected setting in the policy editor';
+    byId('detach').disabled = model.canDetachPolicy === false;
+    byId('export-report').disabled = !local;
+    byId('export-report').title = local ? 'Export this review as HTML or Excel' : required;
+    byId('export').disabled = !local || (!model.peerMode && !Object.keys(expected).length && !model.suggested?.length);
+    byId('export').title = !local ? required : byId('export').disabled ? 'Choose an expected variant first' : 'Preview expected settings for JSON export';
+    byId('local-only').hidden = local;
+  }
+
   function render() {
-    const { report, expected, labels, skipped, scopeLabel, policy: attachment } = state;
+    renderToolbar();
+    renderFleetControls();
+    if (view === 'fleet') return;
+    const { report, expected, labels, skipped } = state;
     const group = activeGroup();
     const checks = group ? group.checks : [];
     const visible = overviewChecks(checks);
     if (!visible.some((check) => check.dimension === active)) {
       active = visible.find(needsReview)?.dimension || visible[0]?.dimension;
     }
-    byId('loading').hidden = true;
-    byId('content').hidden = false;
     const inGroup = group?.devices || 0;
-    byId('scope').textContent = 'Scope · ' + (scopeLabel || 'Explorer selection');
-    byId('snapshot-info').textContent = state.generatedAt
-      ? 'Saved files · ' + new Date(state.generatedAt).toLocaleString() + ' · ' + state.securityCoverage : '';
     renderPlatforms();
-    const attached = state.peerFile || attachment;
-    const localHierarchy = !!state.hierarchy && !attached;
-    byId('detach').textContent = localHierarchy ? 'Leave hierarchy' : 'Detach policy';
-    byId('attached-policy').hidden = !attached && !localHierarchy;
-    byId('policy-name').textContent = attached?.name || (localHierarchy ? 'Unsaved hierarchy' : '');
-    byId('policy-scope').textContent = state.peerFile
-      ? [state.peerFile.scope, state.peerFile.modified ? 'Edited' : 'As imported',
-        state.missingGroups?.length ? plural(state.missingGroups.length, state.hierarchy ? 'device' : 'policy group') + ' without eligible captures' : '']
-        .filter(Boolean).join(' · ')
-      : attachment ? state.vendors[attachment.vendor] + ' · ' + attachment.scope +
-      ' · ' + (attachment.modified ? 'Edited' : 'As imported') +
-      (report.groups.some(group => group.vendor === attachment.vendor) ? '' : ' · No eligible captures') : '';
-    byId('refresh').disabled = false;
-    const local = state.policyFilesAvailable === true;
-    const required = 'Open a trusted local workspace to configure peer groups, import policies or save files.';
-    byId('groups').hidden = !!state.hierarchy;
-    byId('groups').disabled = !!state.hierarchy || !local || !state.grouping;
-    byId('groups').title = local ? 'Preview and configure capture membership' : required;
-    byId('import').disabled = !local || !report.groups.length;
-    byId('import').title = !local ? required : report.groups.length ? 'Apply expected settings to a matching platform' : 'Choose eligible captures first';
-    byId('detach').disabled = state.canDetachPolicy === false;
-    byId('export-report').disabled = !local;
-    byId('export-report').title = local ? 'Export this review as HTML or Excel' : required;
-    byId('export').disabled = !local || (!state.peerMode && !Object.keys(expected).length && !state.suggested?.length);
-    byId('export').title = !local ? required : byId('export').disabled ? 'Choose an expected variant first' : 'Preview expected settings for JSON export';
-    byId('local-only').hidden = local;
     const facts = byId('facts');
     facts.replaceChildren();
-    if (state.hierarchy) addFact(facts, report.groups.length, 'Eligible devices');
+    if (state.hierarchy) addFact(facts, inGroup, 'Selected device');
     else addFact(facts, inGroup, state.peerMode ? 'Devices in this peer group' : 'Devices in this platform');
-    addFact(facts, report.excluded.length, 'Excluded captures');
+    addFact(facts, report.excluded.length, state.layoutExcluded ? 'Outside peer comparison' : 'Excluded captures');
     addFact(facts, skipped, 'Skipped by filename');
     const withDifferences = checks.filter(check => state.policyMatches[check.dimension]?.mismatches).length;
-    addFact(facts, Object.keys(expected).length, 'Expected settings' +
+    if (state.readOnly) addFact(facts, checks.filter(check => check.majority).length, 'Settings with a majority');
+    else addFact(facts, Object.keys(expected).length, (state.hierarchy ? 'Requirements on this device' : 'Expected settings') +
       (withDifferences ? ' · ' + withDifferences + ' with differences' : ''));
     byId('overview').hidden = checks.length === 0;
     byId('checks').replaceChildren();
@@ -669,7 +709,7 @@ export function consistencyHtml(nonce: string): string {
       status.setAttribute('role', 'cell');
       const badges = node('div', undefined, 'status-line');
       if (state.hierarchy) {
-        if (check.compared) badges.append(badge('Assessed'));
+        if (check.compared) badges.append(badge('Observed'));
       } else if (check.status !== 'consistent' || !check.unassessed.length) {
         badges.append(check.status === 'outliers'
           ? badge(plural(check.outliers.length, 'outlier'), 'warning')
@@ -703,7 +743,7 @@ export function consistencyHtml(nonce: string): string {
       const policy = node('td', undefined, 'policy-column');
       policy.setAttribute('role', 'cell');
       policy.append(narrowLabel('Expected matches'));
-      if (expectedValues === undefined) policy.append(node('span', 'No expectation', 'subtle'));
+      if (expectedValues === undefined) policy.append(node('span', state.hierarchy ? 'Unchecked · no requirement' : 'No expectation', 'subtle'));
       else {
         const counts = node('div', undefined, 'status-line');
         counts.append(node('span', check.compared ? ratio(comparison.matches, check.compared) + ' match' : 'No comparable devices'));
@@ -715,7 +755,9 @@ export function consistencyHtml(nonce: string): string {
       row.append(setting, status, majority, policy);
       byId('checks').append(row);
     }
-    byId('excluded-tab').textContent = 'Excluded captures (' + report.excluded.length.toLocaleString() + ')';
+    const exclusionLabel = state.layoutExcluded ? 'Outside peer comparison' : 'Excluded captures';
+    byId('excluded-title').textContent = exclusionLabel;
+    byId('excluded-tab').textContent = exclusionLabel + ' (' + report.excluded.length.toLocaleString() + ')';
     byId('excluded-tab').setAttribute('aria-pressed', String(showingExcluded));
     byId('details-tab').setAttribute('aria-pressed', String(!showingExcluded));
     byId('details').hidden = showingExcluded;
@@ -817,7 +859,9 @@ export function consistencyHtml(nonce: string): string {
       const guidance = [];
       if (vendor && state.report.groups.length) guidance.push(state.hierarchy ? 'Choose another device to see its evidence.' : state.peerMode
         ? 'Choose another peer group to see its evidence.' : 'Choose another platform group to see its evidence.');
-      if (state.report.excluded.length) guidance.push('Review Excluded captures for details about this selection.');
+      if (state.layoutExcluded) guidance.push('Open Configure repository layout and choose Excluded to review files skipped before scanning.');
+      if (state.report.excluded.length) guidance.push(state.layoutExcluded
+        ? 'See Outside peer comparison for captures that could not be compared.' : 'Review Excluded captures for details about this selection.');
       if (state.skipped) guidance.push('Folder discovery skipped unrecognised filenames. Run Check Configuration Consistency and choose Select files… to include them directly.');
       if (!guidance.length) guidance.push('No captures found. Run Check Configuration Consistency and choose a different folder or select saved files.');
       byId('detail-results').replaceChildren(node('p', guidance.join(' '), 'empty'));
@@ -827,6 +871,8 @@ export function consistencyHtml(nonce: string): string {
     const main = node('div');
     if (state.hierarchy) {
       main.append(node('p', [platformName(state.activeVendor), state.hierarchy.site, state.hierarchy.role, state.activeGroup].join(' → '), 'subtle'));
+    } else if (state.readOnly) {
+      main.append(node('p', [platformName(state.activeVendor), state.activeGroup, 'Read-only peer comparison'].join(' · '), 'subtle'));
     } else if (state.peerMode) {
       main.append(node('p', platformName(state.activeVendor) + ' · ' + state.activeGroup +
         (state.scopeMode === 'platform' ? ' · Editing defaults for all groups on this platform' : ' · Editing this group'), 'subtle'));
@@ -839,11 +885,14 @@ export function consistencyHtml(nonce: string): string {
       main.append(node('p', 'Peer comparisons and policy matching use only the exact set of inbound VTY ACL bindings configured on each device.', 'subtle'));
     }
     title.append(main);
-    if (state.policyFilesAvailable && ${JSON.stringify(editableSettings)}.includes(check.dimension)) {
-      title.append(button('Edit policy…', () => send('editor', {dimension: check.dimension})));
+    if (model.fleet) title.append(button('Back to fleet coverage', () => showView('fleet'), 'text-button'));
+    if (!state.readOnly && state.policyFilesAvailable && ${JSON.stringify(editableSettings)}.includes(check.dimension)) {
+      const edit = button('Edit policy…', () => send('editor', {dimension: check.dimension}));
+      edit.setAttribute('aria-label', 'Edit policy for ' + state.labels[check.dimension]);
+      title.append(edit);
     }
     heading.append(title);
-    if (isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
+    if (!state.readOnly && isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
     if (check.majority) {
       const observed = panel('Observed majority', ratio(check.majority.count, check.compared) + ' agree · ' +
         ratio(check.compared, check.compared + check.unassessed.length) + ' devices compared',
@@ -859,10 +908,12 @@ export function consistencyHtml(nonce: string): string {
     }
     const expected = state.expected[check.dimension];
     const comparison = state.policyMatches[check.dimension];
-    if (expected === undefined) {
+    if (!state.readOnly && expected === undefined) {
       heading.append(panel('Expected setting', 'No expectation', node('span', state.hierarchy ? 'Choose Edit policy… to add a requirement.' : 'Choose an observed variant below.', 'subtle')));
-    } else {
-      const note = check.compared ? ratio(comparison.matches, check.compared) + ' comparable devices match' : 'No comparable devices';
+    } else if (!state.readOnly) {
+      const note = state.hierarchy
+        ? !check.compared ? 'Unassessed' : comparison.mismatches ? 'Mismatch' : 'Matches'
+        : check.compared ? ratio(comparison.matches, check.compared) + ' comparable devices match' : 'No comparable devices';
       heading.append(expectationPanel('Expected setting', check.dimension, note));
     }
     const filter = byId('status');
@@ -950,6 +1001,7 @@ export function consistencyHtml(nonce: string): string {
     const setting = node('div');
     const badges = node('div', undefined, 'status-line');
     badges.append(node('span', plural(variant.devices.length, 'device'), 'subtle'));
+    if (state.hierarchy && state.policyMatches[check.dimension]?.mismatches) badges.append(badge('Differs from expected', 'warning'));
     if (isMajority) badges.append(badge('Majority', 'good'));
     else if (check.majority) badges.append(badge('Outlier variant', 'warning'));
     if (isExpected) badges.append(badge('Matches expected'));
@@ -972,7 +1024,7 @@ export function consistencyHtml(nonce: string): string {
     }
     const scopeValues = (state.scopeMode === 'platform' ? state.platformExpected : state.groupExpected)?.[check.dimension];
     const canChoose = state.peerMode ? !same(scopeValues, variant.values) : !isExpected;
-    if (canChoose && !state.hierarchy) {
+    if (canChoose && !state.hierarchy && !state.readOnly) {
       const target = state.scopeMode === 'platform' ? 'platform default' : 'group override';
       const choose = button(state.peerMode ? 'Set ' + target : variant.values.length ? 'Set as expected' : absenceLabel(check.dimension, true),
         () => send('choose', { dimension: check.dimension, variant: index, ...(state.peerMode ? { scopeMode: state.scopeMode } : {}) }));
@@ -1121,7 +1173,7 @@ export function consistencyHtml(nonce: string): string {
     byId('excluded-filter').hidden = state.report.excluded.length === 0;
     const results = byId('excluded-results');
     if (!excluded.length) {
-      results.replaceChildren(node('p', state.report.excluded.length ? 'No excluded captures match your search.' : 'No captures were excluded.', 'empty'));
+      results.replaceChildren(node('p', state.report.excluded.length ? 'No excluded captures match your search.' : state.layoutExcluded ? 'No additional captures were excluded from comparison.' : 'No captures were excluded.', 'empty'));
       return;
     }
     const card = node('div', undefined, 'card');
@@ -1286,7 +1338,9 @@ export function consistencyHtml(nonce: string): string {
     byId('group-suggestion').hidden = !choice || suggestion === by;
     byId('suggestion-label').textContent = choice ? 'Suggested for these captures · ' + choice.textContent : '';
     byId('clear-inventory').hidden = !hasInventory;
-    byId('inventory-status').textContent = hasInventory ? 'Inventory limits membership to listed paths for every grouping method.'
+    byId('clear-inventory').textContent = payload.layoutInventory ? 'Ignore folder mapping' : 'Remove inventory';
+    byId('inventory-status').textContent = payload.layoutInventory ? 'Using site, role and group labels from the repository layout.'
+      : hasInventory ? 'Inventory limits membership to listed paths for every grouping method.'
       : ['site', 'role', 'site-role'].includes(by) ? 'Inferred from hostnames such as syd-access-01. Load an inventory for explicit assignments.'
         : by === 'inventory' ? 'Use a JSON inventory with a peerGroup for each capture.' : '';
     byId('group-warning').hidden = !warning;
@@ -1329,7 +1383,7 @@ export function consistencyHtml(nonce: string): string {
 
   function requestExportPreview() {
     const mode = exportMode();
-    byId('export-description').textContent = state.hierarchy
+    byId('export-description').textContent = model.hierarchy
       ? 'Version 3 keeps the full hierarchy. Review the effective settings for each device before saving.'
       : state.peerMode
       ? 'Review the proposed version 2 policy across platforms and peer groups before saving.'
@@ -1502,7 +1556,7 @@ export function consistencyHtml(nonce: string): string {
       }
       filter.addEventListener('change', renderFiltered);
       renderFiltered();
-      section.append(disclosure(state.hierarchy ? 'Review impact by setting and device' : 'Review impact by setting and group', settings, true));
+      section.append(disclosure(model.hierarchy ? 'Review impact by setting and device' : 'Review impact by setting and group', settings, true));
     } else if (!groupingOnly) {
       section.append(node('p', proposals.length
         ? 'No eligible captures are covered by the proposed expectations.'
@@ -1533,7 +1587,7 @@ export function consistencyHtml(nonce: string): string {
     byId('export-status').textContent = impact ? 'Policy preview ready. Policy-only result: ' + result +
       '. Exit ' + impact.exitCode + '.' : 'Policy preview ready.';
     if (by) {
-      const summary = state.hierarchy ? ['Hierarchy', plural(groupCount, 'eligible device'), plural(memberCount, 'listed device')] : [methodName(by), plural(groupCount, 'peer group'), plural(memberCount, 'inventory member'), plural(patternCount, 'hostname pattern')];
+      const summary = model.hierarchy ? ['Hierarchy', plural(groupCount, 'eligible device'), plural(memberCount, 'listed device')] : [methodName(by), plural(groupCount, 'peer group'), plural(memberCount, 'inventory member'), plural(patternCount, 'hostname pattern')];
       preview.append(node('p', summary.join(' · '), 'subtle'));
     }
     if (payload.diagnostics?.length) {
@@ -1563,7 +1617,7 @@ export function consistencyHtml(nonce: string): string {
         row.append(title, valuesBlock(dimension, values, true), provenance);
         return row;
       }, 10, 'proposed settings');
-      preview.append(disclosure((state.hierarchy ? 'Effective settings (' : 'Proposed expectations (') + rows.length.toLocaleString() + ')', settings, !!weakCount));
+      preview.append(disclosure((model.hierarchy ? 'Effective settings (' : 'Proposed expectations (') + rows.length.toLocaleString() + ')', settings, !!weakCount));
     }
     if (omitted?.length) {
       preview.append(node('p', 'Omitted settings · ' + omitted.map(dimension => state.labels[dimension] || dimension).join(', '), 'intro subtle'));
@@ -1605,11 +1659,13 @@ export function consistencyHtml(nonce: string): string {
     const vendor = event.target.value;
     // A cancelled refresh can discard the request. Keep the label paired with the displayed evidence.
     event.target.value = state.activeVendor;
+    if (state.readOnly) return changeComparison(vendor);
     send('selectPlatform', { vendor });
   });
   byId('named-group').addEventListener('change', event => {
     const group = event.target.value;
     event.target.value = state.activeGroup;
+    if (state.readOnly) return changeComparison(state.activeVendor, group);
     send('selectGroup', { group });
   });
   byId('expectation-scope').addEventListener('change', event => {
@@ -1667,7 +1723,13 @@ export function consistencyHtml(nonce: string): string {
   byId('excluded-query').addEventListener('input', renderExcluded);
   byId('details-tab').addEventListener('click', () => { showingExcluded = false; render(); });
   byId('excluded-tab').addEventListener('click', () => { showingExcluded = true; render(); });
+  byId('restore-layout').addEventListener('click', () => send('restoreLayout'));
+  byId('layout').addEventListener('click', () => send('configureLayout'));
   byId('refresh').addEventListener('click', () => send('refresh'));
+  byId('edit-policy').addEventListener('click', () => {
+    const dimension = view === 'fleet' || state.readOnly || showingExcluded ? undefined : active;
+    send('editPolicy', {dimension});
+  });
   byId('import').addEventListener('click', () => send('import'));
   byId('detach').addEventListener('click', () => send('detach'));
   function openExportPreview() {
@@ -1676,9 +1738,9 @@ export function consistencyHtml(nonce: string): string {
     if (byId('groups-dialog').open) closeGroups(true);
     const selected = byId(state.peerMode || Object.keys(state.expected).length ? 'selected-mode' : 'merged-mode');
     selected.checked = true;
-    byId('merged-mode').closest('label').hidden = !!state.hierarchy;
-    byId('merged-mode').disabled = !!state.hierarchy;
-    byId('selected-mode-label').textContent = state.hierarchy ? 'All five levels and device membership' : state.peerMode ? 'Current platform defaults and group overrides' : 'Current expected settings only';
+    byId('merged-mode').closest('label').hidden = !!model.hierarchy;
+    byId('merged-mode').disabled = !!model.hierarchy;
+    byId('selected-mode-label').textContent = model.hierarchy ? 'All five levels and device membership' : state.peerMode ? 'Current platform defaults and group overrides' : 'Current expected settings only';
     byId('merged-mode-label').textContent = state.peerMode
       ? 'Fill gaps using each peer group’s majority'
       : 'Fill settings without an expectation from this platform’s majorities';
@@ -1734,36 +1796,19 @@ export function consistencyHtml(nonce: string): string {
     }
     if (payload.type !== 'report' || (state && (payload.revision < state.revision ||
       (payload.revision === state.revision && payload.expectationsRevision < state.expectationsRevision)))) return;
-    const newReview = state && payload.scopeChanged && payload.revision !== state.revision;
-    const platformChanged = state && (payload.activeVendor !== state.activeVendor || payload.activeGroup !== state.activeGroup);
-    const attachmentChanged = state && (state.policy?.name !== payload.policy?.name ||
-      state.policy?.scope !== payload.policy?.scope || state.policy?.vendor !== payload.policy?.vendor ||
-      state.peerFile?.name !== payload.peerFile?.name);
-    if (state && (!payload.policyFilesAvailable || payload.revision !== state.revision || payload.expectationsRevision !== state.expectationsRevision)) {
+    // Applying a new hierarchy and undoing an edit can advance the host revision
+    // without changing this selection. Keep the previous report's filters.
+    const newReview = model && payload.scopeChanged && payload.revision !== model.revision &&
+      !payload.restoreView && !(payload.showFleet && payload.canUndoApply);
+    const attachmentChanged = model && (model.policy?.name !== payload.policy?.name ||
+      model.policy?.scope !== payload.policy?.scope || model.policy?.vendor !== payload.policy?.vendor ||
+      model.peerFile?.name !== payload.peerFile?.name);
+    if (model && (!payload.policyFilesAvailable || payload.revision !== model.revision || payload.expectationsRevision !== model.expectationsRevision)) {
       closeExport(false);
       if (byId('groups-dialog').open) closeGroups(false);
     }
-    if (newReview || platformChanged) {
-      active = undefined;
-      showingExcluded = false;
-      expanded.clear();
-      pages.clear();
-      byId('query').value = '';
-      byId('status').value = 'all';
-      byId('topic').value = 'all';
-      showUndeclared = false;
-      if (newReview) byId('excluded-query').value = '';
-    }
-    state = payload;
-    render();
     if (newReview || attachmentChanged) window.scrollTo(0, 0);
-    if (payload.focusDimension) {
-      byId('query').value = '';
-      byId('status').value = 'all';
-      byId('topic').value = 'all';
-      showUndeclared = true;
-      selectDimension(payload.focusDimension);
-    }
+    receiveReport(payload, newReview);
     if (payload.preview) openExportPreview();
   });
   vscode.postMessage({ type: 'ready' });

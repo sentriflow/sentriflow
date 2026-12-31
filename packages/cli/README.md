@@ -65,7 +65,7 @@ cat router.conf | sentriflow -
 ```
 Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator, version 0.31.0
+SentriFlow Network Configuration Validator, version 0.32.0
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
@@ -86,8 +86,8 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 
 <!-- rule-sample:start -->
 ```
-SentriFlow CLI    0.31.0
-@sentriflow/core  0.31.0
+SentriFlow CLI    0.32.0
+@sentriflow/core  0.32.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -129,7 +129,7 @@ With `auto`, a file whose vendor cannot be detected is skipped with a warning an
 | Option | Description |
 |--------|-------------|
 | `-c, --config <path>` | Path to config file (default: auto-detect in the current directory only) |
-| `--no-config` | Ignore config file |
+| `--no-config` | Ignore config file and automatic repository layout discovery |
 | `-d, --disable <ids>` | Comma-separated rule IDs to disable |
 | `--list-rules` | List all active rules and exit |
 | `--list-categories` | List all rule categories with counts |
@@ -169,6 +169,8 @@ A plugin that fails to load stops the run with exit code 2 and a message such as
 | `-R, --recursive` | Scan directories recursively |
 | `--glob <pattern>` | Glob pattern for file matching (e.g., `"*.cfg"`) |
 | `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional) |
+| `--layout <path>` | Read repository layout JSON with paths relative to `-D`. Defaults to `.sentriflow-layout.json` in the scan root. |
+| `--no-layout` | Ignore automatic layout discovery. |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) |
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) |
@@ -187,6 +189,21 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 `--jobs` gives the same output (results, order, stderr messages, exit code) for any value; each worker loads the same rules, packs, plugins, config and suppressions, and what rules print while a file is scanned is printed after that file, in input order. Scans of fewer than 8 files, `--ast`, stdin and single files stay serial. Worker start-up takes about 0.1 s: on 4 cores, 200 files of 9,200 lines took 11.1 s with `--jobs 1` and 4.0 s with `--jobs 4`, while a directory of small files (under about 1 MB in total) gains nothing. If a worker cannot start, the scan runs serially with a note on stderr; if one fails mid-scan, the CLI exits 2.
 
 `--changed-only` needs `git` and `-D`; the normal file selection (extensions, `--glob`, excludes) still applies, deleted files are skipped, and an empty selection writes an empty report and exits 0. It exits 2 outside a git repository, for an unknown ref, or when a shallow clone lacks the history (in GitHub Actions, check out with `fetch-depth: 0`). In CI, always pass the ref (for example `--changed-only origin/main`). The scanned repository's git configuration cannot make these git calls run programs: filter drivers (clean, smudge, process), fsmonitor, textconv, external diff and transports are disabled for them.
+
+#### Map folders and exclude backups
+
+For a capture such as `fleet/Sydney/Cisco/access/sw01.cfg`, save `fleet/.sentriflow-layout.json`.
+
+```json
+{
+  "version": 1,
+  "exclude": ["**/history/**"],
+  "patterns": ["{site}/{vendor}/{role}/{device}.*"],
+  "groupBy": ["site", "role"]
+}
+```
+
+Run `sentriflow -D ./fleet -R --consistency -f human`. History folders are skipped before scanning. The switch joins the `Sydney Â· access` group within its detected platform. Inspect `layout.counts` and `layout.paths` with `-f json`. A file that matches several patterns still receives a security scan and has no vote in a layout group. In CI, supply a reviewed layout with `--no-config --layout ./approved/layout.json`. Using `--no-config` alone also disables automatic layout discovery. [Patterns, precedence and policy membership](https://docs.sentriflow.com.au/cli/commands/#repository-layout)
 
 #### Find configuration outliers
 
@@ -248,6 +265,8 @@ Version 3 policies declare capture paths and inherit settings through **Global â
 ```
 
 Use paths relative to the directory passed to `-D`. Missing members, unexpected captures and vendor mismatches leave policy coverage incomplete, including when `rules` is empty. The policy supplies its own membership. An optional `--inventory` may add device IDs and freshness information when it lists the same paths and any supplied site and role agree. If you supply `--peer-group-by`, its value must be `inventory`.
+
+For a version 3 policy, the human summary separates advisory platform comparisons from device requirements. In JSON, check `policyImpact.devices` and `policyImpact.untargeted` alongside the exit code. If one switch has a DNS rule and 403 have none, a matching result covers one device. With no requirements, membership alone can pass. Unchecked devices do not count as matches. Missing captures are separate coverage gaps.
 
 Human output and saved fleet reports show where each effective expectation came from. For scripts, `consistencyPolicy.checks` lists the effective expectations with `vendor`, `path`, `dimension`, `expected` and `hierarchyScope` (`global`, `vendor`, `site`, `role` or `device`). Source scope also appears on setting-level enforcement findings. Anonymised fleet exports show scope labels and alias member identifiers and setting values.
 
@@ -423,7 +442,7 @@ Or call the CLI yourself:
 
 ```yaml
 - name: Check network config compliance
-  run: npx @sentriflow/cli -D configs/ -R -f sarif --relative-paths > results.sarif
+  run: npx @sentriflow/cli --no-config -D configs/ -R -f sarif --relative-paths > results.sarif
 
 - name: Upload SARIF
   if: always()
@@ -438,7 +457,7 @@ A Docker image (`ghcr.io/sentriflow/cli`) and a pre-commit hook are also availab
 
 ## Configuration File
 
-SentriFlow automatically loads a config file (`sentriflow.config.ts`, `sentriflow.config.js`, `.sentriflowrc.ts` or `.sentriflowrc.js`) from the **current working directory only** and prints `Using config: <path>` to stderr. Parent directories and the scanned path are never searched; use `--config <path>` for any other location.
+SentriFlow automatically loads a config file (`sentriflow.config.ts`, `sentriflow.config.js`, `.sentriflowrc.ts` or `.sentriflowrc.js`) from the **current working directory only** and prints `Using config: <path>` to stderr. Use `--config <path>` to load executable configuration from another location. Directory scans can independently discover the [JSON layout](#map-folders-and-exclude-backups) in the scan root.
 
 > A config file is trusted code. Do not run the tool from inside a directory you do not trust without `--no-config`. The GitHub Action and the Docker image run with `--no-config` unless you opt in (`config` input / `--config <path>`).
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-31
+
+### Added
+
+- Parse repository layouts, match root-relative exclusions and turn named path fields into peer inventory entries. Paths with several matches stay unassigned.
+
 ## [0.31.0] - 2026-12-30
 
 ### Added

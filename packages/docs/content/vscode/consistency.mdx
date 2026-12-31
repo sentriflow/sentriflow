@@ -1,6 +1,6 @@
 ---
 title: "Configuration Consistency in VS Code"
-description: "Group saved configurations by platform, site or role, review source evidence, and export reports or multi-platform policies."
+description: "Map folders to peer groups, exclude historical backups, review configuration differences and export reports or policies in VS Code."
 ---
 
 # Configuration consistency
@@ -40,6 +40,28 @@ The check compares declared NTP, DNS, syslog and AAA endpoints locally, along wi
 
 **AAA servers** compares protocol, address, supported explicit ports and endpoint scopes. On Cisco IOS and IOS XE, a directly indented `server-private` can contribute the same endpoint as a global or named server. Each declaration can contribute a source line. Separate AAA authentication and authorization checks show supported declared method lists, including their order. Preserve indentation in saved configurations and inspect **Unassessed** for syntax or placement the check cannot interpret.
 
+## Map folders and exclude backups
+
+In a trusted local workspace, choose one repository folder. Suppose the current capture is `Sydney/Cisco/access/sw01.cfg`. Older exports live under `Sydney/Cisco/access/history/sw01/`. Exclude the history folder first so one device cannot contribute several votes.
+
+1. Right-click the repository root in Explorer and choose **SentriFlow → Configure Repository Layout…**. You can also choose **Configure repository layout…** in a single-folder consistency report. Check the root shown in the editor.
+2. Under **Scan exclusions**, select **history** to skip every folder with that name. To skip one specific subtree instead, right-click it in Explorer and choose **SentriFlow → Exclude Folder from Scans…**. This stages its path for review. Open **Excluded** to inspect the matching configuration files.
+3. Under **Folder mapping**, choose **Build a pattern from a file** and select the current capture. Set `Sydney` to **Site**, `Cisco` to **Vendor**, `access` to **Role** and the filename to **Device · any extension**. Choose **Add pattern**. Use **Skip** to consume a folder without recording it, **Fixed text** for a required name or **Custom field…** for another attribute such as `businessUnit`.
+4. Under **Peer groups**, select **Site** and **Role** for local comparison, or just **Role** to compare across sites. Select a count in **Live preview** to inspect matching paths. **Group labels** counts distinct folder combinations before platform separation. A folder name such as `Cisco` is a label. The scan separates IOS and NX-OS using the detected platforms.
+5. Choose **Save layout**. The editor writes `.sentriflow-layout.json` in the displayed root and refreshes an affected open review. If you started from Explorer, run **Check Configuration Consistency** on the root. To remove an exclusion, reopen the layout, clear the preset or delete its line, then save.
+
+Use fixed names to distinguish branches. For example, enter `{organisation}/sites/{site}/{device}.*` and `{organisation}/cloud/{datacentre}/{device}.*` on separate lines. Both can group by `organisation`. Adding `site` to the group would leave the cloud files **Incomplete**. To compare by location across both branches, give the third segment the same field name in both patterns.
+
+| Preview result | How to resolve it |
+| --- | --- |
+| Unmatched | Check folder depth, case and filename extension. Add a pattern for this layout. |
+| Ambiguous | Two patterns match the same path. Use fixed folder names to distinguish them. Changing pattern order has no effect. |
+| Incomplete | A matched path lacks a selected grouping field. Adjust the pattern or choose shared fields. |
+
+These paths still receive security scans. They have no vote in a comparison that requires the missing assignment. A scan exclusion skips parsing altogether. The exclusion count in VS Code covers matching files. An open file can still be linted individually.
+
+Repository grouping requires a single selected folder. A scan of a subfolder can use the nearest layout up to the workspace root. The layout editor previews the entire repository even when opened from a subfolder report. After a manual grouping change, choose **Use repository grouping** to resume automatic membership updates. To share results with the [CLI](/cli/commands/#repository-layout), select the same root there. Keep the layout alongside any exported policy. When you export a layout-based group policy, the file records membership at that point. Review new captures before adding them to a saved policy. The layout continues to control file discovery and default peer groups.
+
 ## Group comparable devices
 
 1. In a trusted local workspace, open **Peer groups…** in the review and use **Group by** to choose how to form peer groups. Platform, directory, hostname, site, role, site and role, and inventory grouping are available. Each platform votes independently within a peer group.
@@ -69,11 +91,11 @@ Use **Edit expectations for** to select **This peer group** or **Platform defaul
 
 ## Edit a consistency policy
 
-The policy editor is available in SentriFlow for VS Code 0.24.0. Use CLI 0.31.0 or later to validate and enforce version 3 policies.
+The policy editor is available from VS Code extension 0.24.0. Use 0.25.0 for repository layouts and the report’s **Edit policy…** command. Use CLI 0.31.0 or later to validate and enforce version 3 policies.
 
 In a trusted local workspace, use the policy editor to write configuration requirements for Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Use saved configuration captures.
 
-1. Right-click in a supported configuration and choose **SentriFlow → Edit Consistency Policy…**, or run **SentriFlow: Edit Consistency Policy…** from the Command Palette. From a review, use the pencil beside a supported setting in the **Consistency** tree or **Edit policy…** in its report detail. A recognized evidence line opens the corresponding setting. Otherwise, choose a supported setting from the **Setting** picker.
+1. Right-click in a supported configuration and choose **SentriFlow → Edit Consistency Policy…**, or run **SentriFlow: Edit Consistency Policy…** from the Command Palette. From an open report, choose **Edit policy…** beside **Import policy…** and **Export policy…**. This uses the current capture selection. A setting in the report or the pencil in the **Consistency** tree opens that setting directly. A recognized evidence line opens the corresponding setting. Otherwise, choose a supported setting from the **Setting** picker.
 2. If no review is open, select **Choose configurations…** for a folder or files, or **Open an existing policy…** to import JSON and choose its captures. If the open file is outside the current review, choose whether to edit that review or select captures for a new one.
 3. Select the platform and, when available, the peer group. Version 1 edits one platform’s requirements. Apply peer grouping or import a version 2 policy to edit platform defaults and peer-group overrides. **Platform default** applies where there is no override for the setting. **Peer group** edits only the selected group and replaces the entire default set. **Inherit default** removes the override, **Clear default** removes the platform requirement, and **Require absence** explicitly requires an empty set.
 4. Expand **Policy overview** to see each supported setting for the selected group. It shows the effective value, whether it comes from a platform default or group override, and how many devices match. **Unchecked** means there is no requirement. All 17 consistency settings are editable across the six platforms. Each platform shows its own supported subset.
@@ -83,11 +105,21 @@ In a trusted local workspace, use the policy editor to write configuration requi
 
 A branch access switch can inherit fleet-wide NTP, use branch DNS and have its own temporary DNS exception. The editor resolves each setting independently through **Global → Vendor → Site → Role → Device**. Vendor means the configuration platform. Cisco IOS and IOS XE share a platform. NX-OS is separate. The same role name in a different site or platform has its own policy.
 
-1. In the policy editor choose **New hierarchy…**. Use an inventory, the first two folders in `site/role/device.cfg`, hostnames such as `sydney-access-001`, or one site and role for the selection. You can reuse a loaded inventory with both labels. For mixed names, choose **Save inventory template…**, fill in `site` and `role` for every path and choose **New hierarchy… → Load inventory…**. Keep the JSON outside the capture folder.
-2. Check the membership counts. **Keep requirements** preserves platform settings at Vendor and converts existing group overrides into individual exceptions on the same devices. This option requires all previous targets to map. **Start blank** discards the choices for this review. Saved files and remembered links stay unchanged.
-3. Search by device, path, site, role or vendor. Choose the setting and **Edit scope**. The layers identify the effective source for this device. The affected count excludes devices with a narrower override. Check the whole-policy preview before changing a broad scope.
-4. Set an exact value or choose **Require absence**. **Inherit requirement** removes the local declaration so the nearest parent applies. At Global, clearing a setting leaves it unchecked wherever there is no override. Values replace the complete set for that setting. Other settings keep their own inheritance.
-5. Choose **Review changes…**. **Apply to review** updates memory. **Save as…** saves the inventory and authored rules as a [version 3 policy](/cli/commands/#version-3-policy-hierarchy). Report export also keeps all five levels. A hierarchy uses approved settings only. To explore peer majorities, start a separate peer review.
+1. In the policy editor choose **New hierarchy…**. Choose **Use repository layout** when every eligible device has a mapped `site` and `role`. Other options include an inventory, the exact folder structure `site/role/device.cfg`, hostnames such as `sydney-access-001`, or one site and role for the selection. You can reuse a loaded inventory with both labels. For mixed names, choose **Save inventory template…**, fill in `site` and `role` for every path and choose **New hierarchy… → Load inventory…**. Keep the JSON outside the capture folder.
+2. Check the membership counts. **Keep requirements** preserves platform settings at Vendor and converts existing group overrides into individual exceptions on the same devices. This option requires all previous targets to map. **Start blank** creates a draft without requirements. The report keeps its current policy until you apply the draft. Choose **Discard hierarchy** to abandon setup.
+3. Choose **Edit scope** first. For Vendor, Site or Role, pick the complete path. **Preview on device** shows how the draft would affect one member. It does not narrow the rule. The affected count excludes devices with a more specific rule. For **Device**, search by hostname, path, platform, site or role and choose the target.
+4. Set an exact value or choose **Require absence**. **Remove override** restores the nearest parent. **Remove requirement** leaves this setting unchecked where no other rule applies. At Global, clearing a setting leaves it unchecked wherever there is no override. Values replace the complete set for that setting. Other settings keep their own inheritance.
+5. Choose **Review changes…**. **Apply to review** updates memory. **Save a copy…** saves the inventory and authored rules as a [version 3 policy](/cli/commands/#version-3-policy-hierarchy). Report export also keeps all five levels. A hierarchy uses approved settings only.
+
+**Clear search** resets the filter. **Clear device** returns to the empty Device picker, keeps the draft and pauses editing until you choose another target. Use **Undo** for an unintended draft edit. Clearing a selection never removes a rule or switches to Global.
+
+#### Understand the report after Apply
+
+- **Fleet coverage** counts each eligible device once. A DNS exception on one switch with no other rules checks one device out of 404. The other 403 are unchecked. Add only the requirements you intend to enforce.
+- **Unchecked** means no rule applies. **Unassessed** means a rule applies but the evidence is insufficient. Unassessed takes precedence over mismatch in the device totals. Review the individual findings and any missing captures before drawing conclusions.
+- **Device details** shows the effective requirements and observations for one device. For example, removing a DNS override of `192.0.2.53` can reveal an Access role requirement of `192.0.2.54`. A switch using the old address now differs even though its configuration never changed.
+- **Peer comparison** keeps observed agreement separate from enforcement. It can use your previous grouping or the repository layout. A fresh hierarchy without either compares devices by platform. Switching views leaves your choices intact.
+- **Undo apply** restores the previous in-memory review after **Apply to review**. Resolve any pending editor changes first. A refresh, a new import, another policy edit in the report or a change of capture selection ends this undo opportunity. Saving and attaching a file is a separate action. Undo never rewrites a file.
 
 To reopen the policy, select **Open an existing policy…** or import the JSON, choose the same capture root, review the membership and select **Apply hierarchy**. Choose **This report only** or **Remember for this exact selection**. The latter remembers the file for the selection. New files in that folder still need explicit membership. If a capture is renamed, update the member path and any device rule in the policy together. Resolve missing, unexpected or wrong-platform captures before relying on the result.
 
@@ -138,7 +170,7 @@ Select a before or draft count to inspect the devices behind it. Switch between 
 
 Switching settings or selecting **Review changes…** stages an edit once its rows are valid. Closing the panel discards unstaged input. Use **Undo** to reverse an edit. **New policy…** clears every requirement in the draft while retaining grouping. **Open policy…** imports an existing JSON policy through the review’s import flow.
 
-**Apply to review** updates the active review in memory. **Save as…** creates a new local JSON file and offers to use it for **This report only** or **Remember for this exact selection**. Dismiss that choice to keep the saved copy and leave the current review as it was. If a capture changes, save or revert your edits and refresh the review before applying or saving the policy. A version 1 file requires at least one requirement. Version 2 can save grouping alone.
+**Apply to review** updates the active review in memory. **Save a copy…** creates a new local JSON file and offers to use it for **This report only** or **Remember for this exact selection**. Dismiss that choice to keep the saved copy and leave the current review as it was. If a capture changes, save or revert your edits and refresh the review before applying or saving the policy. A version 1 file requires at least one requirement. Version 2 can save grouping alone.
 
 Use the same saved captures, selection root and JSON policy with `--consistency-policy` in the CLI to reproduce the policy evaluation. The editor previews the policy gate. CLI security rules and other scan checks can affect the overall exit status. [Preview outcomes and CLI exit codes](#preview-the-policy-before-saving)
 

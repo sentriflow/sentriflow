@@ -101,8 +101,8 @@ The report describes configuration exports. It cannot establish live reachabilit
 
 {/* rule-sample:start */}
 ```text
-SentriFlow CLI    0.31.0
-@sentriflow/core  0.31.0
+SentriFlow CLI    0.32.0
+@sentriflow/core  0.32.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -404,7 +404,7 @@ Rules are loaded with the following priority (higher number wins):
 | Option | Description | Default |
 |--------|-------------|---------|
 | `-c, --config <path>` | Path to config file | Auto-detect (current directory only) |
-| `--no-config` | Ignore config file | - |
+| `--no-config` | Ignore the config file and automatic layout discovery | - |
 | `--provenance` | Include engine versions, rule selection and scan policy in results | Off |
 
 SentriFlow searches for configuration files in this order:
@@ -414,7 +414,7 @@ SentriFlow searches for configuration files in this order:
 3. `.sentriflowrc.ts`
 4. `.sentriflowrc.js`
 
-Only the current working directory is searched; parent directories and the scanned path are not. A config file is trusted code.
+Automatic lookup for these executable configuration files is limited to the current working directory. Treat them as trusted code. A directory scan can also read a separate [JSON layout](#repository-layout) at the scan root.
 
 ## Directory Scanning Options
 
@@ -424,19 +424,50 @@ Only the current working directory is searched; parent directories and the scann
 | `-R, --recursive` | Scan directories recursively | `false` |
 | `--glob <pattern>` | Glob pattern for file matching | - |
 | `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional, case-insensitive) | See below |
+| `--layout <path>` | Read a [repository layout](#repository-layout) for this directory scan | `.sentriflow-layout.json` under `-D` |
+| `--no-layout` | Disable automatic layout discovery while keeping other CLI configuration | Off |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) | - |
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files | - |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
 | `--consistency` | Compare declared settings by platform, with optional inventory peer groups | Off |
-| `--peer-group-by <method>` | Select peer membership and enable the advisory comparison | Platform or existing inventory groups |
+| `--peer-group-by <method>` | Select peer membership and enable the advisory comparison | Platform, repository layout or inventory groups |
 | `--validate-policy <file>` | Check a version 1, 2 or 3 policy without scanning captures | Off |
 | `--consistency-policy <file>` | Enforce a version 1, 2 or 3 JSON policy and include the advisory comparison | Off |
 | `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
 | `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
 Files are scanned and reported in order of their path, compared by character code (so `B.cfg` sorts before `a.cfg` and `a.cfg` before `a/x.cfg`). The order is the same on every operating system, filesystem and runtime, and for any `--jobs` value.
+
+### Repository layout
+
+Use one layout for folder exclusions and peer groups in the CLI and [VS Code](/vscode/consistency/#map-folders-and-exclude-backups). The CLI checks the root passed to `-D` for a regular `.sentriflow-layout.json` file up to 256 KiB. For a tree such as `fleet/Sydney/Cisco/access/sw01.cfg`, save this UTF-8 JSON as `fleet/.sentriflow-layout.json`.
+
+```json
+{
+  "version": 1,
+  "exclude": ["**/history/**", "**/archive/**"],
+  "patterns": ["{site}/{vendor}/{role}/{device}.*"],
+  "groupBy": ["site", "role"]
+}
+```
+
+```bash
+sentriflow -D ./fleet -R --consistency -f human
+sentriflow --no-config -D ./fleet -R --layout ./fleet/.sentriflow-layout.json --consistency -f json
+```
+
+The switch joins the `Sydney · access` group within its detected platform. A timestamped copy under `Sydney/Cisco/access/history/sw01/` is skipped before parsing. This works across all [six supported platforms](#supported-platforms-and-capture-formats), including RouterOS `.rsc` captures. Each remaining file is a separate observation. SentriFlow does not select the newest copy by timestamp.
+
+- **Exclusions** apply to security scans, consistency and reports. Globs are case-insensitive. Use `*` within a segment, `?` for one character or `**` as a complete segment for any depth. Matching a directory skips its subtree. For exclusions alone, supply only `version` and `exclude`.
+- **Patterns** match an entire path relative to `-D` using `/`. Literal text is case-sensitive. Each `{field}` captures one segment and `*` skips one. For example, `{site}/*/{deviceType}/{device}.cfg` ignores the second folder and captures a device type. Use `{device}.*` to remove the last extension or `{device}` for the full filename. Normal scan extension filters still apply.
+- **Group fields** can include custom names such as `region` or `businessUnit`. Use distinct field names per pattern, starting with a letter and continuing with letters, numbers, hyphens or underscores. The order of `groupBy` determines the displayed label. Leave it empty for platform comparison. All selected fields must be present for a path to join a layout group. Patterns with the same shape, such as `{site}/{vendor}/{role}/{device}.*` and `{site}/{role}/{deviceType}/{device}.*`, are ambiguous together. Add a fixed prefix for each branch or use separate roots.
+- **Coverage** appears in JSON under `layout.counts`. Inspect `layout.paths` for assignments and `layout.excluded` for paths skipped during discovery. The CLI counts a pruned directory once, regardless of how many backups it contains. Unmatched, ambiguous and incomplete paths still receive security scans but cannot vote in layout groups. Raw JSON may contain sensitive names and paths.
+
+Use `--peer-group-by` to override the layout default for an advisory scan. Without an inventory or policy, `site`, `role` and `site-role` can use mapped attributes. Explicit inventories and policies retain their own membership. With a version 3 policy and mapped peer groups, `peerComparison` carries the separate advisory comparison. Excluding a required member still leaves a coverage gap.
+
+**In CI**, review exclusions before trusting a scan. To use only an approved layout, pass `--no-config --layout ./approved/layout.json` with `-D`. Store the approved copy outside the untrusted changes. `--no-config` by itself disables automatic layout discovery. Docker and the GitHub Action default to `--no-config`. Pass `--layout` with the reviewed file path in the container or via the Action’s `args` input. Use `--no-layout` to ignore just the layout. Layout options require a directory scan. An invalid layout stops the scan.
 
 ### Device Inventory Coverage
 
@@ -490,7 +521,7 @@ Check design intent and any site-specific exceptions before changing a device. A
 
 #### Choose comparable devices
 
-By default, `--consistency` compares each platform independently. If the inventory includes a `peerGroup` on any device, that legacy workflow uses the labels and excludes devices without one. Use `--peer-group-by` to select a grouping method explicitly. It enables consistency output and can run on its own.
+Without a [repository layout](#repository-layout) or inventory, `--consistency` compares each platform independently. If the inventory includes a `peerGroup` on any device, that legacy workflow uses the labels and excludes devices without one. Use `--peer-group-by` to select a grouping method explicitly. It enables consistency output and can run on its own.
 
 ```bash
 sentriflow -D ./fleet -R --peer-group-by directory -f human
@@ -501,9 +532,9 @@ sentriflow -D ./fleet -R --peer-group-by directory -f human
 | `platform` | One group called `selection`. |
 | `directory` | The capture's root-relative parent directory, such as `branches/lab`. Files directly in the scan root use `.`. |
 | `hostname` | Strip the final delimited number from a configured hostname such as `MEL-EDGE-02` to get `mel-edge`. With version 2, you can supply case-insensitive globs in `grouping.patterns` instead. |
-| `site` or `role` | Use the explicit inventory field. With no explicit site or role, infer both from a configured hostname such as `MEL-EDGE-02`. |
+| `site` or `role` | Use the inventory or mapped field. Without either source, infer both from a configured hostname such as `MEL-EDGE-02`. |
 | `site-role` | Use both fields, such as `mel · edge`. An explicit site or role can contain hyphens. The separator ` · ` is reserved. |
-| `inventory` | Use each device’s explicit `peerGroup`. Supply `--inventory` or embed members in a version 2 policy. |
+| `inventory` | Use each device’s explicit `peerGroup`. Supply `--inventory`, embed members in a version 2 policy or provide a layout with `groupBy`. |
 
 The human output shows a suggestion and the comparison for each method. JSON puts the same comparison in `peerGrouping` with `suggestion` and `comparisons`. Each entry contains the method (`by`), the number of vendor-separated `groups`, `comparable` devices in groups of at least three, `insufficient` devices in smaller groups, and `excluded` unassigned, missing or otherwise ineligible captures.
 
@@ -743,6 +774,10 @@ Both switches use Vendor NTP and Site syslog. The Role requires DNS `192.0.2.54`
 - Validate first with `sentriflow --validate-policy ./policy.json`. Scan with `sentriflow --no-config -D ./fleet -R --consistency-policy ./policy.json --fail-on never -f json`. Standalone validation checks the policy structure and rules. The scan also checks the captures.
 
 The JSON result includes `consistencyPolicy.members`, `rules` and `checks`. Each effective check includes `vendor`, `path`, `dimension`, `expected` and `hierarchyScope`. The last field names the winning level. A device can have several checks. Count devices with `policyImpact`.
+
+For a partial policy, `policyImpact.devices` counts eligible devices with at least one effective requirement. A device that inherits a requirement counts toward this total. `policyImpact.untargeted` counts eligible devices with none. Missing inventory members and unexpected captures are coverage problems. A device with any unassessed requirement counts as unassessed even if another setting differs.
+
+For example, a single matching DNS rule for one of 404 switches can return exit 0 with 403 unchecked. With no requirements, a complete inventory can also return 0. In CI, inspect coverage as well as the exit code. Human output shows advisory comparisons by platform and any active layout groups separately from the hierarchy. The JSON policy groups retain their device paths for automation.
 
 ##### Policy results and exit codes
 

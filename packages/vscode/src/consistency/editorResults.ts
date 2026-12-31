@@ -66,10 +66,36 @@ export const resultsScript = String.raw`
     return scopedRows(impact, selectedOnly);
   }
 
+  const assigned = counts => counts.matched + counts.mismatched + counts.unassessed;
+  function coverageText(counts) {
+    const covered = assigned(counts);
+    const total = covered + counts.untargeted;
+    if (!total) return 'No eligible devices. Check your selection.';
+    if (!covered) return 'No devices have requirements. All ' + number(total) + ' are unchecked.';
+    const unchecked = counts.untargeted ? ' · ' + number(counts.untargeted) + ' unchecked' : '';
+    const gaps = counts.unassessed ? ' · ' + number(counts.unassessed) + ' unassessed' : '';
+    return 'Requirements on ' + number(covered) + ' of ' + countOf(total, 'device') + unchecked + gaps + '.';
+  }
+
+  function priority(row) {
+    if (comparisonSide !== 'before') {
+      if (filters['newly-failing'](row)) return 0;
+      if (filters['no-longer-covered'](row)) return 1;
+      if (row.before !== row.after && row.after === 'unassessed') return 2;
+      if (filters.resolved(row)) return 3;
+      if (row.before !== row.after || row.settingBefore !== row.settingAfter) return 4;
+    }
+    const status = comparisonSide === 'before' ? row.before : row.after;
+    return status === 'mismatched' ? 5 : status === 'unassessed' ? 6 : status === 'matched' ? 7 : 8;
+  }
+
   function renderOverview(impact) {
+    byId('overview').hidden = !!state.hierarchy && !showingDevice();
+    if (byId('overview').hidden) return;
     const rows = impact.overview;
     const selected = rows.filter(row => row.source !== 'unchecked').length;
-    setText('overview-title', 'Policy overview · ' + number(selected) + ' of ' + countOf(rows.length, 'setting') + ' required');
+    const context = state.hierarchy ? 'Device overview · ' + deviceName(currentGroup()) : 'Policy overview';
+    setText('overview-title', context + ' · ' + number(selected) + ' of ' + countOf(rows.length, 'setting') + ' required');
     const group = currentGroup();
     setText('overview-group', group.label + ' · ' + (state.hierarchy && !group.count ? 'No eligible capture' : countOf(group.count, 'device')) +
       ' · Draft requirements');
@@ -86,7 +112,10 @@ export const resultsScript = String.raw`
         if (state.hierarchy) {
           const scope = state.target.hierarchyScope;
           const selected = targetFor(currentGroup(), scope, row.dimension);
-          switchTarget(selected.dimension === row.dimension ? selected : targetFor(currentGroup(), 'vendor', row.dimension));
+          if (selected.dimension !== row.dimension) {
+            notice('This setting is unavailable at ' + scopeNames[scope] + ' scope. Select a more specific scope to edit it.');
+            byId('hierarchy-' + scope).focus();
+          } else switchTarget(selected);
         } else switchTarget({ ...state.target, dimension: row.dimension });
       });
       if (active) title.setAttribute('aria-current','true');

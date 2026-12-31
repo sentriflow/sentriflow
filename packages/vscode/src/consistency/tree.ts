@@ -22,7 +22,7 @@ function observedValues(check: ConsistencyCheck, values: string[], separator: st
 }
 
 /** Build just the expanded branches, even when hundreds of devices have the same setting. */
-export function reviewTree(report: ConsistencyReport, prefix: string, revision: number): ReviewItem[] {
+export function reviewTree(report: ConsistencyReport, prefix: string, revision: number, hierarchical = false): ReviewItem[] {
   function capture({ deviceId, lines, reason }: { deviceId: string; lines: number[]; reason?: string },
     label = deviceId): ReviewItem {
     function jump(line?: number): vscode.Command {
@@ -62,7 +62,8 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
     const vtyDevices = new Set(vtyIssues.map(issue => issue.deviceId));
     let summary = check.majority ? check.majority.count + '/' + check.compared + ' majority'
       : check.status === 'insufficient' ? 'Too few peers' : 'No majority';
-    if (check.agreement) summary += ' · ' + check.agreement + ' agreement';
+    if (hierarchical) summary = check.variants[0] ? observedValues(check, check.variants[0].values, ', ') : 'No observation';
+    if (!hierarchical && check.agreement) summary += ' · ' + check.agreement + ' agreement';
     if (check.outliers.length) summary += ' · ' + check.outliers.length + ' outliers';
     if (check.unassessed.length) summary += ' · ' + check.unassessed.length + ' unassessed';
     if (vtyDevices.size) summary += ' · VTY issues on ' + vtyDevices.size + (vtyDevices.size === 1 ? ' device' : ' devices');
@@ -70,7 +71,7 @@ export function reviewTree(report: ConsistencyReport, prefix: string, revision: 
       : [name, summary].join('\n');
     const item = branch(name, summary, () => {
       const items = check.variants.map(({ values, devices }, index) => {
-        const kind = check.majority ? (index === 0 ? 'Majority' : 'Outlier') : 'Variant';
+        const kind = hierarchical ? 'Observed' : check.majority ? (index === 0 ? 'Majority' : 'Outlier') : 'Variant';
         const variant = kind + ' (' + devices.length + ')';
         return branch(variant + ' · ' + observedValues(check, values, ', '), '', () => devices.map(device => capture(device)),
           [variant, observedValues(check, values, '\n')].join('\n'));

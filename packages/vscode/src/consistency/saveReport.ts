@@ -84,7 +84,10 @@ function renderReport(
       if (hostname) hostnames.set(deviceId, hostname);
     }
   }
-  const fleetInput = { report, expectedByVendor, peerPolicy, audience, skipped, hostnames, generatedAt };
+  const fleetInput = { report, expectedByVendor, peerPolicy, audience, skipped, hostnames, generatedAt,
+    layoutExcluded:snapshot.layoutExcluded,
+    layoutGroupBy: peerPolicy?.version === 2 && peerPolicy.grouping.members === snapshot.layout?.members
+      ? snapshot.layout?.config.groupBy : undefined };
   if (scope === 'consistency') {
     const fleet = buildFleetReport(fleetInput);
     return excel ? renderFleetXlsx(fleet) : renderFleetHtml(fleet);

@@ -5,6 +5,8 @@ import { hierarchyLayerResolver, type HierarchyScope, type hierarchyLayers } fro
 import { displayConsistencyValue } from '../../core/src/consistency/notices';
 import { randomInt } from 'node:crypto';
 import { implicitAccessSetting, consistencyLabels, isConsistencyVendor, type ConsistencyVendor, type ConsistencyReport, type ConsistencyDimension } from '../../core/src/consistency/types';
+import { buildPolicyImpact } from '../../core/src/consistency/impact';
+import { hierarchyCoverage, hierarchyCoverageNote, hierarchyPassLabel, type HierarchyCoverage } from './hierarchy-coverage';
 import type { Audience } from './model';
 
 export interface FleetInput {
@@ -17,6 +19,8 @@ export interface FleetInput {
   audience: Audience;
   generatedAt?: string;
   skipped?: number;
+  layoutExcluded?: number;
+  layoutGroupBy?: readonly string[];
   discoveryWarnings?: number;
   /** Match the D-numbers used in the assessment without persisting the mapping. */
   deviceAliases?: ReadonlyMap<string, string>;
@@ -38,6 +42,7 @@ export interface FleetSummaryRow extends Setting {
   unassessed: number;
   status: string;
   majorityCount?: number;
+  observed?: string;
   majority?: string;
   outliers: number;
   expected?: string;
@@ -86,12 +91,14 @@ export interface FleetReport {
   devices: number;
   excluded: number;
   skipped: number;
+  layoutExcluded?: number;
   discoveryWarnings: number;
   hasInventory?: boolean;
   expectedSettings: number;
   grouping?: string;
   groupScopedPolicy?: boolean;
   hierarchyPolicy?: boolean;
+  coverage?: HierarchyCoverage;
   policyStatus: string;
   /** Unique eligible devices, across all settings. */
   outlierDevices: number;
@@ -115,7 +122,9 @@ function shuffled<T>(items: readonly T[]): T[] {
 
 /** A check is one policy setting on one device. An unrelated gap need not affect the policy. */
 export function fleetOverviewNote(fleet: FleetReport): string {
-  const totals = 'Fleet counts are separate from rule assessment totals.';
+  const totals = fleet.coverage
+    ? hierarchyCoverageNote(fleet.coverage) + ' Fleet counts are separate from rule assessment totals.'
+    : 'Fleet counts are separate from rule assessment totals.';
   if (fleet.policyStatus !== 'Incomplete') return totals;
   const checks = fleet.summary.reduce((sum, row) => sum + (row.matches === undefined ? 0 : row.unassessed), 0);
   const reason = checks
@@ -236,6 +245,7 @@ function expectationSource(scope: ExpectationScope, dimension: ConsistencyDimens
 /** Project a single immutable scan/review snapshot into the two export formats. */
 export function buildFleetReport(input: FleetInput): FleetReport {
   const { report, audience, peerPolicy } = input;
+  const hierarchyPolicy = peerPolicy?.version === 3;
   const byVendor = input.expectedByVendor ?? (input.expected ? { 'cisco-ios': input.expected } : {});
   const { active, absent } = expectationScopes(report, byVendor, peerPolicy);
   const expectations = peerPolicy
@@ -300,7 +310,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
   for (const [index, source] of groups.entries()) {
     if (!isConsistencyVendor(source.vendor)) incomplete = true;
     const scope = active.get(source)!;
-    const alias = 'Group ' + (index + 1);
+    const alias = (hierarchyPolicy ? 'Member ' : 'Group ') + (index + 1);
     const group = internal ? safeLabel(source.group, alias) + ' · ' + safeLabel(source.vendor, 'Platform') : alias;
     for (const check of source.checks) {
       const dimension = check.dimension;
@@ -311,8 +321,8 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       const label = (values: string[]) => labelFor(dimension, values);
       const majority = check.majority && label(check.majority.values);
       const required = target && label(target);
-      const status = check.status === 'outliers' && check.agreement
-        ? check.agreement + ' agreement' : statusLabels[check.status];
+      const status = hierarchyPolicy ? (check.compared ? 'Observed' : 'Unassessed')
+        : check.status === 'outliers' && check.agreement ? check.agreement + ' agreement' : statusLabels[check.status];
       const affected = new Set<string>();
       const missingVty = new Set(check.vtyIssues?.filter(issue => issue.kind === 'missing').map(issue => issue.deviceId));
       const gap = (id: string, lines: number[], kind: string, reason: string, generic: string) => {
@@ -361,6 +371,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       summary.push({
         ...base, devices: source.devices, compared: check.compared, unassessed: check.unassessed.length,
         status, majorityCount: check.majority?.count, majority, outliers: check.outliers.length,
+        ...(hierarchyPolicy && details && check.variants.length === 1 ? { observed: label(check.variants[0]!.values) } : {}),
         expected: required,
         ...(peerPolicy && target !== undefined ? { expectationSource: expectationSource(scope, dimension) } : {}),
         matches: comparison?.matches,
@@ -374,7 +385,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       const setting = consistencyLabels[dimension];
       summary.push({
         group, setting, devices: source.devices, compared: 0, unassessed: source.devices,
-        status: 'Insufficient evidence', outliers: 0, gapDevices: source.devices,
+        status: hierarchyPolicy ? 'Unassessed' : 'Insufficient evidence', outliers: 0, gapDevices: source.devices,
         expected: labelFor(dimension, target), matches: 0, mismatches: 0,
         ...(peerPolicy ? { expectationSource: expectationSource(scope, dimension) } : {}),
       });
@@ -398,7 +409,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
       if (!target) continue;
       summary.push({
         group, setting: consistencyLabels[dimension], devices: 0, compared: 0,
-        unassessed: 0, status: 'Insufficient evidence', outliers: 0, gapDevices: 0,
+        unassessed: 0, status: hierarchyPolicy ? 'Unassessed' : 'Insufficient evidence', outliers: 0, gapDevices: 0,
         expected: labelFor(dimension, target), matches: 0, mismatches: 0,
         ...(peerPolicy ? { expectationSource: expectationSource(scope, dimension) } : {}),
       });
@@ -415,19 +426,30 @@ export function buildFleetReport(input: FleetInput): FleetReport {
     exceptions.sort(byDevice);
     gaps.sort(byDevice);
   }
-  const hierarchyPolicy = peerPolicy?.version === 3;
-  const result = input.discoveryWarnings ? 'incomplete' : input.policyStatus ?? (peerPolicy && (expectedSettings || hierarchyPolicy)
-    ? evaluatePeerPolicy(report, peerPolicy).status
-    : incomplete || !devices ? 'incomplete' : mismatches.size ? 'mismatch' : 'pass');
+  // Use the same per-device precedence as the CLI and VS Code, including unassessed before mismatch.
+  const evaluation = peerPolicy && (hierarchyPolicy || (expectedSettings && !input.policyStatus))
+    ? evaluatePeerPolicy(report, peerPolicy) : undefined;
+  const coverage = evaluation?.version === 3
+    ? hierarchyCoverage(evaluation.members.length, buildPolicyImpact(report, evaluation)) : undefined;
+  if (coverage) {
+    const rank = (row: FleetSummaryRow) => row.mismatches ? 0 : row.matches === undefined ? 3 : row.matches ? 2 : 1;
+    summary.sort((a, b) => rank(a) - rank(b));
+  }
+  const result = input.discoveryWarnings ? 'incomplete' : input.policyStatus ?? evaluation?.status ??
+    (incomplete || !devices ? 'incomplete' : mismatches.size ? 'mismatch' : 'pass');
   const policyStatus = expectedSettings || hierarchyPolicy
-    ? { incomplete: 'Incomplete', mismatch: 'Mismatch', pass: 'Matches' }[result] : 'No expectations';
+    ? { incomplete: 'Incomplete', mismatch: 'Mismatch', pass: coverage ? hierarchyPassLabel(coverage) : 'Matches' }[result] : 'No expectations';
   return {
     audience, generatedAt: input.generatedAt ?? new Date().toISOString(), groups: groups.length, devices,
     excluded: excludedIds.size, skipped: input.skipped ?? 0, discoveryWarnings: input.discoveryWarnings ?? 0,
+    ...(input.layoutExcluded ? {layoutExcluded:input.layoutExcluded} : {}),
     ...(hasInventory ? { hasInventory } : {}),
-    ...(groupBy ? { grouping: peerPolicy?.version === 3 ? 'Policy members' : groupingLabels[groupBy] } : {}),
+    ...(groupBy ? { grouping: peerPolicy?.version === 3 ? 'Policy members'
+      : input.layoutGroupBy?.length && groupBy === 'inventory'
+        ? (internal ? 'Folder fields · ' + input.layoutGroupBy.join(' + ') : 'Folder fields')
+        : groupingLabels[groupBy] } : {}),
     ...(peerPolicy && expectedSettings ? { groupScopedPolicy: true } : {}),
-    ...(hierarchyPolicy ? { hierarchyPolicy: true } : {}),
+    ...(coverage ? { hierarchyPolicy: true, coverage } : {}),
     expectedSettings, policyStatus, outlierDevices: outliers.size, mismatchDevices: mismatches.size,
     gapDevices: gapDevices.size, summary, variants, exceptions, gaps,
   };

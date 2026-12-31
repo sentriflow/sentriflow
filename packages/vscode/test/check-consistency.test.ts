@@ -289,6 +289,115 @@ afterEach(() => {
   if (previous) initState(previous);
 });
 
+describe('repository layout integration', () => {
+  const config = {version:1, patterns:['{site}/{vendor}/{role}/{device}.*'], groupBy:['site','role'], exclude:['**/history/**']};
+  it('excludes before reading, retains security coverage and reuses the exact peer inventory for export', async () => {
+    const {folder, scan, addCapture, action, save, alpha} = setup();
+    const root = 'Sydney/Cisco/access';
+    mkdirSync(join(folder.path, root, 'history', 'sw1'), {recursive:true});
+    const archive = addCapture(root + '/history/sw1/sw1-20260401.cfg', ios('old', '203.0.113.1'));
+    for (let i = 1; i <= 3; i++) addCapture(root + '/sw' + i + '.cfg', ios('s' + i, '192.0.2.10'));
+    writeFileSync(join(folder.path, '.sentriflow-layout.json'), JSON.stringify(config));
+    const result = await scan();
+    expect(result).toMatchObject({layoutActive:true, layoutFields:['site','role'], layoutExcluded:1, skipped:1, layoutUnresolved:4});
+    expect(result.report.groups).toHaveLength(1);
+    expect(result.report.groups[0]).toMatchObject({group:'Sydney · access', devices:3});
+    expect(reached).not.toContain(archive.path);
+    expect(reached).toContain(alpha.path);
+    expect(output.join('\n')).toContain('Excluded by repository layout: 1');
+    await savePreview(action, 'selected');
+    const exported = JSON.parse(readFileSync(save.target.path, 'utf8'));
+    expect(exported.grouping.by).toBe('inventory');
+    expect(exported.grouping.members).toContainEqual({path:root + '/sw1.cfg', peerGroup:'Sydney · access', site:'Sydney',role:'access'});
+    expect(JSON.stringify(exported)).not.toContain('sw1-20260401');
+  });
+  it('refreshes modified group fields and returns to platform grouping when disabled', async () => {
+    const {folder, scan, report, command} = setup();
+    const path = join(folder.path, '.sentriflow-layout.json');
+    writeFileSync(path, JSON.stringify({...config, patterns:['{unit}.cfg'],groupBy:['unit']}));
+    expect((await scan()).report.groups).toHaveLength(3);
+    writeFileSync(path, JSON.stringify({version:1,exclude:['gamma.cfg']}));
+    await command('refreshConsistency');
+    expect(report()).toMatchObject({layoutActive:false, layoutExcluded:1});
+    expect(report().report.groups[0]?.devices).toBe(2);
+  });
+  it('previews layout decisions via the report, saves to the fixed root and reruns discovery', async () => {
+    const {folder, scan, report, action, command} = setup();
+    await scan();
+    await action('configureLayout');
+    await action('ready');
+    expect(report()).toMatchObject({type:'init',root:folder.path});
+    const layout = {version:1,exclude:['gamma.cfg']};
+    await action('preview',{layout,requestId:1});
+    expect(report()).toMatchObject({type:'preview', requestId:1});
+    await action('save',{layout,requestId:2});
+    expect(JSON.parse(readFileSync(join(folder.path,'.sentriflow-layout.json'),'utf8')).exclude).toEqual(['gamma.cfg']);
+    expect(report()).toMatchObject({layoutExcluded:1});
+    await command('excludeFolder', folder);
+    await action('ready');
+    expect(report()).toMatchObject({stagedExclude:'peers/**'});
+    await action('cancel');
+  });
+  it('uses mapped sites with no default group and keeps platform scans independent', async () => {
+    const {folder,scan,action,report,addCapture} = setup();
+    mkdirSync(join(folder.path,'Sydney'));
+    addCapture('Sydney/edge.cfg', ios('wrong-site-01','192.0.2.1'));
+    writeFileSync(join(folder.path,'.sentriflow-layout.json'),JSON.stringify({version:1,patterns:['{site}/{device}.*']}));
+    expect((await scan()).report.groups[0]?.devices).toBe(4);
+    await action('previewGroups', {by:'site', requestId:11});
+    expect(report()).toMatchObject({canApply:true, layoutInventory:true});
+    await action('applyGroups', {requestId:11});
+    expect(report().report.groups.map(item => item.group)).toEqual(['Sydney']);
+  });
+  it('skips aliased historical files in discovery before any capture read', async () => {
+    const {folder, scan, addCapture} = setup();
+    mkdirSync(join(folder.path, 'history'));
+    const file = addCapture('history/old.cfg', ios('old', '203.0.113.99'));
+    symlinkSync(join(folder.path,'history'), join(folder.path,'alias'), 'junction');
+    const alias = uri(join(folder.path,'alias/old.cfg'));
+    patch(fake.workspace,'findFiles', async () => [file, alias]);
+    writeFileSync(join(folder.path, '.sentriflow-layout.json'), JSON.stringify(config));
+    expect(await scan()).toMatchObject({layoutExcluded:2});
+    expect(reached).toEqual([]);
+  });
+  it('retains layout tracking after no-op previews and protects overrides before saving over the layout', async () => {
+    const {folder, scan, action, report, command, alpha, beta, gamma, prompts} = setup();
+    const path = join(folder.path,'.sentriflow-layout.json');
+    const previous = JSON.stringify({...config, patterns:['{unit}.cfg'],groupBy:['unit']});
+    writeFileSync(path, previous);
+    patch(fake.workspace,'findFiles', async () => [gamma,beta,alpha]);
+    await scan();
+    await action('previewGroups', {by:'inventory', requestId:3});
+    await action('applyGroups', {requestId:3});
+    await action('choose', {dimension:'ntp', variant:0, scopeMode:'group'});
+    patch(fake.workspace,'findFiles', async () => [beta,alpha,gamma]);
+    await command('refreshConsistency');
+    expect(report()).toMatchObject({layoutActive:true,overridden:['ntp']});
+    expect(prompts.length).toBe(0);
+    await action('configureLayout');
+    await action('ready');
+    await action('save', {layout:{version:1},requestId:4});
+    expect(prompts.at(-1)?.action).toBe('Save and refresh');
+    expect(report()).toMatchObject({type:'error',requestId:4});
+    expect(readFileSync(path,'utf8')).toBe(previous);
+  });
+  it('rejects a broken layout without scanning and protects concurrent edits', async () => {
+    const {folder, scan, command, action, report} = setup();
+    const path = join(folder.path, '.sentriflow-layout.json');
+    writeFileSync(path, '{"version":1,"version":1}');
+    await scan();
+    expect(reached).toHaveLength(0);
+    expect(messages.at(-1)?.text).toContain('.sentriflow-layout.json');
+    writeFileSync(path, JSON.stringify(config));
+    await command('configureLayout',folder);
+    await action('ready');
+    writeFileSync(path, '{"version":1}');
+    await action('save', {layout:config, requestId:1});
+    expect(report()).toMatchObject({type:'error',requestId:1});
+    expect(readFileSync(path,'utf8')).toBe('{"version":1}');
+  });
+});
+
 describe('configuration consistency Explorer review', () => {
   it('regroups notices locally, exports fingerprints and restores the policy mode after import', async () => {
     const { scan, captures, alpha, beta, gamma, action, report, save, open, acceptImport, command, updates } = setup();
