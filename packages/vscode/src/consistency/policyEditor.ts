@@ -13,13 +13,16 @@ export interface EditorReview {
   snapshot: ConsistencySnapshot;
   original: EditorPolicy;
   file?: PolicyAttachment;
+  /** A newly assigned inventory is provisional until explicitly applied. */
+  pendingHierarchy?: EditorPolicy;
+  previousReport?: ConsistencySnapshot['report'];
   current(): boolean;
 }
 
 interface EditorHost {
   showNotice(scan: ConsistencySnapshot, vendor: ConsistencyVendor, check: ConsistencyCheck, index: number, current: () => boolean): Promise<void>;
   review(vendor?: ConsistencyVendor): EditorReview;
-  createHierarchy?(current: () => boolean): Promise<EditorLocation | undefined>;
+  createHierarchy?(current: () => boolean): Promise<{review: EditorReview; location: EditorLocation} | undefined>;
   importPolicy(): Promise<EditorLocation | undefined>;
   commit(review: EditorReview, draft: EditorPolicy, target: EditorTarget, save: boolean,
     current: () => boolean): Promise<'applied' | 'saved' | 'cancelled'>;
@@ -48,13 +51,13 @@ class Draft {
   private lastImpact?: { document: EditorPolicy; target: EditorTarget; result: ReturnType<typeof editorImpact> };
 
   constructor(readonly review: EditorReview, location: EditorLocation) {
-    this.value = review.original;
+    this.value = review.pendingHierarchy ?? review.original;
     this.target = editorTarget(review.snapshot, this.value, location);
     this.focusDevice = location.deviceId;
   }
 
   get modified() {
-    return this.dirty || policyChanges(this.review.original, this.value).length > 0;
+    return this.dirty || !!this.review.pendingHierarchy || policyChanges(this.review.original, this.value).length > 0;
   }
 
   replace(next: EditorPolicy) {
@@ -70,7 +73,7 @@ class Draft {
     const {snapshot, original} = this.review;
     const {dimension} = this.target;
     if (this.lastImpact?.document === next && this.lastImpact.target === this.target) return this.lastImpact.result;
-    const result = editorImpact(snapshot.report, original, next, dimension, this.target, snapshot.devices);
+    const result = editorImpact(snapshot.report, original, next, dimension, this.target, snapshot.devices, this.review.previousReport);
     for (const row of result.rows) row.hostname = snapshot.sources.get(row.deviceId)?.hostname;
     this.lastImpact = { document: next, target:this.target, result };
     return result;
@@ -103,7 +106,7 @@ class Draft {
       return count + item.count;
     }, 0);
     return {
-      type: 'state', revision, selection: scopeLabel(snapshot.scope), file: file?.name,
+      type: 'state', revision, selection: scopeLabel(snapshot.scope), file: this.review.pendingHierarchy ? undefined : file?.name, pendingHierarchy: !!this.review.pendingHierarchy,
       version: this.value.version, grouping: this.value.version !== 1 ? this.value.grouping.by : undefined,
       target: this.target, groups, ...(hierarchy && {hierarchy}), focusDevice: this.focusDevice, ...valuesFor(this.value, this.target),
       affected, unassessed: check?.unassessed.length ?? 0,
@@ -133,6 +136,23 @@ export class PolicyEditor implements vscode.Disposable {
     if (this.draft && !this.draft.review.current()) this.post({type:'stale', message:stale});
   }
 
+  /** Undo may change policy version. Never leave the previous impact beside the restored report. */
+  restoreReview(fallback: EditorLocation) {
+    const current = this.draft;
+    if (!current || this.hasDraftChanges) return this.invalidate();
+    try {
+      const review = this.host.review(fallback.vendor);
+      const location = review.original.version === 3
+        ? reloadHierarchyTarget(review.snapshot, review.original, current.target, current.value).location
+        : fallback;
+      this.draft = new Draft(review, location);
+      this.render();
+      this.post({type:'restored'});
+    } catch {
+      this.invalidate();
+    }
+  }
+
   private post(data: object) {
     void this.panel?.webview.postMessage(data);
   }
@@ -147,13 +167,27 @@ export class PolicyEditor implements vscode.Disposable {
       'SentriFlow: Discard draft changes in the policy editor?', {modal:true}, 'Discard draft') === 'Discard draft';
   }
 
-  async show(location: EditorLocation, column?: vscode.ViewColumn) {
+  get hasDraftChanges() {
+    return this.pending || !!this.draft?.modified;
+  }
+
+  async show(location: EditorLocation, column?: vscode.ViewColumn, resume = false) {
     if (this.pending) return;
     this.pending = true;
     try {
       const current = this.draft;
       const review = this.host.review(location.vendor);
-      const target = editorTarget(review.snapshot, review.original, location);
+      // Re-entering via the report must not replace a provisional inventory
+      // with a peer group name, or discard a device the user has cleared.
+      if (current?.review.current() && (current.review.pendingHierarchy || resume)) {
+        if (this.panel) {
+          this.panel.reveal();
+          return;
+        }
+        location = current.target;
+      }
+      const target = current?.review.current() && current.review.pendingHierarchy
+        ? current.target : editorTarget(review.snapshot, review.original, location);
       const keep = current && current.review.current() && (current.value.version !== 1 || current.value.vendor === target.vendor);
       if (keep && current) {
         if (current.dirty) {
@@ -218,9 +252,9 @@ export class PolicyEditor implements vscode.Disposable {
       if (message.type === 'hierarchy') {
         this.pending = true;
         if (!await this.confirmReset() || !current()) return this.post({type:'info',message:'Draft retained.'});
-        const location = await this.host.createHierarchy?.(current);
-        if (!location || panel !== this.panel) return this.post({type:'info',message:'Draft retained.'});
-        this.draft = new Draft(this.host.review(location.vendor), location);
+        const hierarchy = await this.host.createHierarchy?.(current);
+        if (!hierarchy || panel !== this.panel || !current()) return this.post({type:'info',message:'Draft retained.'});
+        this.draft = new Draft(hierarchy.review, hierarchy.location);
         return this.render();
       }
       if (message.type === 'ready') return this.render();
@@ -291,6 +325,7 @@ export class PolicyEditor implements vscode.Disposable {
       } else return;
       draft.dirty = false;
       this.render();
+      if (message.type === 'apply' || message.type === 'save') this.post({type:'applied'});
     } catch (error) {
       this.post(message.type === 'preview'
         ? {type:'preview',revision:this.revision,requestId:message.requestId,error:explain(error)}

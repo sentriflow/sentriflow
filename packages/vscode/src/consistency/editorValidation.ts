@@ -23,6 +23,10 @@ export const validationScript = String.raw`
       dialog.close();
       return;
     }
+    if (waitingFor || target.hierarchyScope !== state.target.hierarchyScope) {
+      resetPicker();
+      renderState();
+    }
     if (sameTarget(target, state.target)) {
       if (input.mode === 'exact') focusInput();
       else byId('mode').focus();

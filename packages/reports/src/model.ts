@@ -40,6 +40,7 @@ export interface ReportInput {
     categoryFiltered?: boolean;
     guidance?: (id: string) => { title?: string; remediation?: string } | undefined;
     trustedRuleIds?: ReadonlySet<string>;
+    layoutExcluded?: number;
     discoveryWarnings?: number;
 }
 
@@ -124,6 +125,7 @@ export interface Summary {
     noStatements?: number;
     unknownFreshness?: number;
     future?: number;
+    layoutExcluded?: number;
     discoveryWarnings?: number;
 }
 
@@ -309,11 +311,13 @@ export function buildAssessment(input: ReportInput, options: BuildOptions = {}):
     const maxAgeHours = input.maxAgeHours;
     if ((maxAgeHours !== undefined && (!Number.isFinite(maxAgeHours) || maxAgeHours < 0))
         || (input.ruleCount !== undefined && !isCount(input.ruleCount))
+        || (input.layoutExcluded !== undefined && !isCount(input.layoutExcluded))
         || (input.discoveryWarnings !== undefined && !isCount(input.discoveryWarnings))) {
         throw new ReportInputError('Invalid report metadata.');
     }
 
     const summary = makeSummary(input.files.length, input.discoveryWarnings);
+    if (input.layoutExcluded) summary.layoutExcluded = input.layoutExcluded;
     const devices: Device[] = [];
     const pendingFindings: PendingFinding[] = [];
     const groups = new Map<string, Group>();

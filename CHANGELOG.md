@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-31
+
+### Added
+
+- Map repository folders to peer groups across six platforms and exclude historical captures from directory scans. VS Code and the CLI share `.sentriflow-layout.json`. Ambiguous paths still receive security scans and cannot vote in groups that require an unresolved field.
+- In VS Code 0.25.0, open the policy editor from the report, clear a device selection while keeping staged edits, preview hierarchy and coverage changes, and undo the last application.
+- Review which devices have no requirements and which could not be assessed in the report, CLI output, HTML and Excel exports.
+
 ## [0.31.0] - 2026-12-30
 
 ### Added

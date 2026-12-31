@@ -2,9 +2,10 @@
 
 import { scanPathWithFallback, windowsHostPathError } from '../security/scanPath';
 import { readdir, stat } from 'fs/promises';
-import { join, resolve, extname } from 'path';
-import { realpathSync, existsSync } from 'fs';
-import { MAX_CONFIG_SIZE } from '@sentriflow/core';
+import { basename, join, resolve, extname, relative } from 'path';
+import { realpathSync, existsSync, statSync } from 'fs';
+import { isLayoutExcluded, MAX_CONFIG_SIZE, REPOSITORY_LAYOUT_FILE } from '@sentriflow/core';
+import type { ScanLayout } from '../repositoryLayout';
 
 /**
  * Options for directory scanning.
@@ -26,6 +27,8 @@ export interface DirectoryScanOptions {
     exclude?: string[];
     /** Exclude patterns (regex) - FR-001: JavaScript regular expressions */
     excludePatterns?: RegExp[];
+    /** Optional capture repository mapping, scoped to this scan root. */
+    layout?: ScanLayout;
 }
 
 /**
@@ -43,6 +46,8 @@ export interface DirectoryScanResult {
     errors: ScanError[];
     /** Directories that were scanned */
     scannedDirs: string[];
+    /** Relative paths omitted before scanning, one entry per pruned subtree. */
+    layoutExcluded?: string[];
 }
 
 /**
@@ -201,6 +206,7 @@ export async function scanDirectory(
         allowedBaseDirs,
         exclude = [],
         excludePatterns = [],
+        layout,
     } = options;
 
     const result: DirectoryScanResult = {
@@ -229,6 +235,15 @@ export async function scanDirectory(
             message: 'Directory is outside allowed directories',
         });
         return result;
+    }
+
+    // Exclude the layout itself even under --glob '*'. Check both the visible path
+    // and link targets, so an alias cannot reintroduce a pruned backup subtree.
+    function skipLayoutEntry(target: string, visiblePath: string): boolean {
+        if (basename(target) === REPOSITORY_LAYOUT_FILE || target === layout?.file) return true;
+        if (!layout || !isLayoutExcluded(layout.definition, normalizeSeparators(relative(canonicalDir, target)))) return false;
+        (result.layoutExcluded ??= []).push(visiblePath);
+        return true;
     }
 
     // Internal recursive scan function
@@ -271,9 +286,15 @@ export async function scanDirectory(
                 continue;
             }
 
+            if (skipLayoutEntry(fullPath, normalizedRelativePath)) continue;
+
             let stats;
             try {
                 stats = await stat(fullPath);
+                if (layout && recursive && stats.isDirectory()) {
+                    const target = realpathSync(fullPath);
+                    if (target !== fullPath && skipLayoutEntry(target, normalizedRelativePath)) continue;
+                }
             } catch {
                 result.errors.push({
                     path: fullPath,
@@ -302,6 +323,7 @@ export async function scanDirectory(
                     // Security: Verify file is within bounds (handles symlinks)
                     try {
                         const canonicalFile = realpathSync(fullPath);
+                        if (canonicalFile !== fullPath && skipLayoutEntry(canonicalFile, normalizedRelativePath)) continue;
                         if (isWithinBounds(canonicalFile, allowedBaseDirs)) {
                             result.files.push(canonicalFile);
                             if (canonicalFile !== fullPath) {
@@ -373,7 +395,6 @@ export function validateDirectoryPath(
         }
 
         // Verify it's a directory
-        const { statSync } = require('fs');
         const stats = statSync(canonicalPath);
         if (!stats.isDirectory()) {
             return { valid: false, error: 'Path is not a directory' };

@@ -350,6 +350,74 @@ test('version 3 fleet reports preserve membership coverage without setting expec
   const present = buildFleetReport({
     report: analyzePeerPolicy([{ ...peer(path, true), path }], policy), peerPolicy: policy, audience: 'internal',
   });
-  expect(present).toMatchObject({ expectedSettings: 0, policyStatus: 'Matches' });
+  expect(present).toMatchObject({
+    expectedSettings: 0, policyStatus: 'No requirements',
+    coverage: { members: 1, targeted: 0, unchecked: 1, unavailable: 0 },
+  });
   expect(renderFleetHtml(present)).toContain('All policy members have eligible captures.');
+});
+
+test('hierarchical exports separate unchecked members, unavailable captures and unassessed devices', () => {
+  const members = ['PRIVATE-a.cfg', 'PRIVATE-b.cfg', 'PRIVATE-c.cfg', 'PRIVATE-missing.cfg'].map(path => ({
+    vendor: 'cisco-ios', site: 'PRIVATE-campus', role: 'access', path,
+  }));
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 3, members, rules: [
+      { ...members[0], expected: { dns: [] } },
+      { ...members[1], expected: { ntp: ['192.0.2.11'], aaa: ['tacacs+ 192.0.2.7'] } },
+    ],
+  }));
+  const report = analyzePeerPolicy(members.slice(0, 3).map(({ path }, index) => ({
+    ...peer(path, index !== 1), path,
+  })), policy);
+  for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+    const fleet = buildFleetReport({ report, peerPolicy: policy, audience });
+    expect(fleet).toMatchObject({
+      policyStatus: 'Incomplete', mismatchDevices: 1,
+      coverage: { members: 4, targeted: 2, unchecked: 1, unavailable: 1, matched: 1, unassessed: 1, mismatched: 0 },
+    });
+    expect(fleet.summary[0]).toMatchObject({ mismatches: 1, setting: 'NTP servers' });
+    const workbook = Object.values(unzipSync(renderFleetXlsx(fleet))).map(xml => strFromU8(xml)).join(' ');
+    for (const artifact of [renderFleetHtml(fleet), workbook]) {
+      expect(artifact).toContain('2 of 4 policy members targeted · 1 unchecked (no requirements) · 1 without eligible captures');
+      expect(artifact).toContain('Device requirements');
+      expect(artifact).not.toMatch(/Peer majority|Peer group results|Insufficient evidence|Compare at least three peers/);
+      if (audience !== 'internal') expect(artifact).not.toMatch(/PRIVATE-|192\.0\.2|SENSITIVE/);
+    }
+  }
+});
+
+test('partial passing hierarchies limit match claims to targeted checks', () => {
+  const members = ['a.cfg', 'b.cfg'].map(path => ({ vendor: 'cisco-ios', site: 'campus', role: 'access', path }));
+  const devices = members.map(({ path }) => ({ ...peer(path, true), path }));
+  const requirement = { expected: { ntp: ['192.0.2.11'] } };
+  for (const [rules, status] of [
+    [[], 'No requirements'],
+    [[{ ...members[0], ...requirement }], 'Targeted checks match'],
+    [[requirement], 'Matches'],
+  ] as const) {
+    const policy = parsePeerPolicy(JSON.stringify({ version: 3, members, rules }));
+    const report = analyzePeerPolicy(devices, policy);
+    const fleet = buildFleetReport({ report, peerPolicy: policy, audience: 'internal' });
+    expect(fleet.policyStatus).toBe(status);
+    const workbook = Object.values(unzipSync(renderFleetXlsx(fleet))).map(xml => strFromU8(xml)).join(' ');
+    for (const artifact of [renderFleetHtml(fleet), workbook]) {
+      expect(artifact).toContain(status);
+      expect(artifact).toContain('unchecked (no requirements)');
+      if (!rules.length) expect(artifact).not.toContain('>Matches<');
+    }
+  }
+});
+
+test('repository exclusions are outside device totals and custom field names remain internal', () => {
+  for (const audience of ['executive', 'anonymised', 'internal'] as const) {
+    const fleet = buildFleetReport({report, audience, layoutExcluded:91, groupBy:'inventory', layoutGroupBy:['site','privateUnit']});
+    expect(fleet).toMatchObject({devices:3, excluded:0, layoutExcluded:91});
+    const html = renderFleetHtml(fleet);
+    const sheet = strFromU8(unzipSync(renderFleetXlsx(fleet))['xl/worksheets/sheet1.xml']!);
+    expect(html).toContain('Paths skipped by repository layout · 91');
+    expect(sheet).toContain('Layout exclusions');
+    expect(sheet).toContain('ySplit="11"');
+    for (const body of [sheet, html]) expect(body.toLowerCase().includes('privateunit')).toBe(audience === 'internal');
+  }
 });

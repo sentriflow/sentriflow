@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { strFromU8, unzipSync } from 'fflate/browser';
 import { analyzeConsistency } from '../../core/src/consistency/analyze';
+import { analyzePeerPolicy, parsePeerPolicy } from '../../core/src/consistency/peer-policy';
 import { buildFleetReport } from '../src/fleet';
 import { renderFleetHtml, renderHtml } from '../src/html';
 import { buildAssessment } from '../src/model';
@@ -98,6 +99,29 @@ describe('combined assessment overview', () => {
       expect(exported).not.toContain(primary);
       expect(exported).not.toContain(alternate);
     }
+  });
+
+  test('explains overlapping findings when the fleet counts a mismatching device as unassessed', () => {
+    const member = { vendor: 'cisco-ios', site: 'private-campus', role: 'access', path: 'private-switch.cfg' };
+    const peerPolicy = parsePeerPolicy(JSON.stringify({
+      version: 3, members: [member], rules: [{ expected: { ntp: [primary], dns: [primary] } }],
+    }));
+    const report = analyzePeerPolicy([{
+      ...member, deviceId: member.path,
+      profile: { ntp: { values: [alternate], lines: [3] }, dns: null, syslog: null, aaa: null, managementAcl: null },
+    }], peerPolicy);
+    const result = buildFleetReport({ generatedAt, audience: 'executive', report, peerPolicy });
+    expect(result).toMatchObject({ mismatchDevices: 1, coverage: { mismatched: 0, unassessed: 1 } });
+    const { screen, print } = overviews(renderHtml(assessment, result));
+    const { firstSheet } = workbook(renderXlsx(assessment, result));
+    const summary = workbook(renderFleetXlsx(result)).firstSheet;
+    for (const output of [screen, print, firstSheet, summary]) {
+      expect(output).toContain('counts as unassessed in fleet totals');
+      expect(output).not.toMatch(/private-switch|private-campus/);
+    }
+    expect(screen).toContain('<dt>Devices with any mismatch</dt><dd>1</dd>');
+    expect(firstSheet).toMatch(/Devices with any mismatch.*r="F\d+"[^>]*t="n"><v>1<\/v>/);
+    expect(summary).toMatch(/Mismatched devices.*r="D8"[^>]*t="n"><v>0<\/v>.*Unassessed devices.*r="F8"[^>]*t="n"><v>1<\/v>/);
   });
 
   test('keeps peer outliers visible when no policy is configured', () => {

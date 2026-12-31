@@ -490,7 +490,8 @@ test('publishes hierarchy expectation scope without exposing member labels or en
   ]);
   expect(result.code, result.stderr).toBe(0);
   const report = html('hierarchy-policy-report');
-  expect(report).toContain('Grouped by policy members');
+  expect(report).toContain('1 of 1 policy member targeted');
+  expect(report).toContain('Device requirements');
   expect(report).toContain('<span class="meta">Role</span>');
   expect(report).not.toMatch(/private-hierarchy|192\.0\.2\./);
 }, 30000);

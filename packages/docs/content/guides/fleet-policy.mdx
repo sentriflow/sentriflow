@@ -5,7 +5,7 @@ description: "Review a sample network fleet in VS Code, approve NTP expectations
 
 # From fleet assessment to an enforced policy
 
-Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.24.0 and CLI 0.31.0.
+Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.25.0 and CLI 0.32.0.
 
 ## 1. Open the example fleet
 
@@ -16,7 +16,7 @@ Review six saved configurations, decide which NTP settings to approve, and run t
 Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
 
 ```bash
-npm install -g @sentriflow/cli@0.31.0
+npm install -g @sentriflow/cli@0.32.0
 sentriflow --version
 ```
 
@@ -40,6 +40,8 @@ sentriflow --no-config -D ./fleet -R --peer-group-by directory --fail-on never -
 
 Expect exit `0`. Under **NTP servers**, look for **2/3 agree** for campus IOS and **insufficient evidence** for branch IOS and campus EOS. Choose groups based on shared design intent. A grouping suggestion uses metadata and group sizes, so it may favor a broader group when several groups are small.
 
+For a live repository with historical backups, first [map folders and exclude backups](/vscode/consistency/#map-folders-and-exclude-backups). Use the same root for the editor and CLI. In CI, use `--no-config --layout ./approved/layout.json` with a reviewed copy stored outside untrusted changes. Docker and the GitHub Action use `--no-config` by default, so supply the layout explicitly. The sample fleet above has no backups and needs no layout.
+
 ## 3. Approve settings and preview policy impact
 
 For this exercise, the network design specifies `192.0.2.11` as the IOS default and `192.0.2.20` for branch IOS. The campus majority still points at the old server. A majority describes deployed configuration. A change record, approved design or service owner can tell you which values the devices should use. Even unanimous agreement can preserve an obsolete setting.
@@ -57,7 +59,7 @@ After applying directory grouping, open **Edit policy…** from the IOS **NTP se
 
 Expand **Policy overview** in each group to check where the NTP requirement comes from. The campus group inherits the platform default. The branch group has its own override.
 
-With both requirements in the draft, the **Whole policy** column in **Fleet impact** shows three matches, two differences, one untargeted device and policy exit `1`. Select the draft difference count and open the campus evidence to confirm which two switches still point to the old server. Select **Review changes…** to check the default and override, then **Save as…** to create `reviewed-policy.json` beside `fleet/` and continue below. The optional attachment controls whether the saved policy is used for the current report or remembered for the exact capture selection. [Policy editor workflow](/vscode/consistency/#edit-a-consistency-policy)
+With both requirements in the draft, the **Whole policy** column in **Fleet impact** shows three matches, two differences, one untargeted device and policy exit `1`. Select the draft difference count and open the campus evidence to confirm which two switches still point to the old server. Select **Review changes…** to check the default and override, then **Save a copy…** to create `reviewed-policy.json` beside `fleet/` and continue below. The optional attachment controls whether the saved policy is used for the current report or remembered for the exact capture selection. [Policy editor workflow](/vscode/consistency/#edit-a-consistency-policy)
 
 Check the policy on its own before scanning.
 
@@ -73,8 +75,8 @@ Keep the version 2 example for the remaining steps.
 
 1. With the grouped example open, choose **Edit policy… → New hierarchy… → Save inventory template…**. For each capture use its parent folder as the site and enter `access` as the role.
 2. Choose **New hierarchy… → Load inventory…**. Review the assignments, then choose **Keep requirements**. Check that both branch overrides were preserved at Device.
-3. Select a branch IOS switch and set NTP at Site to `192.0.2.20`. On each branch device remove the local NTP override with **Inherit requirement**. Both switches should still match and show Site as their NTP source. Changing this Site setting should leave campus switches untouched.
-4. Review the changes and save a new `hierarchy.json` next to `fleet/`. Run the [version 3 checks](/cli/commands/#version-3-policy-hierarchy) with this policy and the same capture root.
+3. Choose **Site**, select the IOS branch site and set NTP to `192.0.2.20`. Choose **Device**, select each branch switch in turn and choose **Remove override** for its local NTP rule. Both switches should still match and show Site as their NTP source. Changing this Site setting should leave campus switches untouched.
+4. Choose **Review changes… → Save a copy…** and save a new `hierarchy.json` next to `fleet/`. Run the [version 3 checks](/cli/commands/#version-3-policy-hierarchy) with this policy and the same capture root.
 
 ## 4. Export assessment evidence
 
@@ -121,7 +123,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install -g @sentriflow/cli@0.31.0
+      - run: npm install -g @sentriflow/cli@0.32.0
       - name: Enforce reviewed fleet policy
         run: |
           sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \

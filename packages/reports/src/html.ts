@@ -81,7 +81,7 @@ function findingTotals({ summary }: Assessment): string {
 function fleetSnapshot(fleet: FleetReport, printed = false): string {
   const titleId = printed ? 'print-fleet-snapshot-title' : 'fleet-snapshot-title';
   const destination = printed ? '#fleet-print' : '#fleet-overview';
-  const policyBadge = fleet.policyStatus === 'Incomplete' ? ' warning' : fleet.policyStatus === 'Mismatch' ? ' error' : '';
+  const policyBadge = (fleet.policyStatus === 'Incomplete' || fleet.coverage?.targeted === 0) ? ' warning' : fleet.policyStatus === 'Mismatch' ? ' error' : '';
   return `<aside class="fleet-snapshot" aria-labelledby="${titleId}">
     <div class="fleet-snapshot-heading">
       <h2 id="${titleId}">Fleet consistency</h2>
@@ -89,8 +89,9 @@ function fleetSnapshot(fleet: FleetReport, printed = false): string {
     </div>
     <dl class="fleet-snapshot-counts">
       <div><dt>Distinct eligible devices</dt><dd>${fleet.devices}</dd></div>
-      <div><dt>Peer outlier devices</dt><dd>${fleet.outlierDevices}</dd></div>
-      ${fleet.expectedSettings ? `<div><dt>Devices with policy mismatches</dt><dd>${fleet.mismatchDevices}</dd></div>` : ''}
+      ${fleet.coverage ? `<div><dt>Devices with requirements</dt><dd>${fleet.coverage.targeted}</dd></div>`
+        : `<div><dt>Peer outlier devices</dt><dd>${fleet.outlierDevices}</dd></div>`}
+      ${fleet.expectedSettings ? `<div><dt>${fleet.coverage ? 'Devices with any mismatch' : 'Devices with policy mismatches'}</dt><dd>${fleet.mismatchDevices}</dd></div>` : ''}
       <div><dt>Eligible devices with evidence gaps</dt><dd>${fleet.gapDevices}</dd></div>
     </dl>
     <p class="fleet-snapshot-note">${escapeHtml(fleetOverviewNote(fleet))} <a href="${destination}">View fleet overview</a></p>
@@ -117,10 +118,12 @@ function coverageGaps(report: Assessment): string {
   const discovery = s.discoveryWarnings
     ? `<p><strong>${quantity(s.discoveryWarnings, 'discovery warning')}.</strong> Review the scan log for evidence that may have been skipped.</p>`
     : '';
-  if (!detail.length && !discovery) return '';
+  const excluded = s.layoutExcluded
+    ? `<p>Paths skipped by repository layout · ${s.layoutExcluded}. These are outside the scan totals.</p>` : '';
+  if (!detail.length && !discovery && !excluded) return '';
   return `<div class="gaps">
     ${detail.length ? `<p><strong>Coverage gaps</strong> · ${detail.join(' · ')}</p>` : ''}
-    ${discovery}
+    ${discovery}${excluded}
   </div>`;
 }
 

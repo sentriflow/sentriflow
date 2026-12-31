@@ -113,6 +113,8 @@ interface ReportScan {
   policyResult?: PolicyResult;
   hierarchyPaths?: ReadonlyMap<string, string>;
   groupBy?: GroupingMethod;
+  layoutExcluded?: number;
+  layoutGroupBy?: readonly string[];
 }
 
 const builtIns = new Set(allRules);
@@ -259,6 +261,7 @@ function reportForScan(request: ReportRequest, scan: ReportScan):
     ruleHash: selection.sha256,
     trustedRuleIds: new Set(scan.rules.filter((rule) => builtIns.has(rule)).map(({ id }) => id)),
     discoveryWarnings: scan.discoveryWarnings,
+    layoutExcluded: scan.layoutExcluded,
     guidance: (id) => {
       const metadata = byId.get(id)?.metadata;
       return metadata && {
@@ -296,9 +299,11 @@ function reportForScan(request: ReportRequest, scan: ReportScan):
     report: { ...scan.consistency, excluded }, paths, deviceAliases, hostnames, inventoryIds,
     audience: request.audience, generatedAt,
     discoveryWarnings: scan.discoveryWarnings,
+    layoutExcluded: scan.layoutExcluded,
     expectedByVendor: scan.policyResult?.version === 1 ? { [scan.policyResult.vendor]: scan.policyResult.expected } : undefined,
     peerPolicy: scan.policyResult?.version !== 1 ? scan.policyResult : undefined,
     groupBy: scan.groupBy,
+    layoutGroupBy: scan.layoutGroupBy,
     policyStatus: scan.policyResult?.status,
   });
   return assessment === undefined ? { fleet } : { assessment, fleet };

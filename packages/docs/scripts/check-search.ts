@@ -6,6 +6,8 @@ await pagefind.options({ baseUrl: '/' });
 
 for (const [query, route] of [
   ['consistency', '/vscode/consistency/'],
+  ['exclude backups', '/vscode/consistency/'],
+  ['repository layout', '/cli/commands/'],
   ['SARIF', '/cli/sarif/'],
   ['fleet assessment', '/guides/fleet-policy/'],
 ] as const) {

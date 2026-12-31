@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-31
+
+### Added
+
+- Configure repository layouts from Explorer or a consistency report. Preview scan exclusions, map folder names to custom fields and compare peers by combinations of those fields. Use mapped sites and roles when creating a hierarchy.
+- Open the policy editor directly from the consistency report. Choose a scope before targeting a device, clear a selection without removing an override and preview inheritance on a device.
+- Stage hierarchy setup before applying. Review coverage and new mismatches, switch between fleet, peer and device views, and undo the last in-memory application.
+
 ## [0.24.0] - 2026-12-30
 
 ### Added

@@ -18,6 +18,7 @@ export type {
 } from './consistency/policy';
 export { buildPolicyImpact, getPolicyImpactEvidence } from './consistency/impact';
 export type { PolicyDeviceImpact, PolicyImpact, PolicyImpactRow, PolicyImpactBucket, PolicyImpactEvidence, PolicyImpactGap } from './consistency/impact';
+export * from './consistency/repository-layout';
 export { comparePeerGroupings, groupPeers, suggestPeerGrouping, validGroupLabel } from './consistency/grouping';
 export type { GroupingMethod, PeerGrouping, PeerGroupingAdvice, PeerGroupingComparison, PeerMember } from './consistency/grouping';
 export {

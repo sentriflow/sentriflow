@@ -52,7 +52,7 @@ export function editorGroups(groups: ConsistencyGroup[], doc: EditorPolicy, snap
     const hostnames = new Map(snapshot?.devices?.map(({path, deviceId, profile}) =>
       [path, snapshot.sources.get(deviceId)?.hostname ?? profile?.hostname]));
     return doc.members.map(({vendor, site, role, path}) => ({
-      vendor, group: path, count: counts.get(JSON.stringify([vendor, path])) ?? 0,
+      vendor, site, role, group: path, count: counts.get(JSON.stringify([vendor, path])) ?? 0,
       hostname: hostnames.get(path), label: [consistencyVendors[vendor], site, role, path].join(' · '),
     }));
   }
@@ -122,7 +122,9 @@ export async function validateCaptures(snapshot: ConsistencySnapshot, current: (
     if (snapshot.discovered) {
       const token = new vscode.CancellationTokenSource();
       try {
-        const {files} = await collectFilesToScan(snapshot.scope, token.token);
+        const {files, layout} = await collectFilesToScan(snapshot.scope, token.token);
+        if (JSON.stringify(layout?.layout) !== JSON.stringify(snapshot.layout?.config) ||
+            (layout && layout.root !== snapshot.layoutRoot)) throw staleSource();
         const discovered = snapshot.discovered;
         if (files.length !== discovered.size || files.some(file => !discovered.has(file.toString()))) throw staleSource();
         // An excluded capture can become eligible without changing its filename.

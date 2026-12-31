@@ -8,12 +8,15 @@ import {
 import { cmdCheckConsistency, printConsistency, openSource, pickConsistencyScope, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { explorerSelection } from '../services/explorerFiles';
 import { settingAtCapture, validateCaptures } from './editorContext';
+import { changedGroups, fleetReview } from './fleetReview';
 import { configureHierarchy } from './hierarchySetup';
 import { policyChanges } from './editorModel';
 import { settingsFor, type EditorPolicy } from './editorTypes';
 import { PolicyEditor, type EditorReview } from './policyEditor';
 import { savePolicy } from './policySave';
 import { PolicyBindings, policyFilesAvailable, policyInfo, requirePolicyFiles, scopeLabel, pickPeerInventory, type PolicyAttachment, type AttachedPolicy } from './policyImport';
+import { LayoutEditor } from './layoutEditor';
+import { layoutRelative } from '../services/repositoryLayout';
 import { PeerReview, type Defaults } from './peerReview';
 import { previewPolicy, type ExportDraft } from './policyPreview';
 import { NoticeViewer } from './noticeViewer';
@@ -47,7 +50,40 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   let busy = false;
   let exportingReport = false;
   let expectationsRevision = 0;
+  // The policy projection has one row per path. Keep the previous advisory
+  // grouping separate so neither view can change the other's evaluation.
+  let comparison: {peers: PeerReview; defaults: Defaults} | undefined;
+  let fleet: ReturnType<typeof fleetReview> | undefined;
+  let undo: ReturnType<typeof checkpoint> | undefined;
+  let changedDevices: string[] = [];
+  let showFleet = false;
+  let restoreView = false;
   const changed = new vscode.EventEmitter<void>();
+  const layoutEditor = new LayoutEditor(prefix, {
+    current: () => snapshot,
+    async beforeSave(root) {
+      const affected = snapshot?.scope.some(uri => uri.fsPath === root || layoutRelative(root, uri.fsPath));
+      const previous = [revision, expectationsRevision];
+      const check = () => {
+        if (affected && (busy || exportingReport || editor.hasDraftChanges || revision !== previous[0] || expectationsRevision !== previous[1])) {
+          throw new ConsistencyPolicyError('Finish the current review action or resolve policy drafts before saving the layout.');
+        }
+      };
+      check();
+      if (affected && peers.origin === 'layout' && peers.hasOverrides && !peers.file) {
+        const choice = await vscode.window.showWarningMessage(
+          'SentriFlow: If membership changes, saving this layout clears group overrides in this review.',
+          {modal:true, detail:'Platform defaults are kept. Cancel and export your policy first to keep a copy.'}, 'Save and refresh');
+        if (choice !== 'Save and refresh') throw new ConsistencyPolicyError('Layout unchanged. Export your policy before trying again.');
+      }
+      return check;
+    },
+    async saved(root) {
+      if (snapshot && snapshot.scope.some(uri => uri.fsPath === root || layoutRelative(root, uri.fsPath))) {
+        await run(undefined, snapshot.scope, true, true);
+      }
+    },
+  });
 
   function expectations(vendor: ConsistencyVendor | undefined): Expected {
     return (vendor && expectedByVendor[vendor]) || {};
@@ -95,17 +131,27 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       busy = true;
       try {
         const scan = snapshot;
-        const document = await configureHierarchy(scan, peers.document(expectedByVendor), current);
-        if (!document || !current()) return;
-        await verifyPolicyInputs(scan, peers.file ?? policy, current);
+        const previous = peers.document(expectedByVendor);
+        const created = await configureHierarchy(scan, previous, current);
+        if (!created || !current()) return;
+        const file = peers.file ?? policy;
+        await verifyPolicyInputs(scan, file, current);
         if (!current()) return;
-        const previousVendor = activeVendor;
-        const member = document.members.find(entry => entry.vendor === previousVendor) ?? document.members[0]!;
-        resetReview();
-        expectedByVendor = peers.replaceExpectations(document);
-        resumeWindowPolicy = false;
-        await present(scan, false, member.vendor, false);
-        return {vendor:member.vendor, group:member.path, hierarchyScope:'global' as const};
+        const {baseline, initial, unmapped} = created;
+        const member = initial.members.find(entry => entry.vendor === activeVendor) ?? initial.members[0]!;
+        const trial = new PeerReview();
+        const defaults = trial.replaceExpectations(baseline);
+        const originalRevision = revision;
+        return {
+          review: {
+            snapshot: {...scan, report: trial.analyze(scan.devices ?? [], defaults)},
+            original: unmapped ? previous : baseline, file, pendingHierarchy: initial,
+            previousReport: unmapped ? scan.report : undefined,
+            current: () => snapshot === scan && revision === originalRevision &&
+              !policyChanges(previous, peers.document(expectedByVendor)).length,
+          },
+          location: {vendor:member.vendor, group:member.path, hierarchyScope:'global' as const},
+        };
       } finally { busy = false; }
     },
     importPolicy: async () => {
@@ -113,7 +159,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       await changePolicy('import', false);
       if (before === revision || !snapshot) return;
       const group = groupFor(snapshot, activeVendor, peers.active) ?? groupFor(snapshot, activeVendor) ?? snapshot.report.groups[0];
-      return group && isConsistencyVendor(group.vendor) ? {vendor:group.vendor, group:group.group} : undefined;
+      return group && isConsistencyVendor(group.vendor) ? {vendor:group.vendor, group:group.group,
+        hierarchyScope: peers.hierarchical ? 'global' as const : undefined} : undefined;
     },
     commit: async (review, draft, target, save, current) => {
       if (busy || !current()) throw new ConsistencyPolicyError('Wait for the current review to finish, then reload the policy editor.');
@@ -141,6 +188,18 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         } else {
           await validate();
         }
+        // Attaching a saved file can change a persistent link. Undo only
+        // applies to in-memory edits, never to a file or workspace binding.
+        undo = !attached && snapshot ? checkpoint(snapshot) : undefined;
+        changedDevices = draft.version === 3 && review.original.version !== 1 ? changedGroups(review.original, draft, scan.devices) : [];
+        scopeChanged = false;
+        if (draft.version === 3 && !peers.hierarchical) {
+          comparison = {peers, defaults:{...expectedByVendor}};
+          peers = new PeerReview();
+          policy = undefined;
+          resumeWindowPolicy = false;
+          revision++;
+        }
         if (draft.version !== 1) {
           if (attached && 'document' in attached) {
             policy = undefined;
@@ -159,7 +218,11 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         clearDrafts();
         regroup();
         changed.fire();
-        update(target.dimension);
+        showFleet = peers.hierarchical;
+        if (panel) {
+          panel.reveal(panel.viewColumn, true);
+          update(target.dimension);
+        } else show(false, vscode.ViewColumn.Beside);
         await vscode.commands.executeCommand('setContext', prefix + '.hasPolicy', !!(policy ?? peers.file));
         return 'applied';
       } finally { busy = false; }
@@ -211,7 +274,53 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     }
   }
 
+  function checkpoint(scan: ConsistencySnapshot) {
+    return {scan, peers: peers.copy(expectedByVendor), defaults: {...expectedByVendor}, policy,
+      activeVendor, resumeWindowPolicy, comparison};
+  }
+
+  async function undoApply() {
+    const prior = undo;
+    if (!prior || !snapshot || !policyFilesAvailable(snapshot.scope)) return;
+    busy = true;
+    try {
+      const current = () => prior === undo && !!snapshot && policyFilesAvailable(snapshot.scope);
+      await verifyPolicyInputs(snapshot, prior.peers.file ?? prior.policy, current);
+      if (editor.hasDraftChanges) {
+        void vscode.window.showWarningMessage('SentriFlow: Undo or discard pending edits in the policy editor before undoing Apply.');
+        return;
+      }
+      if (!current()) return;
+      undo = undefined;
+      changedDevices = [];
+      snapshot = prior.scan;
+      peers = prior.peers;
+      expectedByVendor = prior.defaults;
+      policy = prior.policy;
+      resumeWindowPolicy = prior.resumeWindowPolicy;
+      activeVendor = prior.activeVendor;
+      comparison = prior.comparison;
+      revision++;
+      expectationsRevision++;
+      clearDrafts();
+      regroup();
+      showFleet = false;
+      restoreView = true;
+      scopeChanged = false;
+      changed.fire();
+      editor.restoreReview({vendor:activeVendor, group:peers.active, scope:peers.scope});
+      update();
+      await vscode.commands.executeCommand('setContext', prefix + '.hasPolicy', !!(policy ?? peers.file));
+    } catch (error) {
+      const reason = error instanceof ConsistencyPolicyError ? error.message : 'Refresh the report and try again.';
+      void vscode.window.showWarningMessage(`SentriFlow: Could not undo Apply. ${reason}`);
+    } finally { busy = false; }
+  }
+
   function resetReview(next?: PolicyAttachment): void {
+    if (next && 'document' in next && next.document.version === 3) {
+      if (!peers.hierarchical) comparison = {peers, defaults:{...expectedByVendor}};
+    } else comparison = undefined;
     peers = new PeerReview();
     expectedByVendor = {};
     policy = undefined;
@@ -250,8 +359,14 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   }
 
   function regroup(): void {
+    fleet = undefined;
     if (!snapshot?.devices) return;
-    snapshot = { ...snapshot, report: peers.analyze(snapshot.devices, expectedByVendor) };
+    const devices = snapshot.devices;
+    snapshot = { ...snapshot, report: peers.analyze(devices, expectedByVendor) };
+    if (peers.hierarchical) {
+      comparison ??= {peers:new PeerReview(), defaults:{}};
+      fleet = fleetReview(snapshot, peers.document(expectedByVendor), comparison.peers.analyze(devices, comparison.defaults));
+    }
   }
 
   function clearDrafts(): void {
@@ -281,9 +396,16 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       [check.dimension, compareConsistencyCheck(check, expected[check.dimension])]));
     if (!revealOnly || !local) clearDrafts();
     void panel.webview.postMessage({
+      hasSources: snapshot.sources.size > 0,
+      canRestoreLayout: !!snapshot.layout?.config.groupBy.length && peers.origin === 'manual' && !peers.file && !policy && !peers.hierarchical,
+      canConfigureLayout: local && !!snapshot.layoutRoot,
+      layoutExcluded: snapshot.layoutExcluded, layoutUnresolved: snapshot.layout?.unresolved,
+      layoutFields: snapshot.layout?.config.groupBy,
+      layoutActive: (peers.hierarchical ? comparison?.peers : peers)?.origin === 'layout',
       type: 'report', report, skipped, focusDimension, labels: consistencyLabels, expected, policyMatches, revision, expectationsRevision, scopeChanged, preview,
       activeVendor, vendors: consistencyVendors, retainedVendors: retainedVendors(snapshot),
-      hierarchy: peers.hierarchyContext(activeVendor),
+      hierarchy: peers.hierarchyContext(activeVendor), ...fleet,
+      canUndoApply: !!undo && local, showFleet, restoreView, changedDevices,
       grouping: { by: peers.grouping.by }, activeGroup: peers.active, groupPicker, peerMode: peers.enabled,
       missingGroups: groupPicker.filter(item => !item.count), scopeMode: peers.enabled ? peers.scope : 'platform',
       platformExpected, groupExpected, overridden: Object.keys(groupExpected),
@@ -297,6 +419,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       canDetachPolicy: peers.hierarchical && !peers.file || !!(policy ?? peers.file) && ((policy ?? peers.file)?.mode !== 'selection' || local),
     });
     preview = false;
+    showFleet = false;
+    restoreView = false;
   }
 
   async function open(action: Record<string, unknown>): Promise<void> {
@@ -307,18 +431,30 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     if (line === undefined) return openSource(source);
     if (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) return;
     const matches = (row: { deviceId: string; lines: number[] }) => row.deviceId === deviceId && row.lines.includes(line);
-    if (snapshot.report.groups.some(group => group.checks.some(check =>
+    const reports = [snapshot.report, fleet?.comparison];
+    if (reports.some(report => report?.groups.some(group => group.checks.some(check =>
       check.vtyIssues?.some(matches) || check.unassessed.some(matches) ||
-      check.variants.some(variant => variant.devices.some(matches))))) {
+      check.variants.some(variant => variant.devices.some(matches)))))) {
       await openSource(source, line);
     }
   }
 
   async function present(next: ConsistencySnapshot, newScope: boolean, preferred?: ConsistencyVendor, reveal = true): Promise<void> {
     snapshot = next;
+    undo = undefined;
+    changedDevices = [];
+    if (newScope) comparison = undefined;
+    if (peers.hierarchical) comparison ??= {peers:new PeerReview(), defaults:{}};
+    const advisory = peers.hierarchical ? comparison?.peers : policy ? undefined : peers;
+    if (advisory && advisory.origin !== 'manual' && !advisory.file) {
+      const mapped = next.layout?.config.groupBy.length ? next.layout : undefined;
+      if (mapped) advisory.apply({by:'inventory', members:mapped.members}, 'layout');
+      else if (advisory.origin === 'layout') advisory.apply({by:'platform'}, 'default');
+    }
+    showFleet = peers.hierarchical;
     regroup();
     next = snapshot;
-    printConsistency(next);
+    printConsistency(fleet ? {...next, report:fleet.comparison} : next);
     const retained = retainedVendors(next);
     const available = (vendor: ConsistencyVendor | undefined): vendor is ConsistencyVendor =>
       !!vendor && (!!groupFor(next, vendor) || retained.includes(vendor));
@@ -429,7 +565,10 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   async function receive(sourcePanel: vscode.WebviewPanel, data: unknown): Promise<void> {
     if (panel !== sourcePanel || !snapshot || !data || typeof data !== 'object') return;
     const message = data as Record<string, unknown>;
-    if (message.type === 'ready') return update();
+    if (message.type === 'ready') {
+      showFleet = peers.hierarchical;
+      return update();
+    }
     if (message.type === 'exportReport') {
       if (panel) await exportReview(message.revision, message.expectationsRevision);
       return;
@@ -438,9 +577,43 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     if (message.type === 'open') return open(message);
     if (busy) return;
     if (message.type === 'refresh') return refresh();
+    if (message.type === 'configureLayout' && snapshot.layoutRoot && policyFilesAvailable(snapshot.scope)) {
+      return layoutEditor.show(vscode.Uri.file(snapshot.layoutRoot));
+    }
     if (message.type === 'import' || message.type === 'detach') return changePolicy(message.type);
     if (message.expectationsRevision !== expectationsRevision) return;
-    if (message.type === 'editor') {
+    if (message.type === 'restoreLayout' && policyFilesAvailable(snapshot.scope) && snapshot.layout?.config.groupBy.length &&
+        !peers.file && !policy && !peers.hierarchical) {
+      busy = true;
+      try {
+        if (peers.hasOverrides && await vscode.window.showWarningMessage(
+          'SentriFlow: Restoring repository groups clears manual group overrides. Platform defaults are kept.',
+          {modal:true}, 'Restore grouping') !== 'Restore grouping') return;
+        peers.apply({by:'inventory', members:snapshot.layout.members}, 'layout');
+        expectationsRevision++;
+        await present(snapshot, false);
+      } finally { busy = false; }
+      return;
+    }
+    if (message.type === 'undoApply') return undoApply();
+    if (message.type === 'inspectDevice') {
+      const {vendor, group} = message;
+      if (!peers.hierarchical || typeof vendor !== 'string' || !isConsistencyVendor(vendor) ||
+          typeof group !== 'string' || !peers.picker(snapshot.report).some(item => item.vendor === vendor && item.group === group)) return;
+      activeVendor = vendor;
+      peers.active = group;
+      peers.scope = 'group';
+      expectationsRevision++;
+      update(settingsFor(vendor).find(key => key === message.dimension) ?? settingsFor(vendor)[0]);
+      return;
+    }
+    if (message.type === 'editPolicy' && message.dimension === undefined) {
+      if (!activeVendor || !policyFilesAvailable(snapshot.scope)) return;
+      await editor.show({vendor:activeVendor, group:peers.active, scope:peers.scope,
+        hierarchyScope:peers.hierarchical ? 'global' : undefined}, sourcePanel.viewColumn, true);
+      return;
+    }
+    if (message.type === 'editor' || message.type === 'editPolicy') {
       const dimension = activeVendor && settingsFor(activeVendor).find(key => key === message.dimension);
       if (dimension && activeVendor && policyFilesAvailable(snapshot.scope)) {
         await editor.show({vendor: activeVendor, group: peers.active, dimension, scope: peers.scope,
@@ -467,7 +640,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         requirePolicyFiles(snapshot.scope);
         const inventory = message.type === 'loadInventory' ? await pickPeerInventory(snapshot.scope) : undefined;
         if (!current()) return;
-        reply(peers.preview(snapshot.devices ?? [], message, inventory));
+        reply(peers.preview(snapshot.devices ?? [], message, inventory, snapshot.layout?.config.patterns.length ? snapshot.layout.members : undefined));
       } catch (error) {
         // A partial hostname glob can be invalid while typing. Do not broaden the inventory on retry.
         peers.invalidatePreview();
@@ -637,6 +810,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       }
       peers.select(snapshot.report, activeVendor, true);
     }
+    undo = undefined;
+    changedDevices = [];
     if (isNoticeDimension(dimension)) {
       regroup();
       changed.fire();
@@ -646,7 +821,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     update();
   }
 
-  function show(exportPreview = false): void {
+  function show(exportPreview = false, column = vscode.ViewColumn.Active): void {
     if (!snapshot) return;
     if (exportPreview && !policyFilesAvailable(snapshot.scope)) {
       void vscode.window.showWarningMessage('SentriFlow: Policy files require a trusted local workspace and local configurations.');
@@ -659,7 +834,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       return;
     }
     const current = vscode.window.createWebviewPanel(prefix + '.consistencyReport',
-      'SentriFlow: Configuration Consistency', vscode.ViewColumn.Active,
+      'SentriFlow: Configuration Consistency', column,
       { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true });
     panel = current;
     const listener = current.webview.onDidReceiveMessage(data => receive(current, data));
@@ -667,7 +842,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     current.webview.html = consistencyHtml(randomBytes(18).toString('hex'));
   }
 
-  async function run(uri?: vscode.Uri, selection?: vscode.Uri[], reveal = true): Promise<void> {
+  async function run(uri?: vscode.Uri, selection?: vscode.Uri[], reveal = true, confirmedLayout = false): Promise<void> {
     if (busy) return;
     busy = true;
     try {
@@ -684,6 +859,16 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       }
       const next = await cmdCheckConsistency(undefined, scope);
       if (!next) return;
+      if (!different && !policy && !peers.file && !peers.hierarchical) {
+        const mapped = next.layout?.config.groupBy.length ? next.layout : undefined;
+        const membershipChanged = peers.changes(mapped ? {by:'inventory', members:mapped.members} : {by:'platform'});
+        if (peers.origin === 'layout' && membershipChanged && peers.hasOverrides && !confirmedLayout) {
+          const choice = await vscode.window.showWarningMessage(
+            'SentriFlow: Repository membership changed. Applying the new grouping clears group overrides. Platform defaults are kept.',
+            {modal:true, detail:'Cancel to keep viewing the previous report. Its membership is out of date.'}, 'Apply new grouping');
+          if (choice !== 'Apply new grouping') return;
+        }
+      }
       // Refresh keeps local edits and one-off imports. A fresh review never
       // inherits decisions from another selection, even if the paths overlap.
       if (different) {
@@ -716,13 +901,15 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   }
 
   context.subscriptions.push(
-    changed, viewer, editor,
+    changed, viewer, editor, layoutEditor,
     { dispose: () => panel?.dispose() },
     vscode.window.registerTreeDataProvider<ReviewItem>(prefix + '.consistency', {
       onDidChangeTreeData: changed.event,
       getTreeItem: item => item,
-      getChildren: item => item ? item.children?.() : snapshot ? reviewTree(snapshot.report, prefix, revision) : [],
+      getChildren: item => item ? item.children?.() : snapshot ? reviewTree(snapshot.report, prefix, revision, peers.hierarchical) : [],
     }),
+    vscode.commands.registerCommand(prefix + '.configureLayout', (folder?: vscode.Uri) => layoutEditor.show(folder)),
+    vscode.commands.registerCommand(prefix + '.excludeFolder', (folder?: vscode.Uri) => layoutEditor.show(folder, true)),
     vscode.commands.registerCommand(prefix + '.checkConsistency', run),
     vscode.commands.registerCommand(prefix + '.editConsistencyPolicy', editConsistencyPolicy),
     vscode.commands.registerCommand(prefix + '.showConsistency', () => show()),
