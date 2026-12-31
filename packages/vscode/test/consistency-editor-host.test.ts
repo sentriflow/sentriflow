@@ -45,6 +45,7 @@ function configuration(host: string, ntp: string) {
 }
 
 type ReportState = {
+  peerPolicy?: ReturnType<typeof import('../src/consistency/fleetReview').fleetReview>['peerPolicy'];
   type: 'report'; revision: number; expectationsRevision: number; report: {groups:{group:string}[]; excluded: {reason: string}[]}; expected: Record<string, string[]>;
   showFleet: boolean; canUndoApply: boolean; restoreView: boolean; activeGroup: string;
   comparison?: {groups:{group:string}[]}; changedDevices?: string[]; focusDimension?: string;
@@ -1143,4 +1144,136 @@ test('an approved reference with ignored values always opens the selected group 
   writeFileSync(host.captures[1]!.fsPath, 'hostname changed');
   await host.edit('noticeAction',{action:'edit', requestId:4, fingerprint:key});
   expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error'});
+});
+
+async function siteReview(sydney: number, melbourne: number) {
+  const host = setup();
+  const root = dirname(host.source.fsPath);
+  host.captures.length = 0;
+  writeFileSync(join(root, '.sentriflow-layout.json'), JSON.stringify({
+    version:1, patterns:['{site}/{role}/{device}.*'], groupBy:['site','role'],
+  }));
+  for (const [site, count] of [['Sydney',sydney],['Melbourne',melbourne]] as const) {
+    mkdirSync(join(root,site,'access'), {recursive:true});
+    for (let i = 0; i < count; i++) {
+      const name = site + '-sw' + i;
+      const file = uri(join(root,site,'access',name + '.cfg'));
+      host.captures.push(file);
+      writeFileSync(file.fsPath, configuration(name, campusNtp).replace('interface',
+        'logging host ' + (i ? '192.0.2.11' : '192.0.2.12') + '\ninterface'));
+    }
+  }
+  await host.scan();
+  await reportAction(host, 'editPolicy');
+  await host.policyEditor().receive({type:'ready'});
+  quickPick.answer = items => items.find(item => item.assignment === 'layout');
+  notification.answer = (_text, actions) => actions.find(action => action === 'Create hierarchy');
+  await host.edit('hierarchy');
+  const target = {vendor:'cisco-ios', group:'Sydney/access/Sydney-sw0.cfg', scope:'group', hierarchyScope:'site', dimension:'syslog'} as const;
+  await host.edit('target', {target});
+  expect(host.state().target).toEqual(target);
+  await host.stage('1.1.1.1\n2.2.2.2');
+  return host;
+}
+
+test('Apply keeps site syslog and peer observations distinct across a repository refresh', async () => {
+  const host = await siteReview(405,145);
+  const expected = ['1.1.1.1','2.2.2.2'];
+  expect(host.state().impact).toMatchObject({
+    settingBefore:{mismatched:0,untargeted:550}, settingAfter:{mismatched:405,untargeted:145},
+  });
+  await host.edit('apply');
+  const check = () => {
+    expect(host.report().fleet).toMatchObject({mismatched:405,untargeted:145});
+    expect(host.report().expected.syslog).toEqual(expected);
+    expect(host.report().comparison?.groups).toHaveLength(2);
+    expect(host.report().peerPolicy?.settings.find(item => item.dimension === 'syslog')).toMatchObject({
+      mismatched:405, unchecked:145, rules:[{scope:'site',site:'Sydney',expected,mismatched:405}],
+    });
+  };
+  check();
+  await host.command('refreshConsistency');
+  check();
+}, 45000);
+
+test('peer proposals are scoped, trust checked, undoable and never replace drafts or automatically apply', async () => {
+  const host = await siteReview(3,2);
+  await host.edit('target', {target:{...host.state().target,dimension:'ntp'}});
+  await host.edit('apply');
+  const applied = host.report();
+  const peer = applied.peerPolicy!.peers.find(item => item.paths.some(path => path.startsWith('Sydney/')))!;
+  const target = {vendor:peer.vendor, group:peer.group, dimension:'syslog', variant:0};
+  const rule = peer.settings.find(item => item.dimension === 'syslog')!.rules[0]!;
+  const location = {...target, hierarchyScope:rule.scope, group:rule.representative};
+  expect(applied).toMatchObject({focusDimension:'syslog',appliedTarget:{
+    hierarchyScope:'site', dimension:'syslog', selector:{vendor:'cisco-ios',site:'Sydney'},
+  }});
+  const initial = host.state();
+  let picks = 0;
+  quickPick.answer = items => {
+    picks++;
+    return items.find(item => item.label.startsWith('Site ·') && item.label.endsWith('Sydney'));
+  };
+  for (const fields of [{revision:-1},{expectationsRevision:-1},{variant:-1},{variant:1.5},{variant:88},
+    {group:'bogus'},{vendor:'arista-eos'},{dimension:'bogus'}]) {
+    await reportAction(host, 'proposeVariant', {...target,...fields});
+  }
+  await reportAction(host, 'editRequirement', {...location,hierarchyScope:'device'});
+  await reportAction(host, 'editRequirement', {...location,group:'bogus'});
+  patch(fake.workspace, 'isTrusted', false);
+  await reportAction(host, 'editRequirement',location);
+  await reportAction(host, 'proposeVariant',target);
+  expect(host.state()).toBe(initial);
+  expect(picks).toBe(0);
+  patch(fake.workspace, 'isTrusted', true);
+  await reportAction(host, 'editRequirement',location);
+  expect(host.state()).toMatchObject({target:{hierarchyScope:'site',dimension:'syslog',group:rule.representative}});
+  await reportAction(host, 'proposeVariant', {...target,values:['203.0.113.255']});
+  expect(picks).toBe(1);
+  expect(quickPick.shown[0]?.label).toContain('Sydney');
+  expect(quickPick.shown.some(item => item.label.includes('Melbourne'))).toBe(false);
+  expect(quickPick.shown.some(item => item.label.startsWith('Vendor ·'))).toBe(false); // Site wins for every peer.
+  const staged = host.state();
+  expect(staged).toMatchObject({proposalStaged:true,canUndo:true, target:{hierarchyScope:'site',dimension:'syslog'},
+    hierarchy:{declared:['192.0.2.11']},impact:{settingAfter:{matched:2,mismatched:1,untargeted:2}}});
+  await reportAction(host, 'proposeVariant', {...target,variant:1});
+  expect(host.state()).toBe(staged);
+  expect(host.report()).toBe(applied);
+  expect(picks).toBe(1);
+  await host.edit('undo');
+  expect(host.state().hierarchy?.declared).toEqual(['1.1.1.1','2.2.2.2']);
+  await reportAction(host, 'proposeVariant', {...target,variant:1});
+  expect(host.state().hierarchy?.declared).toEqual(['192.0.2.12']);
+  await host.edit('apply');
+  expect(host.report().fleet).toMatchObject({matched:1,mismatched:2,untargeted:2});
+  await reportAction(host,'undoApply');
+  expect(host.report()).toMatchObject({appliedTarget:{dimension:'syslog',selector:{site:'Sydney'}},fleet:{mismatched:3,untargeted:2}});
+  expect(host.output.options).toHaveLength(0);
+});
+
+test('a remembered Site rule keeps its scope on refresh and peer absence requires explicit staging', async () => {
+  const host = await siteReview(3,1);
+  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
+  await host.edit('save');
+  expect(host.report().peerFile?.scope).toBe('This exact selection');
+  const saved = readFileSync(host.output.file.fsPath, 'utf8');
+  expect(JSON.parse(saved).rules).toEqual([{vendor:'cisco-ios',site:'Sydney',expected:{syslog:['1.1.1.1','2.2.2.2']}}]);
+  await host.command('refreshConsistency');
+  const applied = host.report();
+  expect(applied).toMatchObject({appliedTarget:{hierarchyScope:'site',dimension:'syslog',selector:{site:'Sydney'}}});
+  const peer = applied.peerPolicy!.peers.find(item => item.paths.some(path => path.startsWith('Sydney/')))!;
+  const target = {vendor:peer.vendor,group:peer.group,dimension:'dns',variant:0};
+  const original = host.state();
+  quickPick.answer = () => undefined;
+  await reportAction(host, 'proposeVariant',target);
+  expect(host.state()).toBe(original);
+  quickPick.answer = items => items.find(item => item.label.startsWith('Site ·'));
+  await reportAction(host, 'proposeVariant',target);
+  expect(host.state()).toMatchObject({proposalStaged:true, hierarchy:{declared:[]}, target:{hierarchyScope:'site',dimension:'dns'}});
+  expect(host.report()).toBe(applied);
+  await host.edit('apply');
+  expect(host.report().peerPolicy!.settings.find(item => item.dimension === 'dns')).toMatchObject({
+    matched:3, unchecked:1, rules:[{scope:'site',site:'Sydney',expected:[]}],
+  });
+  expect(readFileSync(host.output.file.fsPath, 'utf8')).toBe(saved);
 });

@@ -14,10 +14,18 @@ export const fleetCss = `
   #fleet-gaps summary { padding-left: 0; }
   #fleet-info { overflow-wrap: anywhere; }
   #fleet-summary { scroll-margin-top: 12px; }
-  #group-view.comparing .policy-column { display: none; }
-  #group-view.comparing .majority-column { width: 48%; }
+  .requirements { border: 1px solid var(--border); border-radius: 6px; padding: 10px 13px; margin: 8px 0 12px; overflow-wrap: anywhere; }
+  .requirements .overview-heading { margin-bottom: 6px; }
+  .requirements .overview-controls, .requirements select { max-width: 100%; }
+  .requirements .subtle, .requirement-totals { font-size: 12px; }
+  .requirement-totals { font-variant-numeric: tabular-nums; }
+  .requirement-row { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+  .requirement-row > div:first-child { min-width: 0; flex: 1 1 240px; }
+  .requirement-row .tokens { margin-top: 5px; }
+  .requirement-row .row-actions { max-width: 100%; }
+  .requirement-row button { font-size: 12px; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+  .policy-column .text-button { padding: 0; }
   @media (max-width: 570px) {
-    #group-view.comparing tbody .majority-column { width: auto; }
     .view-controls .tabs button { padding-inline: 6px; }
   }
 `;
@@ -36,6 +44,16 @@ export const fleetHtml = `
       <h2 id="fleet-summary" tabindex="-1"></h2>
       <p id="fleet-info" class="intro" role="status"></p>
       <div class="facts" id="fleet-counts" aria-label="Policy results by device"></div>
+      <section id="fleet-requirements" class="requirements" aria-labelledby="requirements-title" hidden>
+        <div class="overview-heading">
+          <h3 id="requirements-title">Current policy</h3>
+          <div class="overview-controls">
+            <label for="fleet-setting">Setting</label>
+            <select id="fleet-setting"></select>
+          </div>
+        </div>
+        <div id="fleet-setting-results"></div>
+      </section>
       <div id="fleet-gaps"></div>
       <div class="row-actions">
         <p id="fleet-caption" class="subtle"></p>
@@ -62,7 +80,7 @@ export const fleetHtml = `
       <ul id="fleet-devices" class="membership" aria-label="Device results"></ul>
       <button type="button" id="fleet-more">Show more devices</button>
     </section>
-    <p id="comparison-guide" class="intro subtle" hidden>Read-only comparison of observed settings. Policy requirements are shown separately in Fleet coverage and Device details.</p>
+    <p id="comparison-guide" class="intro subtle" hidden>Observed values come from saved captures. Current policy shows the requirements for this peer group.</p>
 `;
 
 // Each hierarchy group is a single inventory path. Keep device and setting totals separate.
@@ -95,7 +113,7 @@ export const fleetRowsScript = String.raw`
 `;
 
 export const fleetScript = String.raw`
-  let model; // The host payload remains authoritative for toolbar actions, even in the read-only peer view.
+  let model; // The host payload remains authoritative for toolbar actions, even in the peer view.
   let view = 'review';
   let beforeApply;
   let selections = {};
@@ -129,7 +147,8 @@ export const fleetScript = String.raw`
     const group = report.groups.find(item => item.vendor === selected?.vendor && item.group === selected?.group)
       || report.groups.find(item => item.vendor === (selected?.vendor || model.activeVendor)) || report.groups[0];
     const groupPicker = report.groups.map(({vendor, group, devices}) => ({vendor, group, count: devices}));
-    return { ...model, report, activeVendor: group?.vendor, activeGroup: group?.group, groupPicker,
+    const peer = model.peerPolicy?.peers.find(item => item.vendor === group?.vendor && item.group === group?.group);
+    return { ...model, report, activeVendor: group?.vendor, activeGroup: group?.group, groupPicker, peer,
       peerMode: true, hierarchy: undefined, retainedVendors: [], canViewNotices: !!model.canViewNotices, expected: {},
       policyMatches: {}, dimensions: [], platformExpected: {}, groupExpected: {}, readOnly: true };
   }
@@ -150,8 +169,25 @@ export const fleetScript = String.raw`
 
   function changeComparison(vendor, group) {
     state = comparisonState({vendor, group});
-    setSelection();
+    setSelection({active});
     render();
+  }
+
+  function sameSelector(rule, selector) {
+    return ['vendor', 'site', 'role', 'path'].every(key => rule[key] === selector[key]);
+  }
+
+  function peerFor(path, dimension, selector) {
+    const peers = model.peerPolicy?.peers;
+    // The selected member can lack eligible evidence in this comparison.
+    // Fall back only to a peer with the same declaration.
+    return peers?.find(peer => peer.paths.includes(path)) || (selector && peers?.find(peer =>
+      peer.settings.some(item => item.dimension === dimension && item.rules.some(rule => sameSelector(rule, selector)))));
+  }
+
+  function peerSelection({vendor, group, settings}, dimension) {
+    const declared = settings.some(item => item.dimension === dimension && item.rules.length);
+    return { vendor, group, active: dimension, showUndeclared: !declared };
   }
 
   function receiveReport(payload, newReview) {
@@ -179,6 +215,12 @@ export const fleetScript = String.raw`
       if (changedTarget || previous?.fleet) delete selections.review;
     } else if (landing) {
       if (!newReview && previous && !previous.fleet) selections.comparison = selections.review;
+      if (model.appliedTarget && (model.focusDimension || !selections.fleet)) {
+        const target = model.appliedTarget;
+        selections.fleet = { active: target.dimension };
+        const peer = peerFor(target.group, target.dimension, target.selector);
+        if (peer) selections.comparison = peerSelection(peer, target.dimension);
+      }
       delete selections.device;
       view = 'fleet';
     } else if (model.focusDimension || changedTarget) {
@@ -189,7 +231,7 @@ export const fleetScript = String.raw`
     if (view === 'comparison' && !model.comparison) view = 'fleet';
     if (!model.fleet) view = 'review';
     state = view === 'comparison' ? comparisonState(selections.comparison) : model;
-    if (newReview || oldView !== view || payload.restoreView || changedTarget) setSelection(selections[view]);
+    if (landing || newReview || oldView !== view || payload.restoreView || changedTarget) setSelection(selections[view]);
     if (model.fleet) {
       fleetDevices = fleetRows(model);
       const picker = byId('fleet-vendor');
@@ -224,6 +266,9 @@ export const fleetScript = String.raw`
     } else if (landing && view === 'fleet') {
       byId('fleet-summary').focus({preventScroll: true});
       window.scrollTo(0, 0);
+      if (model.appliedTarget && model.focusDimension) {
+        byId('fleet-setting-results').querySelector('.requirement-row')?.scrollIntoView({block:'nearest'});
+      }
     } else if (model.focusDimension && view !== 'fleet' && !model.restoreView) {
       setSelection();
       showUndeclared = true;
@@ -242,7 +287,6 @@ export const fleetScript = String.raw`
     }
     byId('fleet').hidden = view !== 'fleet';
     byId('group-view').hidden = view === 'fleet';
-    byId('group-view').classList.toggle('comparing', view === 'comparison');
     if (view !== 'fleet') return;
     const {fleet, report, skipped} = model;
     const eligible = fleet.devices + fleet.untargeted;
@@ -266,6 +310,7 @@ export const fleetScript = String.raw`
     addFact(facts, fleet.mismatched, 'Mismatched');
     addFact(facts, fleet.unassessed, 'Unassessed');
     addFact(facts, fleet.untargeted, 'Unchecked · no requirements');
+    renderFleetRequirements();
     const gaps = byId('fleet-gaps');
     gaps.replaceChildren();
     if (fleet.gaps.length) {
@@ -277,6 +322,138 @@ export const fleetScript = String.raw`
       plural(report.excluded.length, 'excluded capture'), skipped + ' skipped by filename'].join(' · ');
     byId('fleet-excluded').hidden = !report.excluded.length;
     renderFleetDevices();
+  }
+
+  function peerSetting(dimension) {
+    return state.peer?.settings.find(setting => setting.dimension === dimension);
+  }
+
+  function effectiveCount(rule) {
+    return rule.matched + rule.mismatched + rule.unassessed;
+  }
+
+  function ruleLabel(rule) {
+    const name = [exportSources[rule.scope], platformName(rule.vendor), rule.site, rule.role, rule.path];
+    if (rule.enforced) name.push('Enforced');
+    return name.filter(Boolean).join(' · ');
+  }
+
+  function isAppliedRule(rule, dimension) {
+    const target = model.appliedTarget;
+    return target?.dimension === dimension && (target.hierarchyScope || 'device') === rule.scope &&
+      (target.selector ? sameSelector(rule, target.selector) : target.group === rule.representative);
+  }
+
+  function policyTotals(setting, outside = 0) {
+    const totals = node('div', undefined, 'status-line requirement-totals');
+    totals.append(node('span', setting.matched.toLocaleString() + ' matched'));
+    if (setting.mismatched) totals.append(badge(setting.mismatched.toLocaleString() + ' mismatched', 'warning'));
+    if (setting.unassessed) totals.append(badge(setting.unassessed.toLocaleString() + ' unassessed', 'warning'));
+    if (setting.unchecked) totals.append(node('span', setting.unchecked.toLocaleString() + ' unchecked · no requirement', 'subtle'));
+    if (outside) totals.append(node('span', outside.toLocaleString() + ' outside policy coverage', 'subtle'));
+    return totals;
+  }
+
+  function peerOutside() {
+    return activeGroup().devices - state.peer.paths.length;
+  }
+
+  function policyCell(cell, setting) {
+    if (!setting?.rules.length) {
+      if (setting && peerOutside()) cell.append(policyTotals(setting, peerOutside()));
+      else cell.append(node('span', state.peer?.paths.length ? 'Unchecked · no requirement' : 'Outside policy coverage', 'subtle'));
+      return;
+    }
+    const {dimension, rules} = setting;
+    cell.append(policyTotals(setting, peerOutside()));
+    const effective = rules.filter(effectiveCount);
+    if (effective.length === 1) cell.append(node('p', ruleLabel(effective[0]), 'subtle'));
+    if (effective.length && effective.every(rule => same(rule.expected, effective[0].expected))) {
+      cell.append(valuesBlock(dimension, effective[0].expected, true));
+    } else if (effective.length) cell.append(node('p', 'Requirements vary by scope', 'subtle'));
+    if (rules.length > 1) {
+      const inspect = button('View ' + plural(rules.length, 'requirement'), () => selectDimension(dimension), 'text-button');
+      inspect.setAttribute('aria-label', inspect.textContent + ' for ' + state.labels[dimension]);
+      cell.append(inspect);
+    }
+  }
+
+  function requirementRow(rule, setting) {
+    const {dimension} = setting;
+    const row = node('div', undefined, 'requirement-row');
+    const title = node('div', undefined, 'status-line');
+    const source = ruleLabel(rule);
+    title.append(node('strong', source));
+    if (rule.overridden) title.append(badge(rule.overridden.toLocaleString() + ' overridden', 'warning'));
+    if (rule.blocked) title.append(badge(rule.blocked.toLocaleString() + ' blocked by enforcement', 'warning'));
+    const info = node('div');
+    info.append(title, valuesBlock(dimension, rule.expected, true));
+    if (setting.rules.length > 1) {
+      info.append(effectiveCount(rule) ? policyTotals(rule) : node('p', 'Does not take effect on any of these devices.', 'warning'));
+    }
+    row.append(info);
+    const actions = node('div', undefined, 'row-actions');
+    const vendor = rule.vendor || model.report.groups.find(item => item.group === rule.representative)?.vendor;
+    if (view === 'fleet' && model.comparison) {
+      const path = isAppliedRule(rule, dimension) ? model.appliedTarget.group : rule.representative;
+      const peer = peerFor(path, dimension, rule);
+      if (peer) {
+        const compare = button('Compare peers · ' + (peer.group || platformName(peer.vendor)), () => {
+          selections.comparison = peerSelection(peer, dimension);
+          showView('comparison');
+          focusDetail();
+        });
+        compare.setAttribute('aria-label', 'Compare peers for ' + state.labels[dimension] + ' · ' + source + ' · ' + peer.group);
+        actions.append(compare);
+      }
+    }
+    if (vendor && model.policyFilesAvailable) {
+      const edit = button('Edit requirement…', () => send('editRequirement',
+        {vendor, group:rule.representative, dimension, hierarchyScope:rule.scope}), 'text-button');
+      edit.setAttribute('aria-label', 'Edit requirement for ' + state.labels[dimension] + ' · ' + source);
+      actions.append(edit);
+    }
+    if (actions.childNodes.length) row.append(actions);
+    return row;
+  }
+
+  function renderRequirements(container, setting) {
+    const {dimension, rules} = setting;
+    container.replaceChildren(policyTotals(setting, view === 'comparison' ? peerOutside() : 0));
+    if (!rules.length) return;
+    const selected = rules.find(rule => isAppliedRule(rule, dimension));
+    const ordered = selected ? [selected, ...rules.filter(rule => rule !== selected)] : rules;
+    const list = node('div');
+    paginate(list, ordered, rule => requirementRow(rule, setting), 4, 'requirements');
+    container.append(list);
+  }
+
+  function canProposeVariant() {
+    return !!(state.readOnly && state.policyFilesAvailable && state.peer?.paths.length);
+  }
+
+  function proposeButton(dimension, variant, label) {
+    const {activeVendor:vendor, activeGroup:group} = state;
+    const propose = button('Use in policy…', () => send('proposeVariant', {vendor, group, dimension, variant}));
+    propose.title = 'Choose a scope and review the proposed requirement before applying it.';
+    propose.setAttribute('aria-label', 'Use in policy · ' + (label || absenceLabel(dimension, false)));
+    return propose;
+  }
+
+  function renderFleetRequirements() {
+    const selected = selections.fleet?.active;
+    const settings = model.peerPolicy?.settings.filter(item => item.rules.length || item.dimension === selected) || [];
+    byId('fleet-requirements').hidden = !settings.length;
+    if (!settings.length) return;
+    const picker = byId('fleet-setting');
+    picker.replaceChildren(...settings.map(({dimension}) => {
+      const option = node('option', model.labels[dimension]);
+      option.value = dimension;
+      return option;
+    }));
+    const setting = settings.find(item => item.dimension === selected) || settings[0];
+    picker.value = setting.dimension;
+    renderRequirements(byId('fleet-setting-results'), setting);
   }
 
   function renderFleetDevices() {
@@ -327,6 +504,10 @@ export const fleetScript = String.raw`
   for (const name of ['fleet', 'comparison', 'device']) {
     byId(name + '-tab').addEventListener('click', () => showView(name));
   }
+  byId('fleet-setting').addEventListener('change', event => {
+    selections.fleet = { active: event.target.value };
+    renderFleetRequirements();
+  });
   byId('undo-apply').addEventListener('click', () => send('undoApply'));
   byId('fleet-excluded').addEventListener('click', () => {
     showView('device');

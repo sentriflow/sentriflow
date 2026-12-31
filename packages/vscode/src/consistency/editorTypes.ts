@@ -46,6 +46,8 @@ export interface EditorRow extends PolicyEvidence {
   };
   settingBefore: EditorStatus;
   settingAfter: EditorStatus;
+  /** Effective requirement changed for this setting, even if the outcome stayed the same. */
+  requirementChanged?: boolean;
   settingLines: number[];
   settingReason?: string;
   vtyIssues?: ConsistencyVtyIssue[];

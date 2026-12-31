@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-31
+
+### Fixed
+
+- VS Code now shows the applied hierarchy rule, values and coverage in Fleet coverage and Peer comparison. The editor distinguishes changed requirements from changed device outcomes and shows current totals after Apply.
+- Engineers can edit a requirement at its source or stage an observed variant at an explicit scope and review its impact before applying.
+
 ## [0.27.0] - 2026-12-31
 
 ### Added

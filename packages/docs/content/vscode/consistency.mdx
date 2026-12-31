@@ -147,6 +147,17 @@ For example, if every role requires an empty Syslog set, adding a Site destinati
 - **Peer comparison** keeps observed agreement separate from enforcement. It can use your previous grouping or the repository layout. A fresh hierarchy without either compares devices by platform. Switching views leaves your choices intact.
 - **Undo apply** restores the previous in-memory review after **Apply to review**. Resolve any pending editor changes first. A refresh, a new import, another policy edit in the report or a change of capture selection ends this undo opportunity. Saving and attaching a file is a separate action. Undo never rewrites a file.
 
+#### Check a Site rule against observed settings
+
+Suppose your layout is `{site}/{role}/{device}.*` and you group by Site and Role. You set **Syslog destinations** at Site scope for Cisco IOS / IOS XE in Sydney. The approved set contains `1.1.1.1` and `2.2.2.2`. Enter each address on its own line. Every device that inherits the requirement needs the complete set.
+
+1. Choose **Review changes… → Apply to review**. In **Fleet coverage → Current policy**, check the setting, platform, Site, and both addresses. The counts for the setting span the fleet. Rules that lose to an override or enforcement show how many devices are affected. **Edit requirement…** opens the declaration at its original scope.
+2. Choose **Compare peers** on the Site rule. In **Peer comparison**, the current policy for the selected group appears above the observed variants. A majority describes what the captures contain. Applying a policy leaves those observations intact. A Site can include several Role groups, so counts here can be smaller than the Site total.
+3. To adopt a different set, select **Use in policy…** beside a variant. Choose a scope and check how many inventory devices would use the requirement, including any outside this peer group. Existing overrides and enforcement stay in place. An empty set means **Require absence**. Finish or discard any pending draft first.
+4. Check the draft in the editor. You can also choose an observed set directly at the selected scope. **Undo** cancels a staged change. The report updates only after you apply the draft or attach a saved policy.
+
+If 405 Sydney switches have different destinations and the other 145 have no Syslog rule, the setting shows **405 mismatched** and **145 unchecked**. A device with insufficient evidence for an applicable rule is **unassessed**. Use **Device details** and **Effective policy** to trace a specific switch.
+
 To reopen the policy, select **Open an existing policy…** or import the JSON, choose the same capture root, review the membership and select **Apply hierarchy**. Choose **This report only** or **Remember for this exact selection**. The latter remembers the file for the selection. New files in that folder still need explicit membership. If a capture is renamed, update the member path and any device rule in the policy together. Resolve missing, unexpected or wrong-platform captures before relying on the result.
 
 Global values must be valid on all listed platforms. Use Vendor for platform-specific AAA methods, SSH options or banner formats. To address a role across several sites, set one rule per site or use a common Vendor requirement when it applies to the whole platform.
@@ -190,7 +201,7 @@ The other controls follow the capabilities of the selected platform. [Supported 
 
 ### Inspect the impact
 
-**Fleet impact** compares the review with the draft. The setting column counts devices across groups and platforms that support the setting. **Whole policy** includes the other requirements too. If 40 switches start matching DNS but still fail NTP, the DNS match count increases by 40 while the whole-policy count stays the same. The policy exit code always covers the full policy.
+**Fleet impact** shows current totals until you make an edit. With a draft open, it compares current and proposed outcomes. A count such as **405 → 405** means the same number of devices differ in each evaluation. The expected values or the affected devices can still change. Select **Requirement changed** to see which devices would get a different value, even if they still differ. The setting column counts devices across groups and platforms that support the setting. **Whole policy** includes the other requirements too. If 40 switches start matching DNS but still fail NTP, the DNS match count increases by 40 while the whole-policy count stays the same. The policy exit code always covers the full policy.
 
 **Whole policy** shows the setting that determined each device’s result, including its requirement, available evidence and source line. Unassessed takes priority over a mismatch. Other affected settings appear under **Also flagged**. For example, a switch can match the inbound ACL on VTY 5–15 while SNMP remains unassessed. Choose **Inbound VTY ACLs → Selected setting** to see the matching binding and check VTY 0–4 separately.
 

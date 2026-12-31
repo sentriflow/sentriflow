@@ -14,7 +14,8 @@ export const resultsCss = `
   #counts tbody th { font-weight: normal; color: var(--muted); }
   #counts button { font-size: 13px; min-height: 23px; padding: 1px 3px; font-weight: 600; font-variant-numeric: tabular-nums; }
   #counts button[aria-pressed=true] { background: var(--hover); outline: 1px solid var(--focus); }
-  #result-context, #policy-gaps { margin-top: 6px; }
+  #result-context, #policy-gaps, #impact-rule { margin-top: 6px; }
+  #impact-change button { padding: 2px 0; min-height: 23px; text-align: left; }
   #vty-alert { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
   #vty-alert button, .acl-link { padding: 2px 4px; text-align: left; min-height: 23px; }
   #delta { display: flex; gap: 2px 8px; flex-wrap: wrap; }
@@ -38,11 +39,13 @@ export const resultsScript = String.raw`
   let selectedOnly = false;
   let comparisonSide = 'after';
   const resultFilter = byId('filter');
+  const changeFilters = ['newly-failing', 'resolved', 'no-longer-covered', 'requirement-changed'];
+  const settingFilter = key => key.startsWith('vty-') || key === 'requirement-changed';
+  const comparingDraft = () => !!(preview?.impact || state.pendingHierarchy || state.changes.length);
   function inspect(setting, key, side = 'after') {
     selectedOnly = setting;
     comparisonSide = side;
-    // VTY filters inspect the binding itself, independently of the policy outcome.
-    resultFilter.value = !setting && key.startsWith('vty-') ? 'all' : key;
+    resultFilter.value = !setting && settingFilter(key) ? 'all' : key;
     byId('search').value = '';
     filterDevices();
     resultFilter.focus();
@@ -51,8 +54,53 @@ export const resultsScript = String.raw`
   byId('setting-scope').addEventListener('click', () => inspect(true, resultFilter.value));
   resultFilter.addEventListener('change', () => {
     comparisonSide = 'after';
-    if (resultFilter.value.startsWith('vty-')) selectedOnly = true;
+    if (settingFilter(resultFilter.value)) selectedOnly = true;
   });
+  // The hierarchy report has one group per capture. Aggregate the selected
+  // setting's canonical observations, including captures with no policy yet.
+  function scopeObservations(groups, rows, anchor, scope) {
+    const path = pathKey(anchor, scope);
+    const members = new Set(groups.filter(group => pathKey(group, scope) === path)
+      .map(group => JSON.stringify([group.vendor, group.group])));
+    const sets = new Map();
+    let unassessed = 0;
+    for (const {vendor, group, observed} of rows) {
+      if (!members.has(JSON.stringify([vendor, group]))) continue;
+      if (!observed) {
+        unassessed++;
+        continue;
+      }
+      const key = JSON.stringify(observed);
+      const item = sets.get(key) || {values:observed, count:0};
+      item.count++;
+      sets.set(key, item);
+    }
+    return {variants:[...sets.values()].sort((a,b) => b.count - a.count), unassessed};
+  }
+
+  function requirementDelta(impact) {
+    const changed = impact.rows.filter(row => row.requirementChanged);
+    if (!changed.length) return '';
+    const stillDiffer = changed.filter(row => row.settingBefore === 'mismatched' && row.settingAfter === 'mismatched').length;
+    return settingName(state.target.dimension) + ' · Requirement changed for ' + countOf(changed.length, 'device') +
+      (stillDiffer ? ' · ' + number(stillDiffer) + (stillDiffer === 1 ? ' still differs' : ' still differ') : '');
+  }
+
+  function renderImpactRule(impact, comparing) {
+    const rule = byId('impact-rule');
+    const hierarchy = preview?.hierarchy || state.hierarchy;
+    rule.hidden = !!waitingFor || !hierarchy || hierarchy.declared === undefined;
+    if (!rule.hidden) {
+      const layer = hierarchy.layers.find(layer => layer.scope === editScope());
+      rule.replaceChildren(node('strong', layer.label), comparing ? ' · Draft rule · ' : ' · Current rule · ',
+        valueNode(hierarchy.declared, 'Unchecked', 'Require absence'), node('span',
+          ' · Applies to ' + countOf(hierarchy.affected, 'inventory device'), hierarchy.affected ? 'muted' : 'warning'));
+    }
+    const change = byId('impact-change');
+    const summary = comparing && requirementDelta(impact);
+    change.replaceChildren();
+    if (summary) change.append(button(summary, () => inspect(true, 'requirement-changed')));
+  }
   function policyRow(row) {
     if (row.issueSetting) {
       return { ...row, observed: row.issueObserved, expected: row.issueExpected, vtyIssues: undefined };
@@ -115,7 +163,7 @@ export const resultsScript = String.raw`
     setText('overview-title', context + ' · ' + number(selected) + ' of ' + countOf(rows.length, 'setting') + ' required');
     const group = currentGroup();
     const captures = state.hierarchy ? group.count ? '' : 'No eligible capture' : countOf(group.count, 'device');
-    setText('overview-group', [group.label, captures, 'Draft requirements'].filter(Boolean).join(' · '));
+    setText('overview-group', [group.label, captures, comparingDraft() ? 'Draft requirements' : 'Current requirements'].filter(Boolean).join(' · '));
     list.setAttribute('aria-label', state.hierarchy ? 'Requirements for the selected device' : 'Requirements for the selected group');
     const expanded = new Set();
     if (settings && list.dataset.path === group.group) {
@@ -167,11 +215,20 @@ export const resultsScript = String.raw`
   }
   function renderResults(impact) {
     renderOverview(impact);
+    const comparing = comparingDraft();
+    if (!comparing) {
+      comparisonSide = 'after';
+      if (changeFilters.includes(resultFilter.value)) resultFilter.value = 'all';
+    }
+    for (const key of changeFilters) resultFilter.querySelector('option[value="' + key + '"]').hidden = !comparing;
+    renderImpactRule(impact, comparing);
+    byId('unchecked-hint').hidden = !impact.settingAfter.untargeted && !impact.after.untargeted &&
+      !impact.settingBefore.untargeted && !impact.before.untargeted;
     const dimension = state.target.dimension;
     setText('setting-column', settingName(dimension));
     byId('setting-scope').setAttribute('aria-pressed', String(selectedOnly));
     byId('policy-scope').setAttribute('aria-pressed', String(!selectedOnly));
-    const prefix = comparisonSide === 'before' ? 'Before the draft. ' : '';
+    const prefix = !comparing ? '' : comparisonSide === 'before' ? 'Before the draft. ' : 'Draft results. ';
     setText('result-context', prefix + (selectedOnly ? 'Showing only ' + settingName(dimension) + ' on supported platforms.' :
       'Each device counts once. Unassessed takes priority over a mismatch. Open Selected setting to isolate ' + settingName(dimension) + '.'));
     byId('count-body').replaceChildren(...Object.entries(countLabels).map(([key, label]) => {
@@ -182,12 +239,12 @@ export const resultsScript = String.raw`
       const filter = key === 'untargeted' ? 'unchecked' : key;
       for (const setting of [true, false]) {
         const cell = node('td');
-        for (const side of ['before','after']) {
-          if (side === 'after') cell.append(' → ');
+        for (const side of comparing ? ['before','after'] : ['after']) {
+          if (comparing && side === 'after') cell.append(' → ');
           const counts = setting ? (side === 'before' ? impact.settingBefore : impact.settingAfter) : impact[side];
           const show = button(number(counts[key]), () => inspect(setting,filter,side));
           const desc = (setting ? settingName(dimension) : 'Whole policy') + ' · ' + label + ' · ' +
-            (side === 'before' ? 'Before' : 'Draft') + ' · ' + countOf(counts[key], 'device');
+            (!comparing ? 'Current review' : side === 'before' ? 'Before · current review' : 'Draft') + ' · ' + countOf(counts[key], 'device');
           show.setAttribute('aria-label', desc);
           show.title = desc;
           show.setAttribute('aria-pressed', String(selectedOnly === setting && comparisonSide === side && resultFilter.value === filter));
@@ -198,6 +255,7 @@ export const resultsScript = String.raw`
       return tr;
     }));
     const relevant = visibleRows(impact);
+    byId('delta').hidden = !comparing;
     byId('delta').replaceChildren(...[['resolved','resolved'],['newly-failing','newly failing'],['no-longer-covered','no longer covered']]
       .map(([key, title]) => button(number(relevant.filter(filters[key]).length) + ' ' + title, () => inspect(selectedOnly,key))));
     const vty = byId('vty-alert');

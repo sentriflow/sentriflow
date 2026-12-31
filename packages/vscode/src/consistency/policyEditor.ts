@@ -133,6 +133,7 @@ export class PolicyEditor implements vscode.Disposable {
   private pending = false;
   private captureColumn?: vscode.ViewColumn;
   private inspect = false;
+  private proposalStaged = false;
 
   constructor(private readonly prefix: string, private readonly host: EditorHost) {}
 
@@ -168,7 +169,9 @@ export class PolicyEditor implements vscode.Disposable {
 
   private render() {
     if (!this.draft || !this.panel) return;
-    this.post({...this.draft.state(++this.revision), ...(this.inspect && {inspect:true})});
+    this.post({...this.draft.state(++this.revision), ...(this.inspect && {inspect:true}),
+      ...(this.proposalStaged && {proposalStaged:true})});
+    this.proposalStaged = false;
     this.inspect = false;
   }
 
@@ -181,11 +184,16 @@ export class PolicyEditor implements vscode.Disposable {
     return this.pending || !!this.draft?.modified;
   }
 
-  async show(location: EditorLocation, column?: vscode.ViewColumn, resume = false) {
+  async show(location: EditorLocation, column?: vscode.ViewColumn,
+    {resume, proposal}: {resume?: boolean; proposal?: readonly string[]} = {}) {
     if (this.pending) return;
     this.pending = true;
     try {
       const current = this.draft;
+      if (proposal && current?.modified) {
+        this.panel?.reveal();
+        throw new ConsistencyPolicyError('Finish or discard the current draft before using a peer variant.');
+      }
       const review = this.host.review(location.vendor);
       // Re-entering via the report must not replace a provisional inventory
       // with a peer group name, or discard a device the user has cleared.
@@ -199,7 +207,15 @@ export class PolicyEditor implements vscode.Disposable {
       const target = current?.review.current() && current.review.pendingHierarchy
         ? current.target : editorTarget(review.snapshot, review.original, location);
       const keep = current && current.review.current() && (current.value.version !== 1 || current.value.vendor === target.vendor);
-      if (keep && current) {
+      if (proposal) {
+        const draft = new Draft(review,location);
+        draft.replace(editPolicy(draft.value, target, {
+          mode:proposal.length ? 'exact' : 'absent', text:proposal.join('\n'),
+        }));
+        this.draft = draft;
+        this.proposalStaged = draft.modified;
+        if (!draft.modified) void vscode.window.showInformationMessage('SentriFlow: This requirement is already set at the selected scope.');
+      } else if (keep && current) {
         if (current.dirty) {
           this.panel?.reveal();
           return this.post({type:'error', message:'Stage or discard the current input before switching settings.'});
@@ -391,7 +407,9 @@ export class PolicyEditor implements vscode.Disposable {
       } else if (message.type === 'apply' || message.type === 'save') {
         if (draft.dirty) return this.post({type:'error',message:'Stage the current edit first.'});
         this.pending = true;
-        const outcome = await this.host.commit(draft.review,draft.value,draft.target,message.type === 'save',current);
+        // Inspecting another setting does not change the last staged requirement.
+        const applied = draft.value.version === 3 ? draft.history.at(-1)?.target ?? draft.target : draft.target;
+        const outcome = await this.host.commit(draft.review,draft.value,applied,message.type === 'save',current);
         if (panel !== this.panel) return;
         if (outcome !== 'applied') return this.post({type:'info',message:outcome === 'saved' ? 'Policy saved. The current review is unchanged.' : 'Draft retained.'});
         this.draft = new Draft(this.host.review(draft.target.vendor),draft.target);

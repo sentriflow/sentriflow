@@ -72,3 +72,49 @@ test('fleet preview separates unchecked and unassessed devices and prioritizes c
     {deviceId:'changed',before:'matched',after:'mismatched'},
   ])).toEqual(['changed','lost','existing','pass']);
 });
+
+test('hierarchy observed sets follow the selected scope even before it has a requirement', async () => {
+  const { resultsScript } = await import('../src/consistency/editorResults');
+  const { scopePickerScript } = await import('../src/consistency/editorScopePicker');
+  const { editorScopeNames } = await import('../src/consistency/editorHierarchy');
+  const { scopeObservations } = new Script(scopePickerScript + resultsScript + '({scopeObservations})').runInNewContext({
+    byId: () => ({addEventListener() {}}), scopeNames:editorScopeNames,
+  });
+  const anchor = {vendor:'cisco-ios', site:'campus', role:'access', group:'campus/access/sw1.cfg'};
+  const groups = [anchor, {...anchor, group:'campus/access/sw2.cfg'}, {...anchor, role:'core', group:'campus/core/sw3.cfg'},
+    {...anchor, group:'campus/access/unknown.cfg'}, {...anchor, vendor:'juniper-junos', group:'campus/access/sw4.cfg'},
+    {...anchor, site:'branch', group:'branch/access/sw5.cfg'}];
+  const observations = [['192.0.2.1'], [], ['192.0.2.1'], undefined, ['192.0.2.2'], ['192.0.2.3']];
+  const rows = groups.map((group, i) => ({...group, settingAfter:'unchecked', observed:observations[i]}));
+  expect(scopeObservations(groups, rows, anchor, 'site')).toEqual({
+    variants:[{values:['192.0.2.1'], count:2}, {values:[], count:1}], unassessed:1,
+  });
+  expect(scopeObservations(groups, rows, anchor, 'role').variants).toEqual([
+    {values:['192.0.2.1'], count:1}, {values:[], count:1},
+  ]);
+  expect(scopeObservations(groups, rows, anchor, 'vendor').variants).toHaveLength(3);
+  expect(scopeObservations(groups, rows, anchor, 'global').variants).toHaveLength(4);
+});
+
+test('impact distinguishes an applied review from a draft with the same mismatch total', async () => {
+  const { resultsScript } = await import('../src/consistency/editorResults');
+  const context = {
+    byId: () => ({addEventListener() {}}), state:{changes:[] as object[], target:{dimension:'syslog'}},
+    settingName: () => 'Syslog destinations', number:String, countOf:(count:number) => count + ' devices',
+    preview:undefined as object | undefined,
+  };
+  const { comparingDraft, requirementDelta } = new Script(resultsScript + '({comparingDraft, requirementDelta})').runInNewContext(context);
+  const impact = {rows:Array.from({length:550}, (_, i) => ({
+    requirementChanged:i < 405, settingBefore:i < 405 ? 'mismatched' : 'unchecked', settingAfter:i < 405 ? 'mismatched' : 'unchecked',
+  }))};
+  expect(comparingDraft()).toBe(false);
+  context.preview = {impact};
+  expect(comparingDraft()).toBe(true);
+  expect(requirementDelta(impact)).toContain('Requirement changed for 405 devices · 405 still differ');
+  context.preview = undefined;
+  context.state.changes.push({dimension:'syslog'});
+  expect(comparingDraft()).toBe(true);
+  context.state.changes = [];
+  expect(comparingDraft()).toBe(false);
+  expect(requirementDelta({rows:[{settingBefore:'mismatched', settingAfter:'mismatched'}]})).toBe('');
+});

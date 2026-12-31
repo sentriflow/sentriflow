@@ -465,7 +465,7 @@ export function consistencyHtml(nonce: string): string {
   function displayValue(dimension, value) {
     if (!isNotice(dimension)) return value;
     const name = state.noticeNames?.[value];
-    const check = activeGroup()?.checks.find(item => item.dimension === dimension);
+    const check = view === 'fleet' ? undefined : activeGroup()?.checks.find(item => item.dimension === dimension);
     const index = check?.variants.findIndex(variant => variant.values[0] === value) ?? -1;
     if (index < 0) return name || 'Policy notice';
     const label = 'Variant ' + (index + 1);
@@ -576,6 +576,7 @@ export function consistencyHtml(nonce: string): string {
     byId('overview-title').textContent = hierarchy ? 'Device requirements' : 'Setting agreement';
     document.querySelector('th.status-column').textContent = hierarchy ? 'Evidence' : 'Peer status';
     document.querySelector('th.majority-column').textContent = hierarchy ? 'Observed setting' : 'Observed majority';
+    document.querySelector('th.policy-column').textContent = state.readOnly ? 'Current policy' : 'Expected matches';
     groupPicker.replaceChildren(...groupOptions.map(({ group, count }) => {
       const option = node('option', group + ' · ' + (count ? plural(count, 'device') : 'No eligible captures'));
       option.value = group;
@@ -613,6 +614,10 @@ export function consistencyHtml(nonce: string): string {
     active = dimension;
     showingExcluded = false;
     render();
+    focusDetail();
+  }
+
+  function focusDetail() {
     const details = byId('detail-heading');
     details.focus({ preventScroll: true });
     details.scrollIntoView({ block: 'start' });
@@ -620,14 +625,16 @@ export function consistencyHtml(nonce: string): string {
 
   function needsReview(check) {
     return check.status === 'outliers' || check.status === 'no-majority' ||
-      check.unassessed.length || check.vtyIssues?.length || state.policyMatches[check.dimension]?.mismatches;
+      check.unassessed.length || check.vtyIssues?.length || state.policyMatches[check.dimension]?.mismatches ||
+      peerSetting(check.dimension)?.mismatched;
   }
 
   function overviewChecks(checks) {
     const topic = byId('topic').value;
     const matchesTopic = (check) => topic === 'all' || topicOf(check.dimension) === topic;
     const undeclared = (check) => !endpointDimensions.has(check.dimension) && check.dimension !== 'managementAcl' &&
-      state.expected[check.dimension] === undefined && !needsReview(check) && !check.variants.some((variant) => variant.values.length);
+      state.expected[check.dimension] === undefined && !peerSetting(check.dimension)?.rules.length &&
+      !needsReview(check) && !check.variants.some((variant) => variant.values.length);
     const hiddenCount = checks.filter((check) => matchesTopic(check) && undeclared(check)).length;
     const toggle = byId('undeclared');
     toggle.hidden = !hiddenCount;
@@ -769,8 +776,9 @@ export function consistencyHtml(nonce: string): string {
       const expectedValues = expected[check.dimension];
       const policy = node('td', undefined, 'policy-column');
       policy.setAttribute('role', 'cell');
-      policy.append(narrowLabel('Expected matches'));
-      if (expectedValues === undefined) policy.append(node('span', state.hierarchy ? 'Unchecked · no requirement' : 'No expectation', 'subtle'));
+      policy.append(narrowLabel(state.readOnly ? 'Current policy' : 'Expected matches'));
+      if (state.readOnly) policyCell(policy, peerSetting(check.dimension));
+      else if (expectedValues === undefined) policy.append(node('span', state.hierarchy ? 'Unchecked · no requirement' : 'No expectation', 'subtle'));
       else {
         const counts = node('div', undefined, 'status-line');
         counts.append(node('span', check.compared ? ratio(comparison.matches, check.compared) + ' match' : 'No comparable devices'));
@@ -914,7 +922,7 @@ export function consistencyHtml(nonce: string): string {
     if (state.hierarchy) {
       main.append(node('p', [platformName(state.activeVendor), state.hierarchy.site, state.hierarchy.role, state.activeGroup].join(' → '), 'subtle'));
     } else if (state.readOnly) {
-      main.append(node('p', [platformName(state.activeVendor), state.activeGroup, 'Read-only peer comparison'].join(' · '), 'subtle'));
+      main.append(node('p', [platformName(state.activeVendor), state.activeGroup, 'Peer comparison'].filter(Boolean).join(' · '), 'subtle'));
     } else if (state.peerMode) {
       main.append(node('p', platformName(state.activeVendor) + ' · ' + state.activeGroup +
         (state.scopeMode === 'platform' ? ' · Editing defaults for all groups on this platform' : ' · Editing this group'), 'subtle'));
@@ -935,6 +943,16 @@ export function consistencyHtml(nonce: string): string {
     }
     heading.append(title);
     if (isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
+    const peerPolicy = peerSetting(check.dimension);
+    if (peerPolicy) {
+      const section = node('div', undefined, 'requirements');
+      const results = node('div');
+      renderRequirements(results, peerPolicy);
+      section.append(node('h3', 'Current policy for this peer group'), results);
+      heading.append(section);
+    } else if (state.readOnly && !state.peer?.paths.length) {
+      heading.append(node('p', 'No devices in this peer group are eligible for policy review.', 'subtle'));
+    }
     if (check.majority) {
       const observed = panel('Observed majority', ratio(check.majority.count, check.compared) + ' agree · ' +
         ratio(check.compared, check.compared + check.unassessed.length) + ' devices compared',
@@ -1112,7 +1130,9 @@ export function consistencyHtml(nonce: string): string {
     }
     const scopeValues = (state.scopeMode === 'platform' ? state.platformExpected : state.groupExpected)?.[check.dimension];
     const canChoose = state.peerMode ? !same(scopeValues, variant.values) : !isExpected;
-    if (canChoose && !state.hierarchy && !state.readOnly) {
+    if (canProposeVariant()) {
+      actions.append(proposeButton(check.dimension, index, label));
+    } else if (canChoose && !state.hierarchy && !state.readOnly) {
       const target = state.scopeMode === 'platform' ? 'platform default' : 'group override';
       const choose = button(state.peerMode ? 'Set ' + target : variant.values.length ? 'Set as expected' : absenceLabel(check.dimension, true),
         () => send('choose', { dimension: check.dimension, variant: index, ...(state.peerMode ? { scopeMode: state.scopeMode } : {}) }));
@@ -1200,6 +1220,9 @@ export function consistencyHtml(nonce: string): string {
     if (evidence) settings.append(evidence);
     const variants = node('div', undefined, 'variants');
     variants.append(node('h3', 'Observed variants'));
+    if (canProposeVariant() && check.variants.length) {
+      variants.append(node('p', 'Use in policy… lets you choose a scope and review the change before applying it.', 'subtle'));
+    }
     const shown = [];
     if (status !== 'unassessed') {
       check.variants.forEach((variant, index) => {

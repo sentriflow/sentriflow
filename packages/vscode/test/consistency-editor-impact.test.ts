@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import {
-  analyzeConsistency, analyzePeerPolicy, consistencyDimensions, consistencyVendors, noticeKeysFor,
+  analyzeConsistency, analyzePeerPolicy, compileHierarchy, consistencyDimensions, consistencyVendors, noticeKeysFor,
   type ConsistencyDevice, type ConsistencyPolicy, type ConsistencyProfile, type ConsistencyVendor, type PeerPolicy,
 } from '@sentriflow/core';
-import { editorImpact, editorReport } from '../src/consistency/editorModel';
+import { editPolicy, editorImpact, editorReport } from '../src/consistency/editorModel';
 import type { EditorTarget } from '../src/consistency/editorTypes';
 
 const vendor = 'cisco-ios';
@@ -12,6 +12,34 @@ const empty = { values: [], lines: [] };
 const profile = (entries: Partial<ConsistencyProfile> = {}): ConsistencyProfile =>
   ({ ntp: empty, dns: empty, syslog: empty, aaa: empty, managementAcl: empty, ...entries });
 const address = (ip: string, line: number) => ({ values: [ip], lines: [line] });
+
+test('550 switches distinguish a new site requirement from a replacement that leaves all 405 mismatches in place', () => {
+  const members = Array.from({length:550}, (_, index) => {
+    const site = index < 405 ? 'campus' : 'branch';
+    return {vendor, site, role:'access', path:site + '/access/sw-' + index + '.cfg'} as const;
+  });
+  const devices: ConsistencyDevice[] = members.map(({path}) => ({vendor, path, deviceId:path, profile:profile({syslog:address('192.0.2.1', 12)})}));
+  const site: EditorTarget = {...target, dimension:'syslog', group:members[0]!.path, hierarchyScope:'site'};
+  const blank = compileHierarchy({version:3, members, rules:[]});
+  const report = analyzePeerPolicy(devices, blank);
+  const draft = editPolicy(blank, site, {mode:'exact', text:'1.1.1.1\n2.2.2.2'});
+  const added = editorImpact(report, blank, draft, 'syslog', site, devices);
+  expect(added.settingBefore).toMatchObject({mismatched:0, untargeted:550});
+  expect(added.rows.filter(row => row.requirementChanged)).toHaveLength(405);
+  expect(added.settingAfter).toMatchObject({mismatched:405, untargeted:145});
+  expect(added.before).toEqual(added.settingBefore);
+  expect(added.after).toEqual(added.settingAfter);
+  const existing = editPolicy(blank, site, {mode:'exact', text:'192.0.2.10'});
+  const changed = editorImpact(report, existing, draft, 'syslog', site, devices);
+  expect(changed.before).toEqual(changed.after);
+  expect(changed.settingBefore).toEqual(changed.settingAfter);
+  expect(changed.rows.filter(row => row.requirementChanged)).toHaveLength(405);
+  expect(changed.rows.find(row => row.deviceId === site.group)).toMatchObject({
+    prior:{expected:['192.0.2.10']}, expected:['1.1.1.1', '2.2.2.2'], settingBefore:'mismatched', settingAfter:'mismatched',
+  });
+  expect(changed.rows.some(row => row.deviceId.startsWith('branch/') && row.requirementChanged)).toBe(false);
+  expect(editorImpact(report, draft, draft, 'syslog', site, devices).rows.some(row => row.requirementChanged)).toBe(false);
+});
 
 test('404 switches can resolve 40 DNS discrepancies without changing a single whole-policy result', () => {
   const devices: ConsistencyDevice[] = Array.from({ length: 404 }, (_, i) => ({
@@ -58,6 +86,7 @@ test('distinguishes lost coverage, absent requirements and incomplete observatio
   delete cleared.platforms[vendor]!.groups.campus;
   const report = analyzeConsistency(devices);
   const added = editorImpact(report, cleared, policy, 'dns', target);
+  expect(added.rows.every(row => row.requirementChanged)).toBe(true);
   expect(added.settingAfter).toEqual({ matched: 1, mismatched: 0, unassessed: 1, untargeted: 0, gaps: 1, exitCode: 2 });
   expect(added.overview.find(row => row.dimension === 'dns')).toMatchObject({
     values: [], source: 'group', matched: 1, unassessed: 1, total: 2,
@@ -66,6 +95,7 @@ test('distinguishes lost coverage, absent requirements and incomplete observatio
     settingAfter: 'unassessed', settingReason: 'Unknown DNS syntax.', settingLines: [6],
   });
   const removed = editorImpact(report, policy, cleared, 'dns', target);
+  expect(removed.rows.every(row => row.requirementChanged)).toBe(true);
   expect(removed.settingAfter.untargeted).toBe(2);
   expect(removed.after.untargeted).toBe(0);
   expect(removed.rows.every(row => row.after === 'matched' && row.settingAfter === 'unchecked')).toBe(true);

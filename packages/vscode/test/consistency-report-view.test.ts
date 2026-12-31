@@ -50,10 +50,15 @@ function navigation() {
   const clicks = new Map<string, () => void>();
   const sent: unknown[] = [];
   const facts: unknown[] = [];
+  const texts: string[] = [];
+  function node(_tag:string, text?:string) {
+    if (text) texts.push(text);
+    return {childNodes:[] as unknown[], append(...children:unknown[]) { this.childNodes.push(...children); }, replaceChildren() {}};
+  }
   function byId(id:string) {
     if (!nodes.has(id)) nodes.set(id,{
       value:'', disabled:false, ...{
-        focus() {}, addEventListener() {}, replaceChildren() {}, querySelector() {return byId('option');},
+        focus() {}, scrollIntoView() {}, append() {}, addEventListener() {}, replaceChildren() {}, querySelector() {return byId('option');},
         setAttribute() {}, classList:{toggle() {}},
       },
     });
@@ -62,22 +67,110 @@ function navigation() {
   const controls = new Script(`
     const pageSize = 30, expanded = new Set(), pages = new Map();
     let state, active, showingExcluded, showUndeclared;
+    const exportSources = {site:'Site', global:'Global'};
     function render() {}
+    function focusDetail() {}
     function platformName(vendor) { return vendor; }
     function selectDimension(dimension) { active = dimension; }
+    function activeGroup() { return state.report.groups.find(g => state.activeGroup === g.group); }
+    function paginate(container, items, row, limit) { items.slice(0, limit).forEach(row); }
+    function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+    function valuesBlock(dimension, values) { return node('div', values.join(' ')); }
     ${fleetRowsScript}
     ${fleetScript}
-    ({receiveReport, showView, changeComparison, renderFleetDevices, renderFleetControls, current: () => ({view, active, ...state})})
+    ({receiveReport, showView, changeComparison, renderFleetDevices, renderFleetControls, renderFleetRequirements,
+      canProposeVariant, proposeButton, policyCell, peerSetting, current: () => ({view, active, ...state})})
   `).runInNewContext({
-    byId, node: () => ({append() {}}), window:{ scrollTo() {} },
-    badge() {}, ratio: (a:number, b:number) => a + ' / ' + b,
+    byId, node, window:{ scrollTo() {} },
+    badge: (label:string) => node('span', label), ratio: (a:number, b:number) => a + ' / ' + b,
     plural: (n:number, word:string) => n + ' ' + word + (n === 1 ? '' : 's'),
     addFact: (_container:unknown, value:number, label:string) => facts.push({value, label}),
     button(label:string, click:() => void) { clicks.set(label, click); return {setAttribute() {}}; },
     send: (type:string, message:unknown) => sent.push({type, message}),
   });
-  return { ...controls, byId, clicks, sent, facts };
+  return { ...controls, byId, clicks, sent, facts, texts, node };
 }
+
+test('Apply selects the edited site and setting across fleet and peer views, even after refresh', () => {
+  const ui = navigation();
+  const vendor = 'cisco-ios';
+  const dimension = 'syslog';
+  const selector = { vendor, site:'Sydney' };
+  const path = 'Sydney/access/sw.cfg';
+  const counts = {matched:0, mismatched:405, unassessed:0};
+  const rule = {...selector, ...counts, scope:'site', representative:path, expected:['1.1.1.1','2.2.2.2']};
+  const setting = {dimension, ...counts, unchecked:0, rules:[rule]};
+  const peer = {vendor, group:'Sydney / access', paths:[path], settings:[setting], devices:1};
+  const peers = [{...peer, group:'Perth / access', paths:[], settings:[]}, peer];
+  const payload = {
+    ...model, showFleet:true, fleet:{rows:[]}, comparison:{groups:peers}, policyFilesAvailable:true,
+    appliedTarget:{vendor, dimension, group:path, hierarchyScope:'site', selector},
+    peerPolicy:{peers, settings:[{...setting,dimension:'dns'}, {...setting,unchecked:145}]},
+  };
+  ui.receiveReport({...payload, focusDimension:dimension}, true);
+  ui.renderFleetRequirements();
+  expect(ui.byId('fleet-setting').value).toBe(dimension);
+  expect(ui.texts).toContain('1.1.1.1 2.2.2.2');
+  expect(ui.texts).toContain('Site · cisco-ios · Sydney');
+  expect(ui.texts).toContain('405 mismatched');
+  expect(ui.texts).toContain('145 unchecked · no requirement');
+  ui.clicks.get('Edit requirement…')!();
+  expect(ui.sent.at(-1)).toEqual({type:'editRequirement', message:{vendor, group:path, dimension, hierarchyScope:'site'}});
+  ui.showView('comparison');
+  expect(ui.current()).toMatchObject({active:dimension, activeGroup:peer.group, expected:{}});
+  ui.receiveReport(payload, false);
+  ui.clicks.get('Compare peers · Sydney / access')!();
+  expect(ui.current()).toMatchObject({view:'comparison',active:dimension, activeGroup:peer.group, expected:{}});
+  ui.texts.length = 0;
+  ui.policyCell(ui.node('td'),ui.peerSetting(dimension));
+  expect(ui.texts).toContain('1.1.1.1 2.2.2.2');
+  expect(ui.canProposeVariant()).toBeTruthy();
+  ui.proposeButton(dimension, 2, '192.0.2.1');
+  ui.clicks.get('Use in policy…')!();
+  expect(ui.sent.at(-1)).toEqual({type:'proposeVariant', message:{vendor, group:peer.group, dimension, variant:2}});
+  ui.changeComparison(vendor, 'Perth / access');
+  expect(ui.canProposeVariant()).toBeFalsy();
+  expect(ui.peerSetting(dimension)).toBeUndefined();
+  ui.showView('fleet');
+  const newTarget = {...payload.appliedTarget, dimension:'dns'};
+  ui.receiveReport({...payload, appliedTarget:newTarget, focusDimension:'dns'}, false);
+  ui.renderFleetRequirements();
+  expect(ui.current()).toMatchObject({view:'fleet', active:'dns'});
+  expect(ui.byId('fleet-setting').value).toBe('dns');
+  ui.showView('comparison');
+  expect(ui.current()).toMatchObject({active:'dns', activeGroup:peer.group});
+  ui.receiveReport({...payload,policyFilesAvailable:false}, false);
+  ui.clicks.get('Compare peers · Sydney / access')!();
+  expect(ui.canProposeVariant()).toBeFalsy();
+});
+
+test('the applied requirement leads a long list and mixed scopes never imply one shared value', () => {
+  const ui = navigation();
+  const vendor = 'cisco-ios';
+  const dimension = 'syslog';
+  const rules = Array.from({length:6}, (_,i) => ({
+    site:'site-' + i, vendor, scope:'site', representative:'site-' + i + '/sw.cfg',
+    expected:['192.0.2.' + i], matched:0, mismatched:1, unassessed:0, overridden:0, blocked:0,
+  }));
+  const setting = {dimension, rules, matched:0, mismatched:6, unassessed:0, unchecked:0};
+  const peer = {vendor,group:'access', paths:rules.map(rule => rule.representative), settings:[setting], devices:7};
+  const peers = [{...peer, group:'branch', paths:[], settings:[]}, peer];
+  ui.receiveReport({
+    ...model, fleet:{rows:[]}, comparison:{groups:peers}, peerPolicy:{peers,settings:[setting]},
+    appliedTarget:{vendor, dimension, group:'site-5/other.cfg', hierarchyScope:'site', selector:{vendor, site:'site-5'}},
+  }, true);
+  ui.renderFleetRequirements();
+  expect(ui.texts.filter((text:string) => text.startsWith('192.'))).toEqual(['192.0.2.5','192.0.2.0','192.0.2.1','192.0.2.2']);
+  ui.showView('comparison');
+  expect(ui.current().activeGroup).toBe('access');
+  ui.texts.length = 0;
+  ui.policyCell(ui.node('td'), ui.peerSetting(dimension));
+  expect(ui.texts).toContain('Requirements vary by scope');
+  expect(ui.texts).toContain('1 outside policy coverage');
+  expect(ui.texts).not.toContain('192.0.2.5');
+  ui.policyCell(ui.node('td'),{...setting, rules:rules.map(rule => ({...rule, expected:['1.1.1.1']}))});
+  expect(ui.texts).toContain('1.1.1.1');
+});
 
 test('fleet drilldown preserves comparison filters separately from the pre-Apply view', () => {
   const ui = navigation();

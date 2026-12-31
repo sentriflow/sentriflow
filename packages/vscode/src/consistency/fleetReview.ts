@@ -3,17 +3,19 @@ import {
   hierarchyLayerResolver, isConsistencyVendor, sameConsistencyValues, type ConsistencyDevice, type ConsistencyReport, type PeerPolicy,
 } from '@sentriflow/core';
 import type { ConsistencySnapshot } from '../commands/checkConsistency';
+import { peerPolicySummary } from './peerPolicySummary';
 
 /** Derive the report from the exact policy projection used by CLI and export.
- * Restrict display data to counts and names. Never pass raw profiles to a webview.
+ * Never pass raw profiles or notice templates to a webview.
  */
 export function fleetReview(scan: ConsistencySnapshot, document: PeerPolicy, comparison: ConsistencyReport) {
   const fleet = buildPolicyImpact(scan.report, evaluatePeerPolicy(scan.report, document));
+  const peerPolicy = document.version === 3 ? peerPolicySummary(document, scan.report, comparison, fleet) : undefined;
   const hostnames = Object.fromEntries((scan.devices ?? []).flatMap(({deviceId, profile}) => {
     const name = scan.sources.get(deviceId)?.hostname ?? profile?.hostname;
     return name ? [[deviceId, name]] : [];
   }));
-  return {fleet, comparison, hostnames, memberCount: document.version === 3 ? document.members.length : undefined};
+  return {fleet, comparison, hostnames, memberCount: document.version === 3 ? document.members.length : undefined, peerPolicy};
 }
 
 /** Changing the winning rule can matter even when a different setting still fails. */

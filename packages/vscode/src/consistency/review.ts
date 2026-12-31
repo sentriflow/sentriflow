@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
-  assertValidPolicy, validatePolicy, implicitAccessSetting, isNoticeDimension, noticeModes,
+  assertValidPolicy, validatePolicy, displayConsistencyValue, hierarchyLayerResolver, hierarchySelector,
+  implicitAccessSetting, isNoticeDimension, noticeModes,
   compareConsistencyCheck, consistencyDimensions, consistencyLabels, consistencyVendors, ConsistencyPolicyError,
-  isConsistencyVendor, getPolicyImpactEvidence, sameConsistencyValues, type ConsistencyPolicy, type ConsistencyDimension, type ConsistencyVendor,
+  isConsistencyVendor, getPolicyImpactEvidence, sameConsistencyValues, type ConsistencyPolicy, type ConsistencyDimension, type ConsistencyVendor, type HierarchyScope,
 } from '@sentriflow/core';
 import { cmdCheckConsistency, printConsistency, openSource, pickConsistencyScope, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { explorerSelection } from '../services/explorerFiles';
@@ -18,6 +19,7 @@ import { PolicyBindings, policyFilesAvailable, policyInfo, requirePolicyFiles, s
 import { LayoutEditor } from './layoutEditor';
 import { layoutRelative } from '../services/repositoryLayout';
 import { PeerReview, type Defaults } from './peerReview';
+import { proposalScopes } from './policyProposal';
 import { previewPolicy, type ExportDraft } from './policyPreview';
 import { NoticeViewer } from './noticeViewer';
 import { consistencyHtml } from './report';
@@ -56,6 +58,11 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   let fleet: ReturnType<typeof fleetReview> | undefined;
   let undo: ReturnType<typeof checkpoint> | undefined;
   let changedDevices: string[] = [];
+  let appliedTarget: {
+    vendor: ConsistencyVendor; group: string; dimension: ConsistencyDimension;
+    hierarchyScope: HierarchyScope;
+    selector: ReturnType<typeof hierarchySelector>;
+  } | undefined;
   let showFleet = false;
   let restoreView = false;
   const changed = new vscode.EventEmitter<void>();
@@ -230,6 +237,9 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         activeVendor = target.vendor;
         peers.active = target.group;
         peers.scope = target.scope;
+        const member = draft.version === 3 && draft.members.find(entry => entry.path === target.group && entry.vendor === target.vendor);
+        const hierarchyScope = target.hierarchyScope ?? 'device';
+        appliedTarget = member ? {...target, hierarchyScope, selector:hierarchySelector(member, hierarchyScope)} : undefined;
         expectationsRevision++;
         clearDrafts();
         regroup();
@@ -292,7 +302,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
 
   function checkpoint(scan: ConsistencySnapshot) {
     return {scan, peers: peers.copy(expectedByVendor), defaults: {...expectedByVendor}, policy,
-      activeVendor, resumeWindowPolicy, comparison};
+      activeVendor, resumeWindowPolicy, comparison, appliedTarget};
   }
 
   async function undoApply() {
@@ -316,6 +326,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       resumeWindowPolicy = prior.resumeWindowPolicy;
       activeVendor = prior.activeVendor;
       comparison = prior.comparison;
+      appliedTarget = prior.appliedTarget;
       revision++;
       expectationsRevision++;
       clearDrafts();
@@ -334,6 +345,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
   }
 
   function resetReview(next?: PolicyAttachment): void {
+    appliedTarget = undefined;
     if (next && 'document' in next && next.document.version === 3) {
       if (!peers.hierarchical) comparison = {peers, defaults:{...expectedByVendor}};
     } else comparison = undefined;
@@ -426,7 +438,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       layoutActive: (peers.hierarchical ? comparison?.peers : peers)?.origin === 'layout',
       type: 'report', report, skipped, focusDimension, labels: consistencyLabels, expected, policyMatches, revision, expectationsRevision, scopeChanged, preview,
       activeVendor, vendors: consistencyVendors, retainedVendors: retainedVendors(snapshot),
-      hierarchy: peers.hierarchyContext(activeVendor), ...fleet,
+      hierarchy: peers.hierarchyContext(activeVendor), appliedTarget, ...fleet,
       canUndoApply: !!undo && local, showFleet, restoreView, changedDevices,
       grouping: { by: peers.grouping.by }, activeGroup: peers.active, groupPicker, peerMode: peers.enabled,
       missingGroups: groupPicker.filter(item => !item.count), scopeMode: peers.enabled ? peers.scope : 'platform',
@@ -637,7 +649,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     if (message.type === 'editPolicy' && message.dimension === undefined) {
       if (!activeVendor || !policyFilesAvailable(snapshot.scope)) return;
       await editor.show({vendor:activeVendor, group:peers.active, scope:peers.scope,
-        hierarchyScope:peers.hierarchical ? 'global' : undefined}, sourcePanel.viewColumn, true);
+        hierarchyScope:peers.hierarchical ? 'global' : undefined}, sourcePanel.viewColumn, {resume:true});
       return;
     }
     if (message.type === 'editor' || message.type === 'editPolicy') {
@@ -657,6 +669,50 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       return;
     }
     const current = () => panel === sourcePanel && message.revision === revision && message.expectationsRevision === expectationsRevision;
+    if (message.type === 'editRequirement' || message.type === 'proposeVariant') {
+      const {vendor, group, variant} = message;
+      if (!fleet?.peerPolicy || !policyFilesAvailable(snapshot.scope) ||
+          typeof vendor !== 'string' || !isConsistencyVendor(vendor) || typeof group !== 'string') return;
+      const dimension = settingsFor(vendor).find(key => key === message.dimension);
+      const document = peers.document(expectedByVendor);
+      if (!dimension || document.version !== 3) return;
+      if (message.type === 'editRequirement') {
+        const member = document.members.find(entry => entry.path === group && entry.vendor === vendor);
+        if (!member) return;
+        const rule = hierarchyLayerResolver(document)(member).find(layer => layer.scope === message.hierarchyScope &&
+          (layer.expected[dimension] || layer.blocked?.[dimension]));
+        if (rule) await editor.show({vendor,group,dimension,hierarchyScope:rule.scope}, sourcePanel.viewColumn);
+        return;
+      }
+      if (typeof variant !== 'number' || !Number.isSafeInteger(variant)) return;
+      const peer = fleet.peerPolicy.peers.find(entry => entry.vendor === vendor && entry.group === group);
+      const observed = fleet.comparison.groups.find(entry => entry.vendor === vendor && entry.group === group)
+        ?.checks.find(check => check.dimension === dimension)?.variants[variant];
+      if (!peer?.paths.length || !observed) return;
+      if (editor.hasDraftChanges) {
+        void vscode.window.showWarningMessage('SentriFlow: Finish or discard the current draft before using a peer variant.');
+        return;
+      }
+      const choices = proposalScopes(document, vendor, dimension, peer.paths, observed.values);
+      if (!choices.length) {
+        void vscode.window.showWarningMessage('SentriFlow: No editable scope for this setting. Review enforcement in Effective policy.');
+        return;
+      }
+      const {values} = observed;
+      const summary = values.length ? values.slice(0,3).map(value => displayConsistencyValue(dimension,value)).join(', ')
+        + (values.length > 3 ? ' and ' + (values.length - 3) + ' more' : '') : 'Require absence';
+      busy = true;
+      try {
+        const choice = await vscode.window.showQuickPick(choices, {
+          title: `SentriFlow: Stage ${consistencyLabels[dimension]} · ${summary}`,
+          placeHolder:'Choose a scope to review in the editor. Existing overrides and enforcement stay in place.',
+        });
+        if (choice && current() && policyFilesAvailable(snapshot.scope)) {
+          await editor.show(choice.target, sourcePanel.viewColumn, {proposal:values});
+        }
+      } finally { busy = false; }
+      return;
+    }
     if (message.type === 'previewGroups' || message.type === 'loadInventory') {
       if (!Number.isSafeInteger(message.requestId)) return;
       const reply = (data: object) => current() && void sourcePanel.webview.postMessage({
@@ -935,7 +991,10 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       } else if (peers.enabled) {
         if (peers.file?.mode === 'selection' && !peers.modified(expectedByVendor)) {
           const saved = await bindings.resolve(next.scope);
+          const previousTarget = appliedTarget;
+          const samePolicy = saved && 'document' in saved && saved.document.version === 3 && peers.hierarchical;
           resetReview(saved && 'document' in saved ? saved : undefined);
+          if (samePolicy) appliedTarget = previousTarget;
         }
       } else if (policy?.mode !== 'review' && (bindings.hasLink(next.scope) || (!policy && resumeWindowPolicy)) &&
           (!policy || !attachmentInfo(policy).modified)) {
