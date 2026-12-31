@@ -282,10 +282,13 @@ export function editorHtml(nonce: string): string {
       <div class="panel">
         <div class="panel-head">
           <div class="bar small"><p id="impact-status" class="muted" role="status"></p><p id="policy-exit"></p></div>
+          <p id="impact-rule" class="small" hidden></p>
           <table id="counts">
             <thead><tr><th scope="col">Devices</th><th scope="col" id="setting-column"></th><th scope="col">Whole policy</th></tr></thead>
             <tbody id="count-body"></tbody>
           </table>
+          <div id="impact-change" class="small"></div>
+          <p id="unchecked-hint" class="small muted" hidden>Unchecked means no requirement applies in that column.</p>
           <div id="vty-alert" class="small" hidden></div>
           <p id="policy-gaps" class="warning small" hidden></p>
         </div>
@@ -299,6 +302,7 @@ export function editorHtml(nonce: string): string {
           <div class="filters">
             <label><span class="sr-only">Result filter</span><select id="filter">
               <option value="all">All results</option>
+              <option value="requirement-changed">Requirement changed</option>
               <option value="newly-failing">Newly failing</option>
               <option value="resolved">Resolved</option>
               <option value="unassessed">Unassessed</option>
@@ -377,6 +381,7 @@ export function editorHtml(nonce: string): string {
   };
   const filters = {
     all: () => true,
+    'requirement-changed': row => row.requirementChanged,
     'newly-failing': row => row.before !== 'mismatched' && row.after === 'mismatched',
     resolved: row => row.before === 'mismatched' && row.after === 'matched',
     unassessed: row => row.after === 'unassessed',
@@ -438,7 +443,7 @@ export function editorHtml(nonce: string): string {
       dimension: choices.includes(dimension) ? dimension : choices[0] };
   };
   ${scopePickerScript}
-  const diffNumber = (before, after) => number(before) + ' → ' + number(after);
+  const diffNumber = (before, after) => before === after ? number(after) : number(before) + ' → ' + number(after);
 
   function notice(message, error = false) {
     const inReview = dialog.open;
@@ -472,8 +477,9 @@ export function editorHtml(nonce: string): string {
     byId('validation').inert = disabled;
     byId('review-validation').inert = disabled;
     byId('undo').disabled = disabled || (!inputHistory.length && !state.canUndo);
-    byId('review').disabled = disabled || Boolean(preview?.error) ||
-      (!dirty() && !state.changes.length && !state.canSave);
+    const pendingChanges = state && (dirty() || comparingDraft());
+    byId('review').disabled = disabled || Boolean(preview?.error) || (!pendingChanges && !state.canSave);
+    setText('review', !pendingChanges && state?.canSave ? 'Review and save…' : 'Review changes…');
     byId('reload').hidden = !stale || !state;
     byId('reload').disabled = !!pending;
     const invalid = disabled || hasErrors(state.impact);
@@ -554,36 +560,35 @@ export function editorHtml(nonce: string): string {
     if (state.notice) return renderNoticeVariants(focusIndex);
     byId('notice-comparison').replaceChildren();
     const group = currentGroup();
+    const broad = state.hierarchy && !showingDevice() && !waitingFor;
+    const {variants, unassessed} = broad ? scopeObservations(state.groups, state.impact.rows, group, editScope()) : state;
     const where = state.version === 2 && state.grouping !== 'platform' ? state.target.group : group?.label;
-    setText('variants-title', state.hierarchy ? 'Observed on ' + deviceName(group) : where ? 'Observed in ' + where : 'Observed sets');
-    const assessed = state.variants.reduce((total, variant) => total + variant.count, 0);
+    setText('variants-title', broad ? 'Observed sets · ' + state.hierarchy.layers.find(layer => layer.scope === editScope()).label :
+      state.hierarchy ? 'Observed on ' + deviceName(group) : where ? 'Observed in ' + where : 'Observed sets');
+    const assessed = variants.reduce((total, variant) => total + variant.count, 0);
     const count = countOf(assessed, 'assessed capture');
-    setText('variants-count', state.unassessed ? count + ' · ' + number(state.unassessed) + ' unassessed' : count);
+    setText('variants-count', unassessed ? count + ' · ' + number(unassessed) + ' unassessed' : count);
     const list = byId('variants');
     const active = document.activeElement?.dataset.variant;
     list.replaceChildren();
-    state.variants.slice(0, variantLimit).forEach((variant, index) => {
+    variants.slice(0, variantLimit).forEach((variant, index) => {
       const row = node('li', undefined, 'variant');
       const info = node('div');
       const usage = number(variant.count) + ' of ' + number(assessed) + (variant.majority && !state.hierarchy ? ' · majority' : '');
       info.append(valueNode(variant.values, '', 'No values observed'), node('p', usage, 'muted small'));
       row.append(info);
-      if (variant.values.length) {
-        const use = button('Use observed set', () => changeInput({ mode: 'exact', text: variant.values.join('\\n') }));
-        use.setAttribute('aria-label', 'Use observed set ' + variant.values.join(', '));
-        use.dataset.variant = String(index);
-        use.disabled = blocked();
-        if (state.hierarchy && editScope() !== 'device') {
-          const where = ' at ' + scopeNames[editScope()] + ' scope';
-          use.textContent += where;
-          use.setAttribute('aria-label', use.getAttribute('aria-label') + where);
-        }
-        row.append(use);
-      }
+      const present = variant.values.length > 0;
+      const action = present ? 'Use observed set' : 'Require absence';
+      const scope = state.hierarchy && editScope() !== 'device' ? ' at ' + scopeNames[editScope()] + ' scope' : '';
+      const use = button(action + scope, () => changeInput({ mode:present ? 'exact' : 'absent', text:variant.values.join('\\n') }));
+      use.setAttribute('aria-label', action + (present ? ' ' + variant.values.join(', ') : '') + scope);
+      use.dataset.variant = String(index);
+      use.disabled = blocked();
+      row.append(use);
       list.append(row);
     });
-    byId('variants-empty').hidden = state.variants.length !== 0;
-    byId('more-variants').hidden = state.variants.length <= variantLimit;
+    byId('variants-empty').hidden = variants.length !== 0;
+    byId('more-variants').hidden = variants.length <= variantLimit;
     const toFocus = String(focusIndex ?? active ?? '');
     [...list.querySelectorAll('button')].find(element => element.dataset.variant === toFocus)?.focus({ preventScroll: focusIndex === undefined });
     if (focusIndex !== undefined && document.activeElement === byId('more-variants') && byId('more-variants').hidden) {
@@ -612,7 +617,8 @@ export function editorHtml(nonce: string): string {
     rows.slice(0, deviceLimit).forEach(row => {
       const item = node('li', undefined, 'impact-row');
       const head = node('div', undefined, 'device-title');
-      const link = button(row.hostname || row.deviceId, () => {
+      const name = state.hierarchy ? deviceName(row) : row.hostname || row.deviceId;
+      const link = button(name, () => {
         focusedDevice = row.deviceId;
         for (const sibling of list.querySelectorAll('button')) {
           sibling.setAttribute('aria-current', String(sibling.dataset.device === focusedDevice));
@@ -642,7 +648,11 @@ export function editorHtml(nonce: string): string {
         const setting = row.issueSetting || settingName(state.target.dimension);
         const unknown = row.expected?.length === 0 ? 'Cannot verify absence' : 'Could not determine';
         const observed = valueNode(row.observed, unknown, 'No explicit setting', templates);
-        data.append(fact('Observed', observed), fact(original ? 'Original requirement' : 'Draft expects', valueNode(row.expected, 'Unchecked', 'Require absence', templates)));
+        data.append(fact('Observed', observed));
+        if (!original && !row.issueSetting && row.requirementChanged) {
+          data.append(fact('Current rule', valueNode(row.prior.expected, 'Unchecked', 'Require absence', previousTemplates())));
+        }
+        data.append(fact(original || !comparingDraft() ? 'Current rule' : 'Draft expects', valueNode(row.expected, 'Unchecked', 'Require absence', templates)));
         item.append(node('strong', setting, 'small'), data);
       }
       if (row.reason) item.append(node('p', row.reason, 'muted small'));
@@ -668,7 +678,8 @@ export function editorHtml(nonce: string): string {
   function renderImpact(focusIndex) {
     const impact = preview?.impact || state.impact;
     const { before, after } = impact;
-    const status = preview?.error ? 'Before → staged draft' : awaitingPreview ? 'Updating preview…' : 'Before → draft';
+    const status = awaitingPreview ? 'Updating preview…' : !comparingDraft() ? 'Current review' :
+      preview?.error ? 'Current review → staged draft' : 'Current review → Draft';
     setText('impact-status', status);
     renderValidation(impact);
     const summary = byId('draft-summary');
@@ -717,7 +728,7 @@ export function editorHtml(nonce: string): string {
     }
     for (const id of ['target-fields','effective-info','requirement-fields']) byId(id).hidden = !!waitingFor;
     byId('hierarchy-inheritance').hidden = !state.hierarchy || !!waitingFor;
-    byId('observed-section').hidden = !!waitingFor || !!state.hierarchy && !state.notice && !showingDevice();
+    byId('observed-section').hidden = !!waitingFor;
     byId('preview-fact').hidden = !state.hierarchy || !showingDevice();
     byId('target-field').hidden = state.version !== 2 || state.groups.length < 2;
     const picker = byId('target-picker');
@@ -742,6 +753,7 @@ export function editorHtml(nonce: string): string {
 
   function openReview() {
     const { before, after, rows } = state.impact;
+    setText('review-title', comparingDraft() ? 'Review policy changes' : 'Review current policy');
     const failures = rows.filter(filters['newly-failing']);
     const resolved = rows.filter(filters.resolved).length;
     const noLongerCovered = rows.filter(filters['no-longer-covered']).length;
@@ -751,7 +763,8 @@ export function editorHtml(nonce: string): string {
     renderValidation(state.impact, true);
     const exit = hasErrors(state.impact) ? 'Invalid policy · Exit 2' : !assigned(after) ? 'No devices evaluated' :
       'Policy exit ' + diffNumber(before.exitCode, after.exitCode);
-    setText('review-impact', 'Whole policy · ' + settingImpact.join(' · ') + '. ' + exit + gaps + '.');
+    const delta = requirementDelta(state.impact);
+    setText('review-impact', 'Whole policy · ' + settingImpact.join(' · ') + '. ' + exit + gaps + '.' + (delta ? ' ' + delta + '.' : ''));
     byId('review-coverage').className = !assigned(after) || after.untargeted ? 'warning' : '';
     const inactive = state.impact.diagnostics?.filter(issue => issue.code === 'fully-overridden') || [];
     if (inactive.length) byId('review-coverage').className = 'warning';
@@ -800,7 +813,7 @@ export function editorHtml(nonce: string): string {
       return item;
     });
     if (state.pendingHierarchy) changes.unshift(node('li', 'Create a hierarchy in this review. You can still compare peers.', 'small'));
-    if (!changes.length) changes.push(node('li', 'The draft has the same requirements as the current review.'));
+    if (!changes.length) changes.push(node('li', 'No pending changes. Choose Save as… to write the current policy to a JSON file.'));
     byId('changes').replaceChildren(...changes);
     byId('review-notice').hidden = true;
     dialog.showModal();
@@ -942,8 +955,7 @@ export function editorHtml(nonce: string): string {
   byId('more-variants').addEventListener('click', () => {
     const start = variantLimit;
     variantLimit += variantPageSize;
-    const focusIndex = state.notice ? start : state.variants.findIndex((variant, index) => index >= start && index < variantLimit && variant.values.length);
-    renderVariants(focusIndex);
+    renderVariants(start);
   });
   byId('more-devices').addEventListener('click', () => {
     const start = deviceLimit;
@@ -1009,7 +1021,9 @@ export function editorHtml(nonce: string): string {
       preview = undefined;
       notice('');
       renderState();
-      if (wasAction === 'inheritBelow') {
+      if (message.proposalStaged) {
+        notice('Observed set staged in this draft. Select Review changes to check the impact and apply it to this review.');
+      } else if (wasAction === 'inheritBelow') {
         notice('Narrower overrides removed in the draft. Check the selected setting or use Undo.');
         byId('impact-title').focus();
       } else if (message.inspect) showInspector();

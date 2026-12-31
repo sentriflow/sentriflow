@@ -215,8 +215,13 @@ export function editorImpact(
     for (const deviceId of [...observations.keys()].sort()) {
       const observation = observations.get(deviceId)!;
       const prior = priorByDevice.get(deviceId);
+      const previous = prior?.expected[dimension];
+      const next = expected[dimension];
+      // Unchecked (undefined) and required absence ([]) are distinct requirements.
+      const changed = previous !== next && (!previous || !next || !sameConsistencyValues(previous, next));
       rows.push({
         deviceId, vendor: group.vendor, group: group.group,
+        ...(changed && {requirementChanged:true}),
         before: start.policy.devices.get(deviceId)?.bucket ?? 'unchecked',
         after: end.policy.devices.get(deviceId)?.bucket ?? 'unchecked',
         settingBefore: start.setting.devices.get(deviceId)?.bucket ?? 'unchecked',
