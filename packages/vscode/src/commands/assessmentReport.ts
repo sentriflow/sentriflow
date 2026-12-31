@@ -1,6 +1,7 @@
 import { basename, dirname, extname, join } from 'node:path';
 import * as vscode from 'vscode';
-import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
+import { saveSelectedFile } from '../utils/saveSelectedFile';
+import { isLocalReportFile, ReportWriteError } from '../utils/writeReport';
 import { maskSecretText, RuleEngine, scan } from '@sentriflow/core';
 import type { ScanResult, ScanSuppressions } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
@@ -39,6 +40,7 @@ async function exportReport(
   capture: () => ReportInput,
   checkSource?: () => void,
   defaultDirectory?: string,
+  scope: readonly vscode.Uri[] = [],
 ): Promise<void> {
   const validate = (): void => {
     if (!canSaveAssessmentReport()) throw new ReportError('Assessment reports require a trusted local workspace.');
@@ -71,14 +73,14 @@ async function exportReport(
       throw new ReportError(`Use the .${format.extension} extension for this report.`);
     }
     destination = picked;
-    const report = buildAssessment({ ...capture(), audience: audience.audience });
-    await writeReport(destination.fsPath, format.render(report), validate);
+    await saveSelectedFile(destination, () => {
+      const report = buildAssessment({ ...capture(), audience: audience.audience });
+      return format.render(report);
+    }, validate, {scope});
   } catch (error) {
     // The model's messages name what it rejected without repeating the values.
     const message = error instanceof ReportError ? error.message
-      : error instanceof ReportWriteError ? (error.reason === 'exists'
-        ? 'A file already exists at the selected path. Choose a new filename.'
-        : 'The incomplete report could not be removed. Check the selected path.')
+      : error instanceof ReportWriteError ? error.message
       : error instanceof ReportInputError ? `Cannot build the assessment report. ${error.message}`
         : 'Could not save the assessment report. Choose a new filename in a writable folder.';
     void vscode.window.showWarningMessage(`SentriFlow: ${message}`);
@@ -97,9 +99,9 @@ async function exportReport(
 }
 
 /** Export a completed scan snapshot without reading the active editor. */
-export async function saveAssessmentReport(input: ReportInput): Promise<void> {
+export async function saveAssessmentReport(input: ReportInput, scope?: readonly vscode.Uri[]): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.find(({ uri }) => isLocalReportFile(uri));
-  await exportReport(() => input, undefined, folder?.uri.fsPath);
+  await exportReport(() => input, undefined, folder?.uri.fsPath, scope);
 }
 
 // Explorer scans available for export, least recently used first. Notifications and
@@ -154,7 +156,7 @@ export async function saveRetainedAssessmentReport(key: number, reviewScope?: re
   if (choice.action === 'review') {
     await vscode.commands.executeCommand('sentriflow.checkConsistency', undefined, [...reviewScope]);
   } else if (choice.action === 'export') {
-    await saveAssessmentReport(scan);
+    await saveAssessmentReport(scan, reviewScope);
   }
 }
 
@@ -249,5 +251,5 @@ export async function cmdGenerateAssessmentReport(): Promise<void> {
       throw new ReportError('The active configuration changed. Run Generate Assessment Report again.');
     }
   };
-  await exportReport(() => scanDocumentForReport(document), checkSource, dirname(document.uri.fsPath));
+  await exportReport(() => scanDocumentForReport(document), checkSource, dirname(document.uri.fsPath), [document.uri]);
 }

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-31
+
+### Added
+
+- Version 3 policies can give Site priority over Role and enforce individual requirements. The resolution API exposes effective settings, their scope and blocked declarations. Validation identifies overrides blocked by enforcement.
+
+### Fixed
+
+- Flag hierarchy settings overridden for every inventory member in their scope.
+- Recognize additional Cisco IOS standard ACL and dual-stack SNMP declarations. Recover supported global endpoints after separated empty line and control-plane sections while retaining uncertain observations for ambiguous syntax.
+
 ## [0.32.0] - 2026-12-31
 
 ### Added

@@ -292,7 +292,7 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
       continue;
     }
     if (node.type === 'section') {
-      required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id)
+      required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id, doc.lines()[line + 1 - table.first])
         : doc.vendor.id === 'aruba-aoscx' ? cxRequired(node.id)
         : doc.vendor.id === 'aruba-aosswitch' ? switchSnmpRequired(node.id)
         : doc.vendor.id === 'arista-eos' ? eosRequired(node.id)

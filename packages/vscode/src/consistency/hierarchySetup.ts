@@ -1,12 +1,14 @@
 import * as vscode from 'vscode';
 import {
-  compileHierarchy, ConsistencyPolicyError, consistencyVendors, groupPeers, isConsistencyVendor,
+  compileHierarchy, ConsistencyPolicyError, consistencyVendors, groupPeers, hierarchySelector, isConsistencyVendor,
   validGroupLabel, type ConsistencyDevice, type HierarchyMember, type HierarchyRule,
   type PeerMember, type PeerPolicy,
 } from '@sentriflow/core';
 import type { ConsistencySnapshot } from '../commands/checkConsistency';
-import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
-import { pickPeerInventory, requirePolicyFiles, scopeLabel } from './policyImport';
+import { saveSelectedFile } from '../utils/saveSelectedFile';
+import { isLocalReportFile, ReportWriteError } from '../utils/writeReport';
+import { hierarchyKey, hierarchyScope } from './editorHierarchy';
+import { checkTemplateDestination, pickPeerInventory, requirePolicyFiles, scopeLabel } from './policyImport';
 
 type Assignment = 'layout' | 'inventory' | 'current' | 'folders' | 'hostname' | 'single' | 'template';
 type Capture = Pick<HierarchyMember, 'path' | 'vendor'>;
@@ -56,22 +58,50 @@ export function assignHierarchy(
   });
 }
 
-/** A peer label is not necessarily a role. Keep each override on exactly its original devices. */
+function partition(members: HierarchyMember[], scope: 'site' | 'role') {
+  const sets = new Map<string, HierarchyMember[]>();
+  for (const member of members) {
+    const key = hierarchyKey(hierarchySelector(member, scope));
+    const set = sets.get(key);
+    if (set) set.push(member);
+    else sets.set(key, [member]);
+  }
+  return [...sets.values()];
+}
+
+/** A peer label can be arbitrary. Inherit only where the entire destination scope shared one peer group. */
 export function migrateExpectations(
   devices: readonly ConsistencyDevice[], members: HierarchyMember[], previous: PeerPolicy,
 ): HierarchyRule[] | undefined {
   if (previous.version === 3) return;
+  // Even if a group still has peers, never silently drop a missing inventory member.
+  if (previous.grouping.members && previous.grouping.members.length !== members.length) return;
   const rules: HierarchyRule[] = [];
   const assignments = new Map(groupPeers(devices, previous.grouping).map(d => [d.path, d]));
-  const byGroup = new Map<string, HierarchyMember[]>();
+  const byGroup = new Map<string, Omit<HierarchyRule, 'expected'>[]>();
   const vendors = new Set(members.map(member => member.vendor));
   for (const member of members) {
     const device = assignments.get(member.path);
-    if (!device || device.excluded || !device.group) return;
-    const key = JSON.stringify([member.vendor, device.group]);
+    if (!device || device.excluded || !device.group || device.vendor !== member.vendor) return;
+  }
+  function assign(targets: HierarchyMember[], scope: 'site' | 'role' | 'device') {
+    const first = targets[0]!;
+    const group = assignments.get(first.path)!.group;
+    if (scope !== 'device' && (targets.length === 1 || targets.some(m => assignments.get(m.path)!.group !== group))) return false;
+    const key = JSON.stringify([first.vendor, group]);
     const list = byGroup.get(key) ?? [];
-    list.push(member);
+    list.push(hierarchySelector(first, scope));
     byGroup.set(key, list);
+    return true;
+  }
+  for (const site of partition(members, 'site')) {
+    const roles = partition(site, 'role');
+    // When a site has only one role, prefer the narrower scope unless the policy explicitly grouped by site.
+    if ((roles.length > 1 || previous.grouping.by === 'site') && assign(site, 'site')) continue;
+    for (const role of roles) {
+      if (assign(role, 'role')) continue;
+      for (const member of role) assign([member], 'device');
+    }
   }
   for (const [vendor, platform] of Object.entries(previous.platforms)) {
     if (!isConsistencyVendor(vendor) || !vendors.has(vendor)) return;
@@ -79,14 +109,29 @@ export function migrateExpectations(
     for (const [group, expected] of Object.entries(platform.groups)) {
       const targets = byGroup.get(JSON.stringify([vendor, group]));
       if (!targets) return;
-      for (const member of targets) rules.push({...member, expected});
+      for (const selector of targets) rules.push({...selector, expected});
     }
   }
   return rules;
 }
 
+function migrationSummary(rules: HierarchyRule[]) {
+  const counts = { global:0, vendor:0, site:0, role:0, device:0 };
+  let exceptions = 0;
+  for (const rule of rules) {
+    counts[hierarchyScope(rule)] += Object.keys(rule.expected).length;
+    if (rule.path) exceptions++;
+  }
+  return [
+    'Keep requirements uses shared settings where a peer group covers a whole site or role.',
+    `Settings by scope · Vendor ${counts.vendor} · Site ${counts.site} · Role ${counts.role} · Device ${counts.device}`,
+    exceptions ? `${exceptions} device${exceptions === 1 ? ' keeps' : 's keep'} individual overrides where a role has one device or spans multiple peer groups.` : '',
+    'Start blank keeps the site and role assignments and clears all requirements in the draft.',
+  ].filter(Boolean).join('\n');
+}
+
 async function template(
-  captures: Capture[], existing: PeerMember[] | undefined, validate: () => void,
+  captures: Capture[], existing: PeerMember[] | undefined, validate: () => void, snapshot: ConsistencySnapshot,
 ) {
   const known = new Map(existing?.map(member => [member.path, member]));
   const devices = captures.map(({path}) => ({
@@ -97,19 +142,22 @@ async function template(
   });
   if (!file) return;
   if (!isLocalReportFile(file) || !file.fsPath.toLowerCase().endsWith('.json')) {
-    throw new ConsistencyPolicyError('Choose a new local JSON file outside the capture folder.');
+    throw new ConsistencyPolicyError('Choose a local JSON file outside the capture folder.');
   }
   try {
-    await writeReport(file.fsPath, JSON.stringify({devices}, null, 2) + '\n', validate);
+    await saveSelectedFile(file, async replacing => {
+      if (replacing) await checkTemplateDestination(file.fsPath, validate);
+      return JSON.stringify({devices}, null, 2) + '\n';
+    }, validate, snapshot);
   } catch (error) {
     if (error instanceof ConsistencyPolicyError) throw error;
-    throw new ConsistencyPolicyError(error instanceof ReportWriteError && error.reason === 'exists'
-      ? 'That file already exists. Choose a new filename.' : 'Could not save the inventory template.');
+    throw new ConsistencyPolicyError(error instanceof ReportWriteError ? error.message : 'Could not save the inventory template.');
   }
   void vscode.window.showInformationMessage('SentriFlow: Fill in site and role for each path, then use New hierarchy… and Load inventory….');
 }
 
 export async function configureHierarchy(snapshot: ConsistencySnapshot, previous: PeerPolicy, current: () => boolean) {
+  if (previous.version === 3) return;
   const validate = () => {
     requirePolicyFiles(snapshot.scope);
     if (!current()) throw new ConsistencyPolicyError('The review changed. Reload the policy editor.');
@@ -143,7 +191,7 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
   validate();
   const {assignment} = choice;
   if (assignment === 'template') {
-    await template(captures, existing, validate);
+    await template(captures, existing, validate, snapshot);
     return;
   }
   let inventory: PeerMember[] | undefined;
@@ -174,12 +222,12 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
   }
   const detail = [
     scopeLabel(snapshot.scope) + ' · ' + members.length + ' eligible · ' + (devices.length - members.length) + ' excluded',
-    [...counts].slice(0, 8).map(([label, count]) => label + ' (' + count + ')').join('\n'),
-    counts.size > 8 ? 'Review all ' + counts.size + ' assignments in the editor.' : '',
     choices ? rules
-      ? 'Keep approved settings as vendor defaults and existing group overrides as device exceptions, or start blank.'
-      : 'Some previous targets cannot be mapped. Starting blank will remove ALL previous requirements if you apply the draft.' : '',
-    'Review your draft before applying. Your current policy and peer comparisons stay in place while you edit. Applying updates this review only.',
+      ? migrationSummary(rules)
+      : 'Some members or requirements cannot be mapped. Check missing or excluded captures. Starting blank removes all previous requirements if you apply the draft.' : '',
+    [...counts].slice(0, 4).map(([label, count]) => label + ' (' + count + ')').join('\n'),
+    counts.size > 4 ? 'Review all ' + counts.size + ' assignments in the editor.' : '',
+    'Review the draft before applying. Applying updates this report only.',
   ].filter(Boolean).join('\n\n');
   const keep = 'Keep requirements';
   const start = choices ? 'Start blank' : 'Create hierarchy';

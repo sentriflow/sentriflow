@@ -176,14 +176,20 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           }
           const output = await savePolicy(scan, draft, current, validate);
           if (!output) return 'cancelled';
+          const replaced = bindings.isSource(review.file, output.file);
           const switching = policy && draft.version === 1 && policy.vendor !== draft.vendor
             ? 'The previous attachment will be replaced. Its platform choices stay in this review only.\n\n' : '';
+          const cancel = replaced
+            ? 'Cancel keeps the previous review. If you cancel, import the replaced file before further edits.'
+            : 'Cancel to keep the current review unchanged.';
           const choice = await vscode.window.showInformationMessage(
             'SentriFlow: Policy saved. Use it for these captures?',
-            {modal: true, detail: switching + scopeLabel(scan.scope) + '\n\nRemembering this file replaces any previous link for this exact selection. Cancel to keep the current review unchanged.'},
+            {modal: true, detail: switching + scopeLabel(scan.scope) + '\n\nRemembering this file replaces any previous link for this exact selection. ' + cancel},
             'This report only', 'Remember for this exact selection');
           if (!current() || !choice) return 'saved';
-          await validate();
+          // The old digest was checked before writing. When that exact file
+          // was replaced, attachSaved verifies the approved new bytes instead.
+          await verifyPolicyInputs(scan, replaced ? undefined : review.file, current);
           attached = await bindings.attachSaved(scan.scope, output.file, output.json, choice === 'Remember for this exact selection', current);
         } else {
           await validate();
@@ -596,10 +602,15 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       return;
     }
     if (message.type === 'undoApply') return undoApply();
-    if (message.type === 'inspectDevice') {
+    if (message.type === 'inspectDevice' || message.type === 'inspectPolicy') {
       const {vendor, group} = message;
       if (!peers.hierarchical || typeof vendor !== 'string' || !isConsistencyVendor(vendor) ||
           typeof group !== 'string' || !peers.picker(snapshot.report).some(item => item.vendor === vendor && item.group === group)) return;
+      if (message.type === 'inspectPolicy') {
+        if (policyFilesAvailable(snapshot.scope)) await editor.show({vendor, group, hierarchyScope:'device', inspect:true,
+          dimension:settingsFor(vendor).find(key => key === message.dimension)}, sourcePanel.viewColumn);
+        return;
+      }
       activeVendor = vendor;
       peers.active = group;
       peers.scope = 'group';
@@ -757,7 +768,9 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           const scan = snapshot;
           const file = peers.file ?? policy;
           const output = await savePolicy(scan, draft.document, current, () => verifyPolicyInputs(scan, file, current));
-          if (output) void vscode.window.showInformationMessage(draft.document.version !== 1
+          if (output) void vscode.window.showInformationMessage(bindings.isSource(file, output.file)
+            ? 'SentriFlow: Policy saved over the imported file. Import the saved policy again to update this review.'
+            : draft.document.version !== 1
             ? 'SentriFlow: Policy saved. Run the CLI from the same capture root with -D <folder> -R --consistency-policy <file>.'
             : 'SentriFlow: Policy saved. Pass the file to the CLI with --consistency-policy.');
         }

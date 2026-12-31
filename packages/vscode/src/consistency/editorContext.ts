@@ -12,6 +12,7 @@ import { editorScopes, hierarchySettings } from './editorHierarchy';
 import { settingsFor, type EditorPolicy, type EditorTarget } from './editorTypes';
 
 export interface EditorLocation {
+  inspect?: boolean;
   vendor?: ConsistencyVendor;
   group?: string;
   dimension?: string;

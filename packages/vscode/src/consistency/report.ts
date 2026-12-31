@@ -514,7 +514,8 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function expectationSource(dimension) {
-    if (state.hierarchy) return exportSources[state.hierarchy.origins[dimension]] || 'No requirement';
+    if (state.hierarchy) return (exportSources[state.hierarchy.origins[dimension]] || 'No requirement') +
+      (state.hierarchy.enforced?.includes(dimension) ? ' · Enforced' : '');
     if (state.peerMode) {
       if (state.overridden?.includes(dimension)) return 'Group override';
       if (state.inherited?.includes(dimension)) return 'Inherited platform default';
@@ -562,7 +563,7 @@ export function consistencyHtml(nonce: string): string {
     const help = byId('expectation-scope-help');
     help.hidden = state.readOnly || !state.peerMode || !activeVendor;
     help.textContent = hierarchy
-      ? [hierarchy.site, hierarchy.role, 'Use Edit policy… to change inherited requirements.'].filter(Boolean).join(' · ')
+      ? [hierarchy.site, hierarchy.role, hierarchy.order?.map(key => exportSources[key]).join(' → '), 'Use Edit policy… to change inherited requirements.'].filter(Boolean).join(' · ')
       : state.scopeMode === 'platform'
       ? 'Platform defaults apply to this platform’s groups unless a group override exists.'
       : 'Group overrides apply only to the selected peer group.';
@@ -1592,8 +1593,8 @@ export function consistencyHtml(nonce: string): string {
     }
     if (payload.diagnostics?.length) {
       const warnings = node('div');
-      paginate(warnings, payload.diagnostics, ({vendor, group, dimension, message}) => {
-        const scope = [vendor && platformName(vendor), group, state.labels[dimension]].filter(Boolean);
+      paginate(warnings, payload.diagnostics, ({vendor, group, site, role, hierarchyScope, dimension, message}) => {
+        const scope = [exportSources[hierarchyScope], vendor && platformName(vendor), site, role, group, state.labels[dimension]].filter(Boolean);
         return node('p', [...scope, message].join(' · '), 'intro');
       }, 10, 'warnings');
       preview.append(disclosure('Policy warnings (' + payload.diagnostics.length + ')', warnings, true));
@@ -1606,13 +1607,14 @@ export function consistencyHtml(nonce: string): string {
         preview.append(note);
       }
       const priority = rows.filter(row => row.agreement === 'Weak').concat(rows.filter(row => row.agreement !== 'Weak'));
-      paginate(settings, priority, ({ vendor, group, dimension, values, source, agreement, count, compared, devices }) => {
+      paginate(settings, priority, ({ vendor, group, dimension, values, source, agreement, count, compared, devices, enforced }) => {
         const row = node('div', undefined, 'preview-setting');
         const title = node('div');
         title.append(node('h3', state.labels[dimension] || dimension),
           node('p', [platformName(vendor), group].filter(Boolean).join(' · '), 'subtle'));
         const provenance = node('div');
         provenance.append(badge(!by && source === 'platform' ? exportSources.expected : exportSources[source] || source));
+        if (enforced) provenance.append(badge('Enforced'));
         if (source === 'majority' && compared !== undefined) confidence(provenance, agreement, count, compared, devices);
         row.append(title, valuesBlock(dimension, values, true), provenance);
         return row;

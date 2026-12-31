@@ -155,12 +155,20 @@ function snmpVersion(value: string | undefined): string | undefined {
   }
 }
 
-function snmpOptions(args: string[], allowed: RegExp): boolean {
+function snmpOptions(args: string[], allowed: RegExp, vendor: SwitchVendor): boolean {
   for (let i = 0; i < args.length; i++) {
     const option = args[i]!.toLowerCase();
     if (!allowed.test(option)) return false;
     let value = args[++i];
-    if (option === 'access' && value?.toLowerCase() === 'ipv6') value = args[++i];
+    if (option === 'access' && value?.toLowerCase() === 'ipv6') {
+      value = args[++i];
+      // IOS may append a final IPv4 ACL after the IPv6 ACL (as in snmpReferences).
+      const ipv4 = args[i + 1];
+      if (vendor === 'cisco-ios' && i + 2 === args.length && ipv4 && !allowed.test(ipv4.toLowerCase())) {
+        if (!identifier.test(ipv4)) return false;
+        i++;
+      }
+    }
     if (!value || !identifier.test(value)) return false;
   }
   return true;
@@ -194,7 +202,7 @@ function snmpUser(vendor: SwitchVendor, identity: string, args: string[]): Setti
     level = 'priv';
   }
   if (vendor === 'cisco-nxos' && args[0]?.toLowerCase() === 'localizedkey') args.shift();
-  if (!snmpOptions(args, /^(?:access|use-acl|use-ipv4acl|use-ipv6acl)$/)) return undefined;
+  if (!snmpOptions(args, /^(?:access|use-acl|use-ipv4acl|use-ipv6acl)$/, vendor)) return undefined;
   return { key, value: `user v3 ${level}` };
 }
 
@@ -208,7 +216,7 @@ function snmpSetting(vendor: SwitchVendor, words: string[]): Setting | undefined
   const key = `${option} ${identity}`;
   if (option === 'community') {
     if (vendor === 'cisco-nxos') {
-      if (!snmpOptions(args, /^(?:group|use-acl|use-ipv4acl|use-ipv6acl)$/)) return undefined;
+      if (!snmpOptions(args, /^(?:group|use-acl|use-ipv4acl|use-ipv6acl)$/, vendor)) return undefined;
     } else {
       if (args[0]?.toLowerCase() === 'view' && !identifier.test(args.splice(0, 2)[1] ?? '')) return undefined;
       if (/^(?:ro|rw)$/i.test(args[0] ?? '')) args.shift();
@@ -221,7 +229,7 @@ function snmpSetting(vendor: SwitchVendor, words: string[]): Setting | undefined
     const version = snmpVersion(args.shift());
     const level = version === 'v3' ? args.shift()?.toLowerCase() : undefined;
     if (!version || (version === 'v3' && !snmpLevel.test(level ?? '')) ||
-        !snmpOptions(args, /^(?:read|write|notify|access|context|match)$/)) return undefined;
+        !snmpOptions(args, /^(?:read|write|notify|access|context|match)$/, vendor)) return undefined;
     return { key, value: `group ${version}${level ? ` ${level}` : ''}` };
   }
   if (option === 'user') return snmpUser(vendor, identity, args);

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parsePeerPolicy } from '@sentriflow/core';
-import { fake, messages, openedExternal, quickPick, resetFake } from './fake-vscode';
+import { editors, fake, messages, openedExternal, quickPick, resetFake } from './fake-vscode';
 
 const { saveAssessmentReport } = await import('../src/commands/assessmentReport');
 const { saveConsistencyReport } = await import('../src/consistency/saveReport');
 const { isLocalReportFile, writeReport } = await import('../src/utils/writeReport');
+
+const { saveSelectedFile } = await import('../src/utils/saveSelectedFile');
 
 const generatedAt = '2026-07-01T00:00:00Z';
 const openFile = fs.open;
@@ -199,4 +201,79 @@ test('exports version 2 policy coverage or advisory grouping in the selected aud
   expect(policyReport).toContain('No eligible group');
   expect(policyReport).toContain('Incomplete');
   expect(policyReport).not.toMatch(/private-policy-group|192\.0\.2/);
+});
+
+const selected = () => ({scheme:'file', fsPath:output, path:output} as Parameters<typeof saveSelectedFile>[0]);
+
+test('derived paths remain exclusive, even when a selected output appeared while generating content', async () => {
+  await expect(saveSelectedFile(selected(), () => {
+    writeFileSync(output, 'unexpected file');
+    return 'report';
+  }, () => {}, {scope:[]})).rejects.toThrow(/already exists/);
+  await expect(writeReport(output, 'report', () => {})).rejects.toThrow(/already exists/);
+  expect(readFileSync(output, 'utf8')).toBe('unexpected file');
+});
+
+test('protects an existing destination from late edits, lost trust and failed replacements', async () => {
+  writeFileSync(output, 'old report');
+  await expect(saveSelectedFile(selected(), () => {
+    writeFileSync(output, 'external edit');
+    return 'new report';
+  }, () => {}, {scope:[]})).rejects.toThrow(/destination changed/);
+  await expect(saveSelectedFile(selected(), () => 'report', () => {
+    if (readdirSync(directory).length > 1) throw new Error('stale');
+  }, {scope:[]})).rejects.toThrow('stale');
+  const spy = spyOn(fs, 'rename').mockRejectedValue(new Error('locked'));
+  restore.push(() => spy.mockRestore());
+  await expect(saveSelectedFile(selected(), () => 'new report', () => {}, {scope:[]})).rejects.toThrow('locked');
+  expect(readFileSync(output, 'utf8')).toBe('external edit');
+  expect(readdirSync(directory)).toEqual(['report.html']);
+});
+
+test('aborts when the original file is removed or exchanged during review', async () => {
+  writeFileSync(output, 'old');
+  const render = () => {
+    renameSync(output, join(directory, 'moved.html'));
+    return 'new';
+  };
+  await expect(saveSelectedFile(selected(), render, () => {}, {scope:[]})).rejects.toThrow(/destination changed/);
+  expect(existsSync(output)).toBe(false);
+  expect(readdirSync(directory)).toEqual(['moved.html']);
+});
+
+test('rejects unsaved documents and linked destinations before rendering', async () => {
+  const render = () => { throw new Error('unexpected render'); };
+  const save = () => saveSelectedFile(selected(), render, () => {}, {scope:[]});
+  writeFileSync(output, 'keep');
+  editors.documents = [{uri:selected(), isDirty:true}];
+  await expect(save()).rejects.toThrow(/unsaved changes/);
+  editors.documents = [];
+  linkSync(output, join(directory, 'other.html'));
+  await expect(save()).rejects.toThrow(/regular local file/);
+  expect(readFileSync(output, 'utf8')).toBe('keep');
+});
+
+test('replacement is staged privately and atomically, with no temporary file left behind', async () => {
+  writeFileSync(output, 'prior contents', {mode:0o644});
+  const verifyOriginal = () => expect(readFileSync(output, 'utf8')).toBe('prior contents');
+  await saveSelectedFile(selected(), () => 'new', verifyOriginal, {scope:[]});
+  expect(readFileSync(output, 'utf8')).toBe('new');
+  if (process.platform !== 'win32') expect(statSync(output).mode & 0o777).toBe(0o600);
+  expect(readdirSync(directory)).toEqual(['report.html']);
+});
+
+test('dirty files reached through linked parent directories guard new and existing exports', async () => {
+  const alias = join(directory, 'alias');
+  symlinkSync(directory, alias, 'junction');
+  const viaAlias = join(alias, 'report.html');
+  editors.documents = [{uri:{scheme:'file', fsPath:viaAlias, path:viaAlias}, isDirty:true}];
+  const save = () => saveSelectedFile(selected(), () => 'replacement', () => {}, {scope:[]});
+  await expect(save()).rejects.toThrow(/unsaved changes/);
+  expect(existsSync(output)).toBe(false);
+  writeFileSync(output, 'previous');
+  await expect(save()).rejects.toThrow(/unsaved changes/);
+  expect(readFileSync(output, 'utf8')).toBe('previous');
+  output = join(alias, 'new.html');
+  await save();
+  expect(readFileSync(join(directory, 'new.html'), 'utf8')).toBe('replacement');
 });

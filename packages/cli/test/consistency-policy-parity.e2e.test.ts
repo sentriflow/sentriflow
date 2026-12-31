@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-  parsePolicyDocument,
+  analyzePeerPolicy, compileHierarchy, evaluatePeerPolicy, parsePolicyDocument,
   type ConsistencyReport, type ConsistencyVendor, type PolicyImpact,
   type HierarchyMember, type HierarchyRule,
 } from '@sentriflow/core';
-import { serializePolicyResult } from '../src/consistency';
+import { formatDirectoryPeerPolicy, serializePolicyResult } from '../src/consistency';
 import { previewPolicy } from '../../vscode/src/consistency/policyPreview';
 
 const root = mkdtempSync(join(tmpdir(), 'sf-policy-parity-'));
@@ -204,6 +204,67 @@ test('hierarchy enforcement reports the winning scope across six platforms in se
     expect.objectContaining({ deviceId: 'campus/arista-eos.cfg', reason: expect.stringContaining('unique configured hierarchy member') }),
     expect.objectContaining({ deviceId: 'campus/absent.cfg', reason: expect.stringContaining('missing') }),
   ]));
+}, 60_000);
+
+test('individual mismatch and unassessed lines identify the enforcing level', () => {
+  const member = { vendor: 'cisco-ios' as const, path: 'sw.cfg', site: 'Sydney', role: 'access' };
+  const policy = compileHierarchy({
+    version: 3, members: [member], rules: [
+      { expected: { syslog: ['1.1.1.1'], aaa: [] }, enforced: ['syslog', 'aaa'] },
+      { ...member, expected: { syslog: [] } },
+    ],
+  });
+  const absent = { values: [], lines: [] };
+  const report = analyzePeerPolicy([{
+    ...member, deviceId: member.path, profile: { ntp: absent, dns: absent, syslog: absent, aaa: null, managementAcl: null },
+  }], policy);
+  const lines = formatDirectoryPeerPolicy(evaluatePeerPolicy(report, policy)).split('\n');
+  expect(lines.find(line => line.includes('Mismatch ·'))).toContain('expected 1.1.1.1 (Global · Enforced)');
+  expect(lines.find(line => line.includes('Unassessed ·'))).toContain('Global expectation · Enforced');
+});
+
+test('site precedence and enforcement explain the effective check across all six platforms', () => {
+  const members = ['campus', 'branch'].flatMap(site => vendors.map(vendor => ({
+    vendor, site, role: 'access', path: site + '/' + vendor + (vendor === 'mikrotik-routeros' ? '.rsc' : '.cfg'),
+  })));
+  const rules = members.flatMap(({ vendor, site, role, path }) => [
+    { vendor, site, role, expected: { ntp: ['192.0.2.99'] } },
+    { vendor, site, expected: { ntp: [site === 'campus' ? baseline : branch] }, ...(site === 'campus' && { enforced: ['ntp'] }) },
+    ...(site === 'campus' ? [{ vendor, site, role, path, expected: { ntp: [] } }] : []),
+  ]);
+  const gate = ['--consistency-policy', 'priority.json'];
+  const save = (precedence?: string) => writeFileSync(join(root, 'priority.json'), JSON.stringify({ version: 3, members, rules, precedence }));
+  save('site-wins');
+  const { consistencyPolicy: policy, exitCode, policyImpact } = run(...gate);
+  if (policy?.version !== 3) throw new Error('Missing hierarchy policy');
+  expect(exitCode).toBe(0);
+  expect(policyImpact).toMatchObject({ matched: 12, mismatched: 0 });
+  expect(policy.precedence).toBe('site-wins');
+  expect(policy.hierarchyOrder).toEqual(['global', 'vendor', 'role', 'site', 'device']);
+  expect(policy.checks).toHaveLength(members.length);
+  for (const { vendor, site, path } of members) {
+    const locked = site === 'campus';
+    expect(policy.checks.find(check => check.path === path)).toEqual({
+      vendor, path, dimension: 'ntp', expected: [locked ? baseline : branch], hierarchyScope: 'site',
+      enforced: locked, overriddenScopes: ['role'], blockedScopes: locked ? ['device'] : [],
+    });
+  }
+  expect(run(...gate, '--jobs', '2').consistencyPolicy).toEqual(policy);
+  const human = Bun.spawnSync([process.execPath, entry, '--no-config', '-D', fleet, '-R', '--fail-on', 'never',
+    '-f', 'human', ...gate], { cwd: root });
+  expect(human.exitCode).toBe(0);
+  expect(human.stdout.toString()).toContain('Global → Vendor → Role → Site → Device');
+  expect(human.stdout.toString()).toContain('Site expectation (campus) · Enforced · Overrides Role · Blocks Device');
+
+  save();
+  const fallback = run(...gate);
+  expect(fallback.exitCode).toBe(1);
+  expect(fallback.policyImpact).toMatchObject({ matched: 6, mismatched: 6 });
+  expect(fallback.consistencyPolicy).toMatchObject({ precedence: 'role-wins' });
+  if (fallback.consistencyPolicy?.version !== 3) throw new Error('Missing hierarchy policy');
+  expect(fallback.consistencyPolicy.checks.find(check => check.path === 'campus/cisco-ios.cfg')).toMatchObject({
+    hierarchyScope: 'site', enforced: true, blockedScopes: ['role', 'device'], overriddenScopes: [],
+  });
 }, 60_000);
 
 test('autofill only proposes unset majorities and the saved weak selections match the CLI', () => {

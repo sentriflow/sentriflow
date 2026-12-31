@@ -51,6 +51,7 @@ export const fleetHtml = `
           <option value="all">All results</option>
           <option value="changed">Changed requirements</option>
           <option value="mismatched">Mismatched</option>
+          <option value="any-mismatch" id="fleet-any-mismatch" disabled hidden>Any mismatch</option>
           <option value="unassessed">Unassessed</option>
           <option value="matched">Matched</option>
           <option value="unchecked">No requirements</option>
@@ -86,7 +87,8 @@ export const fleetRowsScript = String.raw`
       const delta = changed.has(group);
       const priority = issues.length ? (delta ? 0 : 1) : delta ? 2 : rules.length ? 3 : 4;
       const search = [group, name, ...rules.map(row => labels[row.dimension])].join(' ').toLowerCase();
-      return { group, vendor, name, search, dimension, bucket, delta, priority, issues, count: rules.length };
+      return { group, vendor, name, search, dimension, bucket, delta, priority, issues, count: rules.length,
+        mismatchDimension: failed[0]?.dimension };
     });
     return rows.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name) || a.group.localeCompare(b.group));
   }
@@ -98,6 +100,7 @@ export const fleetScript = String.raw`
   let beforeApply;
   let selections = {};
   let fleetDevices = [];
+  let fleetOverlap = 0;
   let fleetLimit = pageSize;
   const fleetFilterIds = ['fleet-query', 'fleet-vendor', 'fleet-status'];
 
@@ -202,6 +205,13 @@ export const fleetScript = String.raw`
       if (vendors.includes(previousVendor)) picker.value = previousVendor;
       if (restoreFilters) fleetFilterIds.forEach((id, i) => byId(id).value = restoreFilters[i]);
       else if (landing) resetFleetFilters();
+      fleetOverlap = fleetDevices.filter(row => row.bucket === 'unassessed' && row.mismatchDimension).length;
+      const anyMismatch = byId('fleet-any-mismatch');
+      anyMismatch.hidden = !fleetOverlap;
+      anyMismatch.disabled = !fleetOverlap;
+      anyMismatch.textContent = fleetOverlap
+        ? 'Any mismatch (' + (model.fleet.mismatched + fleetOverlap).toLocaleString() + ')' : 'Any mismatch';
+      if (!fleetOverlap && byId('fleet-status').value === 'any-mismatch') byId('fleet-status').value = 'all';
       const changedOption = byId('fleet-status').querySelector('[value="changed"]');
       changedOption.disabled = !model.changedDevices?.length;
       if (changedOption.disabled && byId('fleet-status').value === 'changed') byId('fleet-status').value = 'all';
@@ -245,7 +255,8 @@ export const fleetScript = String.raw`
       !eligible ? 'No eligible captures. Review the coverage gaps and exclusions below.' :
       !fleet.devices ? 'No policy checks are running. Choose Edit policy… to add a requirement.' : gap,
       unavailable > 0 ? plural(unavailable, 'inventory member') + ' without an eligible capture.' : '',
-      fleet.unassessed ? 'A device with an unassessed requirement counts as unassessed even if another requirement fails.' : '',
+      fleetOverlap ? plural(fleetOverlap, 'device') + ' under Unassessed also ' + (fleetOverlap === 1 ? 'has' : 'have') +
+        ' a mismatch. Choose Any mismatch to inspect the first failing setting on each affected device.' : '',
       !fleet.untargeted && fleet.devices ? 'Only settings with an effective requirement are checked.' : '',
     ].filter(Boolean).join(' ');
     info.classList.toggle('warning', !fleet.devices || !!fleet.untargeted || unavailable > 0);
@@ -272,8 +283,9 @@ export const fleetScript = String.raw`
     const term = byId('fleet-query').value.trim().toLowerCase();
     const status = byId('fleet-status').value;
     const vendor = byId('fleet-vendor').value;
+    const anyMismatch = status === 'any-mismatch';
     const rows = fleetDevices.filter(row => (!term || row.search.includes(term)) && (!vendor || row.vendor === vendor) &&
-      (status === 'all' || (status === 'changed' ? row.delta : row.bucket === status)));
+      (status === 'all' || row.bucket === status || (status === 'changed' && row.delta) || (anyMismatch && row.mismatchDimension)));
     const names = { matched: 'Matched', mismatched: 'Mismatched', unassessed: 'Unassessed', unchecked: 'Unchecked' };
     byId('fleet-status-text').textContent = rows.length ? 'Showing ' + ratio(Math.min(fleetLimit, rows.length), rows.length) +
       (rows.length === 1 ? ' device' : ' devices') + ' · Select a device to inspect its settings.' : fleetDevices.length ? 'No devices match these filters.' : 'No eligible devices to inspect.';
@@ -281,14 +293,21 @@ export const fleetScript = String.raw`
     byId('fleet-more').hidden = rows.length <= fleetLimit;
     const list = byId('fleet-devices');
     list.hidden = !rows.length;
-    list.replaceChildren(...rows.slice(0, fleetLimit).map(({name, vendor, group, bucket, dimension, issues, delta, count}) => {
+    list.replaceChildren(...rows.slice(0, fleetLimit).map(({name, vendor, group, bucket, dimension, mismatchDimension, issues, delta, count}) => {
       const item = node('li');
       const target = node('div');
-      const inspect = button(name, () => send('inspectDevice', {vendor, group, dimension}), 'text-button');
-      inspect.setAttribute('aria-label', 'Inspect ' + name + ' · ' + group);
+      const focus = anyMismatch ? mismatchDimension : dimension;
+      const inspect = button(name, () => send('inspectDevice', {vendor, group, dimension: focus}), 'text-button');
+      inspect.setAttribute('aria-label', 'Inspect ' + name + ' · ' + group + (anyMismatch ? ' · ' + model.labels[focus] + ' mismatch' : ''));
       target.append(inspect, node('p', platformName(vendor) + ' · ' + group, 'subtle'));
+      if (model.policyFilesAvailable) {
+        const policy = button('Effective policy', () => send('inspectPolicy', {vendor, group, dimension: focus}), 'text-button');
+        policy.setAttribute('aria-label', 'Effective policy for ' + name + ' · ' + group);
+        target.append(policy);
+      }
       const result = node('div');
       result.append(badge(names[bucket], issues.length ? 'warning' : bucket === 'matched' ? 'good' : ''));
+      if (bucket === 'unassessed' && mismatchDimension) result.append(badge('Known mismatch', 'warning'));
       if (delta) result.append(badge('Requirement changed'));
       result.append(node('span', count ? plural(count, 'requirement') : 'No requirements', 'subtle'));
       if (issues.length) result.append(node('p', issues.map(row =>

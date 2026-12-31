@@ -2,11 +2,11 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { LineTable } from './lines';
 import { isValidIPv4 } from '../ip/extractor';
 
-/** Complete standard numbered ACL entries with an explicit source selector. */
+/** A standard numbered ACL is one command, including implicit host masks and logging. */
 export function iosBoundary(id: string): boolean {
-  const entry = /^access-list (?:[1-9]\d?|1[3-9]\d\d) (?:permit|deny) (?:any|([\d.]+) ([\d.]+))$/i.exec(id);
+  const entry = /^access-list (?:[1-9]\d?|1[3-9]\d\d) (?:permit|deny) (?:any|host ([\d.]+)|([\d.]+)(?: ([\d.]+))?)(?: log)?$/i.exec(id);
   if (!entry) return false;
-  return !entry[1] || (isValidIPv4(entry[1]) && !!entry[2] && isValidIPv4(entry[2]));
+  return entry.slice(1).every(address => address === undefined || isValidIPv4(address));
 }
 
 /** An IPv4-mapped prefix includes the 96 fixed bits before its dotted address. */
@@ -26,6 +26,25 @@ const vrfGlobals = [
 const vrfCommands = { test: (id: string) => vrfGlobals.some(pattern => pattern.test(id)) };
 
 const redundancyCommands = /^(?:(?:cdp|lldp) run|no cdp log mismatch duplex|ip tcp synwait-time (?:[5-9]|[1-9]\d|[12]\d\d|300))$/i;
+
+// A physical separator after an empty line or control-plane mode is not an exit.
+// Only certify consecutive global declarations that cannot be subcommands there.
+const modeEndpoints = {
+  test(id: string): boolean {
+    const source = /^ntp source (vlan|loopback)(\d{1,10})$/i.exec(id);
+    if (source) {
+      const n = Number(source[2]);
+      return source[1]!.toLowerCase() === 'vlan' ? n >= 1 && n <= 4094 : n <= 2147483647;
+    }
+    const ntp = /^ntp server (?:vrf \w[\w.-]{0,127} )?([\d.]+)(?: key ([1-9]\d{0,4}))?(?: prefer)?$/i.exec(id);
+    if (ntp?.[2] && Number(ntp[2]) > 65535) return false;
+    const log = /^logging host ([\d.]+)(?: vrf \w[\w.-]{0,127})?$/i.exec(id);
+    const dns = /^ip name-server (?:vrf \w[\w.-]{0,127} )?([\d.]+(?: [\d.]+)*)$/i.exec(id);
+    const aaa = /^(?:tacacs|radius)-server host ([\d.]+)(?: key 7 [0-9a-f]+)?$/i.exec(id);
+    const addresses = ntp?.[1] ?? log?.[1] ?? dns?.[1] ?? aaa?.[1];
+    return !!addresses && addresses.split(' ').every(isValidIPv4);
+  },
+};
 
 function contiguousMask(mask: string): boolean {
   if (!isValidIPv4(mask)) return false;
@@ -48,8 +67,13 @@ const zonePair = /^zone-pair security [a-z][\w.-]* source [a-z][\w.-]* destinati
 const ipv6Acl = /^ipv6 access-list (standard|extended) [a-z][\w.-]*$/i;
 
 /** Restrict the entire run, since these headers can also own flat commands. */
-export function iosRequired(id: string): Pick<RegExp, 'test'> | undefined {
+export function iosRequired(id: string, nextLine?: string): Pick<RegExp, 'test'> | undefined {
   if (iosBoundary(id)) return iosAclPeers;
+  if (nextLine === '!') {
+    const vty = /^line vty (\d{1,2})(?: (\d{1,2}))?$/i.exec(id);
+    if (/^(?:control-plane|line (?:aux|con(?:sole)?) 0)$/i.test(id) ||
+        vty && (!vty[2] || Number(vty[1]) <= Number(vty[2]))) return modeEndpoints;
+  }
   if (/^class-map type inspect [a-z][\w.-]*$/i.test(id)) return iosZonePeers;
   const track = /^track ([1-9]\d{0,2}) ip sla ([1-9]\d{0,9}) reachability$/i.exec(id);
   if (track && Number(track[1]) <= 500 && Number(track[2]) <= 2147483647) return trackedRoutes;

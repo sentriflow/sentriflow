@@ -14,23 +14,28 @@ export interface EditorTarget {
 export interface EditorInput {
   mode: 'exact' | 'absent' | 'clear';
   text: string;
+  enforced?: boolean;
   noticeMode?: NoticeMode;
   noticeText?: boolean;
   hostname?: string;
 }
 export type EditorStatus = 'matched' | 'mismatched' | 'unassessed' | 'unchecked';
-export interface EditorRow {
+interface PolicyEvidence {
+  issueSetting?: string;
+  issueObserved?: string[];
+  issueExpected?: string[];
+  otherIssues?: string[];
+}
+export interface EditorRow extends PolicyEvidence {
   deviceId: string;
   hostname?: string;
   reason?: string;
-  issueSetting?: string;
   vendor: string;
   group: string;
   before: EditorStatus;
   after: EditorStatus;
-  prior: {
+  prior: PolicyEvidence & {
     lines: number[];
-    issueSetting?: string;
     reason?: string;
     observed?: string[];
     expected?: string[];
@@ -79,6 +84,9 @@ export interface EditorChange {
   group?: string;
   dimension: string;
   hierarchyLabel?: string;
+  beforeEnforced?: boolean;
+  afterEnforced?: boolean;
+  precedence?: { before: string; after: string };
   before?: string[];
   after?: string[];
   /** Parent requirement on the side with no local override. */
@@ -87,7 +95,13 @@ export interface EditorChange {
 }
 
 export interface EditorHierarchy {
-  layers: {scope: HierarchyScope; label: string; values?: string[]}[];
+  layers: {scope: HierarchyScope; label: string; values?: string[]; blocked: boolean; enforced: boolean}[];
+  precedence: 'site-wins' | 'role-wins';
+  enforced: boolean;
+  blocked: number;
+  blockedBy?: HierarchyScope;
+  varied: boolean;
+  canInheritBelow: boolean;
   source?: HierarchyScope;
   settings: readonly EditorSetting[];
   affected: number;
@@ -98,6 +112,7 @@ export interface EditorHierarchy {
 
 export interface EditorState {
   type: 'state';
+  inspect?: boolean;
   revision: number;
   version: 1 | 2 | 3;
   selection: string;
@@ -107,6 +122,7 @@ export interface EditorState {
   target: EditorTarget;
   groups: {vendor: string; group: string; label: string; count: number; hostname?: string; site?: string; role?: string}[];
   hierarchy?: EditorHierarchy;
+  inspector?: ReturnType<typeof import('./editorInspector').deviceInspector>;
   pendingHierarchy?: boolean;
   platform?: string[];
   override?: string[];
@@ -123,9 +139,10 @@ export type EditorMessage = {type:'ready'} | ({revision: number} & (
   {type:'dirty'; dirty: boolean}
   | {type:'preview' | 'stage'; input: EditorInput; requestId: number}
   | {type:'target'; target: EditorTarget}
+  | {type:'precedence'; value: 'site-wins' | 'role-wins'}
   | {type:'notice'; index:number}
   | {type:'open'; deviceId:string; line?:number}
-  | {type:'apply' | 'save' | 'undo' | 'new' | 'import' | 'hierarchy' | 'reload'}
+  | {type:'apply' | 'save' | 'inheritBelow' | 'undo' | 'new' | 'import' | 'hierarchy' | 'reload'}
 ));
 // Other host responses:
 // {type:'preview', revision, requestId, impact?:EditorImpact, error?:string, values?:string[], noticeTemplate?:string}

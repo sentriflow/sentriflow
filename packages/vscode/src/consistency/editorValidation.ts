@@ -41,11 +41,12 @@ export const validationScript = String.raw`
     const item = node('li');
     if (state.version === 3) {
       const scope = issue.hierarchyScope;
-      const where = [scope && scopeNames[scope], vendor && vendorName(vendor), group, dimension && settingName(dimension)].filter(Boolean);
+      const where = [scope && scopeNames[scope], vendor && vendorName(vendor), issue.site, issue.role, group, dimension && settingName(dimension)].filter(Boolean);
       item.append(node('strong', [severity === 'error' ? 'Error' : 'Warning', ...where].join(' · '),
         severity === 'error' ? 'error' : 'warning'), node('p', message));
-      const candidate = group !== undefined ? state.groups.find(entry => entry.group === group && (!vendor || entry.vendor === vendor))
-        : !vendor || state.target.vendor === vendor ? currentGroup() : state.groups.find(entry => entry.vendor === vendor);
+      const matches = entry => (!vendor || entry.vendor === vendor) && (group === undefined || entry.group === group) &&
+        (!issue.site || entry.site === issue.site) && (!issue.role || entry.role === issue.role);
+      const candidate = matches(currentGroup()) ? currentGroup() : state.groups.find(matches);
       if (candidate && dimension && labels.capabilities[candidate.vendor]?.includes(dimension)) {
         const text = scope ? 'Review ' + scopeNames[scope] + ' requirement' : 'Review device setting';
         const target = targetFor(candidate, scope || 'device', dimension);
@@ -101,10 +102,18 @@ export const validationScript = String.raw`
     const summary = node('summary', title + ' · ' + counts.join(' · '), errors.length ? 'error' : 'warning');
     const help = errors.length
       ? 'Resolve errors before applying or saving. Fleet counts are a preview only.'
-      : 'Warnings do not block saving. Check coverage before using the policy in CI.';
+      : 'Warnings do not block saving. One device can trigger several warnings. Fleet impact counts each device once.';
+    const categories = new Map();
+    const names = { 'fully-overridden': 'Fully overridden requirements', unassessed: 'Unassessed requirements', 'vty-gap': 'VTY coverage gaps',
+      'vty-undefined': 'Undefined VTY ACLs', 'redundant-override': 'Redundant overrides', 'no-target-group': 'Missing captures' };
+    for (const warning of warnings) {
+      const label = names[warning.code] || 'Other warnings';
+      categories.set(label, (categories.get(label) || 0) + 1);
+    }
     const list = node('ul', undefined, 'issues');
     list.setAttribute('aria-live', 'off');
-    const ordered = errors.concat(warnings);
+    const ordered = errors.concat(warnings.filter(issue => issue.code === 'fully-overridden'),
+      warnings.filter(issue => issue.code !== 'fully-overridden'));
     let limit = 0;
     const more = button('Show more policy checks', () => renderList(true));
     function renderList(focus) {
@@ -119,7 +128,9 @@ export const validationScript = String.raw`
       }
     }
     details.open = reviewing || (errors.length > 0 && !previous?.querySelector('.error')) || !!previous?.open;
-    details.append(summary, node('p', help, 'small help'), list, more);
+    details.append(summary, node('p', help, 'small help'));
+    if (categories.size) details.append(node('p', [...categories].map(([name, count]) => name + ' (' + number(count) + ')').join(' · '), 'small help'));
+    details.append(list, more);
     if (details.open) renderList();
     details.addEventListener('toggle', () => { if (details.open && !limit) renderList(); });
     root.replaceChildren(details);

@@ -82,12 +82,40 @@ test('standalone hierarchy validation shows the authored scope and rejects incom
   }));
   const args = ['--no-config', '--validate-policy', 'hierarchy.json'];
   expect(JSON.parse(cli(args).stdout).policyValidation).toMatchObject({
-    valid: true, errors: 0, warnings: 1, diagnostics: [{ code: 'redundant-override', hierarchyScope: 'site' }],
+    valid: true, errors: 0, warnings: 2, diagnostics: [
+      { code: 'redundant-override', hierarchyScope: 'site' },
+      { code: 'fully-overridden', hierarchyScope: 'global', dimension: 'ntp' },
+    ],
   });
   expect(cli([...args, '-f', 'human']).stdout).toContain('Site / cisco-ios / campus/switch.cfg');
 
   writeFileSync(join(cwd, 'hierarchy.json'), JSON.stringify({ version: 3, members, rules: [{ site, expected }] }));
   expect(cli(args, 2).stderr).toContain('Hierarchy rule selectors');
+});
+
+test('standalone validation explains blocked overrides and rejects unsupported controls before scanning', () => {
+  const vendor = 'cisco-ios';
+  const site = 'campus';
+  const role = 'access';
+  const members = [{ vendor, site, role, path: 'campus/switch.cfg' }];
+  const rules = [
+    { vendor, site, role, expected: { ntp: [] }, enforced: ['ntp'] },
+    { vendor, site, expected: { ntp } },
+  ];
+  const args = ['--no-config', '--validate-policy', 'controls.json'];
+  const save = (overrides: object) => writeFileSync(join(cwd, 'controls.json'),
+    JSON.stringify({ version: 3, members, rules, precedence: 'site-wins', ...overrides }));
+  save({});
+  expect(JSON.parse(cli(args).stdout).policyValidation).toMatchObject({
+    valid: true, errors: 0, warnings: 1, diagnostics: [
+      { code: 'enforced-override', hierarchyScope: 'site', dimension: 'ntp' },
+    ],
+  });
+  expect(cli([...args, '-f', 'human']).stdout).toContain('Role enforces this setting');
+  save({ precedence: 'unknown' });
+  expect(cli(args, 2).stderr).toContain('precedence');
+  save({ rules: [{ expected: { ntp }, enforced: ['dns'] }] });
+  expect(cli(args, 2).stderr).toContain('Enforced settings');
 });
 
 test('a forced vendor cannot satisfy a hierarchy policy for a capture identified as a different platform', () => {

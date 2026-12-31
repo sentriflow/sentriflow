@@ -37,7 +37,8 @@ export function changedGroups(before: PeerPolicy, after: PeerPolicy, devices: re
     return consistencyDimensions(member.vendor).some(key => {
       const a = previous?.findLast(layer => layer.expected[key] !== undefined);
       const b = next.findLast(layer => layer.expected[key] !== undefined);
-      return a?.scope !== b?.scope || !sameConsistencyValues(a?.expected[key] ?? [], b?.expected[key] ?? []);
+      return a?.scope !== b?.scope || !!a?.enforced?.includes(key) !== !!b?.enforced?.includes(key) ||
+        !sameConsistencyValues(a?.expected[key] ?? [], b?.expected[key] ?? []);
     });
   }).map(({path}) => path);
 }

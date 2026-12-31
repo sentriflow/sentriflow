@@ -3,7 +3,7 @@ import {
   analyzePeerPolicy, compileHierarchy, consistencyVendors, effectivePeerExpected, parsePolicyDocument,
   serializePolicyDocument, type ConsistencyDevice, type ConsistencyVendor, type HierarchyMember, type HierarchyScope,
 } from '@sentriflow/core';
-import { editHierarchyState } from '../src/consistency/editorHierarchy';
+import { editHierarchyState, inheritBelow } from '../src/consistency/editorHierarchy';
 import { editPolicy, editorImpact, policyChanges } from '../src/consistency/editorModel';
 import { editorHtml } from '../src/consistency/editorView';
 import type { EditorInput, EditorTarget } from '../src/consistency/editorTypes';
@@ -38,6 +38,40 @@ test('scope state distinguishes local, inherited, and overriding rules including
     expect(editHierarchyState(original, target(scope))).toMatchObject({affected, overridden});
   }
   expect(editHierarchyState(original, target('global'))?.settings).not.toContain('managementAcl');
+});
+
+test('inheritance removes only the selected setting below the selected site on the selected vendor', () => {
+  const policy = compileHierarchy({version:3, members, rules:[
+    ...original.rules.slice(0, 2),
+    {vendor:'cisco-ios', site:'campus', expected:{ntp:[]}},
+    {vendor:'cisco-ios', site:'campus', role:'access', expected:{ntp:['role.example'], syslog:['192.0.2.3']}},
+    {...members[0]!, expected:{ntp:['device.example']}},
+    {...members[3]!, expected:{ntp:['branch.example']}},
+    {...members[4]!, expected:{ntp:['junos.example']}},
+  ]});
+  const before = serializePolicyDocument(policy);
+  const {next, devices, removed, values} = inheritBelow(policy, target('site'));
+  expect({devices, removed, values}).toEqual({devices:2, removed:2, values:[]});
+  expect(next.rules).toEqual([
+    ...policy.rules.slice(0,3),
+    {vendor:'cisco-ios', site:'campus', role:'access', expected:{syslog:['192.0.2.3']}},
+    ...policy.rules.slice(5),
+  ]);
+  expect(serializePolicyDocument(policy)).toBe(before);
+  expect(editHierarchyState(next, target('site'))).toMatchObject({affected:3, overridden:0, source:'site'});
+  expect(() => inheritBelow(next, target('site'))).toThrow(/No narrower/);
+  expect(() => inheritBelow(policy, target('role', members[3]))).toThrow(/requirement/);
+  expect(() => inheritBelow(policy, target('device'))).toThrow(/requirement/);
+  expect(() => inheritBelow(policy, {...target('global'), dimension:'managementAcl'})).toThrow(/supported/);
+});
+
+test('inheritance at every parent level counts each affected inventory device once', () => {
+  for (const [scope, removed, devices] of [['global',4,4], ['vendor',3,3], ['site',2,2], ['role',1,1]] as const) {
+    const plan = inheritBelow(original, target(scope));
+    expect(plan).toMatchObject({removed,devices});
+    expect(editHierarchyState(plan.next, target(scope))).toMatchObject({source:scope,overridden:0});
+    expect(policyChanges(original,plan.next)).toHaveLength(removed);
+  }
 });
 
 test('draft changes are authored by scope, preserve narrower rules, and round-trip as a hierarchy', () => {
@@ -115,4 +149,52 @@ test('reload retains the hierarchy target and falls back to a device when the ta
   const fallback = reloadHierarchyTarget(snapshot, replacement, prior, original);
   expect(fallback.moved).toBe(true);
   expect(editorTarget(snapshot, replacement, fallback.location)).toEqual({...target('device', members[2]), dimension: 'dns'});
+});
+
+test('v3 edits keep independent locks and preserve authored declarations through an order change', () => {
+  const rules = original.rules.map(rule => rule.site === 'campus' && !rule.role ?
+    {...rule, expected:{...rule.expected, dns:[]}, enforced:['ntp','dns']} : rule);
+  const policy = compileHierarchy({version:3, members, rules, precedence:'site-wins'});
+  const site = target('site');
+  const role = target('role');
+  expect(editHierarchyState(policy, site)).toMatchObject({
+    affected:3, overridden:0, varied:true, enforced:true, source:'site',
+  });
+  const device = editHierarchyState(policy, target('device'))!;
+  expect(device).toMatchObject({blocked:1, overridden:0, affected:0, declared:[], source:'site'});
+  expect(device.layers.map(layer => layer.scope)).toEqual(['global','vendor','role','site','device']);
+  expect(device.layers.at(-1)).toMatchObject({values:[], blocked:true});
+  const unlocked = editPolicy(policy, site, {...exact('site.example'), enforced:false});
+  if (unlocked.version !== 3) throw new Error('Expected hierarchy');
+  expect(policyChanges(policy, unlocked)).toMatchObject([{dimension:'ntp', beforeEnforced:true}]);
+  expect(unlocked.rules[2]?.enforced).toEqual(['dns']);
+  expect(unlocked.precedence).toBe('site-wins');
+  expect(editHierarchyState(unlocked, site)).toMatchObject({affected:2, overridden:1, source:'device'});
+  expect(() => inheritBelow(unlocked, role)).toThrow(/precedence/);
+  const removal = inheritBelow(unlocked, site);
+  expect(removal.devices).toBe(1);
+  expect(removal.next.precedence).toBe('site-wins');
+  expect(removal.next.rules[3]).toEqual(original.rules[3]!);
+  const cleared = editPolicy(policy, site, clear);
+  if (cleared.version !== 3) throw new Error('Expected hierarchy');
+  expect(cleared.rules[2]).toMatchObject({expected:{dns:[]}, enforced:['dns']});
+  expect(editHierarchyState(cleared, site)).toMatchObject({varied:true, inherited:undefined});
+  expect(parsePolicyDocument(serializePolicyDocument(cleared))).toEqual(cleared);
+  expect(() => editPolicy(policy, target('device'), {...exact('test.example'), enforced:true})).toThrow(/Enforcement/);
+  expect(() => editPolicy(policy, site, {...clear, enforced:true})).toThrow(/Enforcement/);
+  expect(() => inheritBelow(policy, target('global'))).toThrow(/enforced/);
+});
+
+test('a site with mixed role enforcement has no representative inherited setting and cannot bulk-delete exceptions', () => {
+  const rules = original.rules.map(rule => rule.role && !rule.path ? {...rule, enforced:['ntp']} : rule);
+  const policy = compileHierarchy({version:3, members, rules, precedence:'site-wins'});
+  expect(editHierarchyState(policy, target('site'))).toMatchObject({
+    affected:1, blocked:2, blockedBy:'role', varied:true, source:'role', inherited:undefined, canInheritBelow:false,
+  });
+  const next = editPolicy(policy, target('site'), {mode:'absent', text:'', enforced:true});
+  if (next.version !== 3) throw new Error('Expected hierarchy');
+  expect(editHierarchyState(next, target('site', members[2]))).toMatchObject({source:'site', affected:1, blocked:2});
+  expect(effectivePeerExpected(next, 'cisco-ios', members[0]!.path).ntp).toEqual(['role.example']);
+  expect(effectivePeerExpected(next, 'cisco-ios', members[2]!.path).ntp).toEqual([]);
+  expect(policyChanges(original, next).some(change => change.precedence?.after === 'site-wins')).toBe(true);
 });

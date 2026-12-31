@@ -113,7 +113,8 @@ function scope(fleet: FleetReport): string {
     ...(fleet.layoutExcluded ? ['Paths skipped by repository layout · ' + fleet.layoutExcluded] : []),
     ...(fleet.discoveryWarnings ? [quantity(fleet.discoveryWarnings, 'discovery warning')] : []),
   ].join(' · ');
-  return `<p class="fleet-note">${coverage}</p>`;
+  const order = fleet.hierarchyNote ? `<p class="fleet-note">${escapeHtml(fleet.hierarchyNote)}</p>` : '';
+  return `<p class="fleet-note">${coverage}</p>${order}`;
 }
 
 function policy(fleet: FleetReport): string {
@@ -140,13 +141,14 @@ function agreementRow(row: FleetSummaryRow, showValues: boolean, hierarchy = fal
   const comparable = row.compared ? `${row.compared} comparable` : 'No comparable devices';
   const sharedSet = row.majorityCount === undefined ? comparable
     : `${ratio(row.majorityCount, row.compared)} agree${row.outliers ? ` · ${quantity(row.outliers, 'outlier')}` : ''}`;
+  const source = row.expectationSource ? meta(row.expectationSource + (row.enforced ? ' · Enforced' : '')) : '';
   const policyCount = row.matches === undefined ? 'No expectation'
     : hierarchy ? row.compared === 0 ? 'Unassessed' : row.mismatches ? 'Mismatch' : 'Matches'
     : `${ratio(row.matches, row.compared)}${row.compared ? ' match' : ''}${row.mismatches ? ` · ${quantity(row.mismatches, 'mismatch', 'mismatches')}` : ''}`;
   return `<tr role="row">
     <th scope="row" role="rowheader">${escapeHtml(row.setting)}${meta(row.group)}</th>
     <td role="cell"><span class="fleet-mobile-label" aria-hidden="true">${hierarchy ? 'Evidence' : 'Peer agreement'}</span>${badge(row.status)}${hierarchy ? '' : meta(sharedSet)}${showValues && observation !== undefined ? value(observation) : ''}</td>
-    <td role="cell"><span class="fleet-mobile-label" aria-hidden="true">Policy matches</span>${escapeHtml(policyCount)}${row.expectationSource ? meta(row.expectationSource) : ''}${showValues && row.expected !== undefined ? value(row.expected) : ''}</td>
+    <td role="cell"><span class="fleet-mobile-label" aria-hidden="true">Policy matches</span>${escapeHtml(policyCount)}${source}${showValues && row.expected !== undefined ? value(row.expected) : ''}</td>
     <td role="cell" class="fleet-coverage"><span class="fleet-mobile-label" aria-hidden="true">Coverage</span>${row.compared} / ${row.devices} comparable${row.unassessed ? meta(`${row.unassessed} unassessed`) : ''}${row.gapDevices ? meta(quantity(row.gapDevices, 'device with a gap', 'devices with gaps')) : ''}</td>
   </tr>`;
 }

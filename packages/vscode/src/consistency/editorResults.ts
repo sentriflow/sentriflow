@@ -20,7 +20,7 @@ export const resultsCss = `
   #delta { display: flex; gap: 2px 8px; flex-wrap: wrap; }
   #delta button { padding: 1px 2px; font-size: 12px; }
   @media (max-width: 380px) {
-    .overview-line { grid-template-columns: minmax(0, 1fr); }
+    .overview-line:not(.device-setting) { grid-template-columns: minmax(0, 1fr); }
     #counts button { padding-inline: 1px; }
   }
 `;
@@ -43,24 +43,38 @@ export const resultsScript = String.raw`
   function inspect(setting, key, side = 'after') {
     selectedOnly = setting;
     comparisonSide = side;
-    resultFilter.value = key;
+    // VTY filters inspect the binding itself, independently of the policy outcome.
+    resultFilter.value = !setting && key.startsWith('vty-') ? 'all' : key;
     byId('search').value = '';
     filterDevices();
     resultFilter.focus();
   }
   byId('policy-scope').addEventListener('click', () => inspect(false, resultFilter.value));
   byId('setting-scope').addEventListener('click', () => inspect(true, resultFilter.value));
-  resultFilter.addEventListener('change', () => { comparisonSide = 'after'; });
+  resultFilter.addEventListener('change', () => {
+    comparisonSide = 'after';
+    if (resultFilter.value.startsWith('vty-')) selectedOnly = true;
+  });
+  function policyRow(row) {
+    if (row.issueSetting) {
+      return { ...row, observed: row.issueObserved, expected: row.issueExpected, vtyIssues: undefined };
+    }
+    // An unchecked form field cannot account for a device's policy status.
+    if (row.expected === undefined) {
+      return { ...row, lines: [], observed: undefined, reason: undefined, vtyIssues: undefined };
+    }
+    return row;
+  }
   function scopedRows(impact, setting) {
     // The JSON bridge omits undefined properties. Never carry draft values into a before result.
     const base = comparisonSide === 'before' ? impact.rows.map(({deviceId, hostname, group, vendor, vtyIssues,
       before, after, settingBefore, settingAfter, prior}) => ({
       deviceId, hostname, group, vendor, vtyIssues, before, after, settingBefore, settingAfter, ...prior,
     })) : impact.rows;
-    if (!setting) return base;
+    if (!setting) return base.map(policyRow);
     return base.filter(row => labels.capabilities[row.vendor]?.includes(state.target.dimension))
       .map(row => ({ ...row, before:row.settingBefore, after:row.settingAfter, lines:row.settingLines,
-        reason:row.settingReason, issueSetting:undefined }));
+        reason:row.settingReason, issueSetting:undefined, otherIssues:undefined }));
   }
   function visibleRows(impact) {
     return scopedRows(impact, selectedOnly);
@@ -91,18 +105,28 @@ export const resultsScript = String.raw`
 
   function renderOverview(impact) {
     byId('overview').hidden = !!state.hierarchy && !showingDevice();
-    if (byId('overview').hidden) return;
+    const list = byId('overview-list');
+    const settings = renderInspector();
+    if (byId('overview').hidden) {
+      list.replaceChildren();
+      return;
+    }
     const rows = impact.overview;
     const selected = rows.filter(row => row.source !== 'unchecked').length;
-    const context = state.hierarchy ? 'Device overview · ' + deviceName(currentGroup()) : 'Policy overview';
+    const context = state.hierarchy ? 'Effective policy · ' + deviceName(currentGroup()) : 'Policy overview';
     setText('overview-title', context + ' · ' + number(selected) + ' of ' + countOf(rows.length, 'setting') + ' required');
     const group = currentGroup();
-    setText('overview-group', group.label + ' · ' + (state.hierarchy && !group.count ? 'No eligible capture' : countOf(group.count, 'device')) +
-      ' · Draft requirements');
-    byId('overview-list').setAttribute('aria-label', state.hierarchy ? 'Requirements for the selected device' : 'Requirements for the selected group');
-    byId('overview-list').replaceChildren(...rows.map(row => {
+    const captures = state.hierarchy ? group.count ? '' : 'No eligible capture' : countOf(group.count, 'device');
+    setText('overview-group', [group.label, captures, 'Draft requirements'].filter(Boolean).join(' · '));
+    list.setAttribute('aria-label', state.hierarchy ? 'Requirements for the selected device' : 'Requirements for the selected group');
+    const expanded = new Set();
+    if (settings && list.dataset.path === group.group) {
+      for (const trace of list.querySelectorAll('details[open]')) expanded.add(trace.dataset.dimension);
+    }
+    list.dataset.path = settings ? group.group : '';
+    list.replaceChildren(...rows.map(row => {
       const active = state.target.dimension === row.dimension;
-      const item = node('li', undefined, 'overview-line' + (active ? ' selected' : ''));
+      const item = node('li', undefined, 'overview-line' + (active ? ' selected' : '') + (settings ? ' device-setting' : ''));
       const label = settingName(row.dimension);
       const title = button(label, () => {
         if (blocked()) return;
@@ -120,16 +144,22 @@ export const resultsScript = String.raw`
       });
       if (active) title.setAttribute('aria-current','true');
       const missing = row.source === 'unchecked';
-      const matched = missing ? 'Unchecked' : !row.total ? 'Unassessed' : number(row.matched) + ' / ' + number(row.total) + ' match';
-      const coverage = node('span', matched, missing ? 'muted' : !row.total || row.unassessed || row.mismatched ? 'warning' : 'good');
+      const status = missing ? 'unchecked' : row.mismatched ? 'mismatched' : row.unassessed || !row.matched ? 'unassessed' : 'matched';
+      const [outcome, style] = statuses[status];
+      const matched = state.hierarchy || missing || !row.total ? outcome : number(row.matched) + ' / ' + number(row.total) + ' match';
+      const coverage = node('span', matched, style);
       const detail = node('div', undefined, 'detail small');
       if (missing) detail.append(node('span', 'No requirement', 'muted'));
       else {
+        const setting = settings?.[row.dimension];
         const source = row.hierarchyScope ? scopeNames[row.hierarchyScope] : row.source === 'group' ? 'Group override' : state.version === 1 ? 'Platform' : 'Platform default';
-        detail.append(node('span', source + ' · ', 'muted'), valueNode(row.values, 'Unchecked', 'Require absence'));
+        const prefix = setting?.enforced ? 'Enforced by ' : setting && setting.scope !== 'device' ? 'Inherited from ' : '';
+        detail.append(node('span', prefix + source + ' · ', setting?.enforced ? 'inspector-source' : 'muted'),
+          valueNode(row.values, 'Unchecked', 'Require absence'));
+        if (setting?.other.length) detail.append(inspectorTrace(row, setting, expanded.has(row.dimension)));
       }
       item.append(title, coverage, detail);
-      if (row.unassessed || row.mismatched) {
+      if (!state.hierarchy && (row.unassessed || row.mismatched)) {
         const issues = [row.mismatched && number(row.mismatched) + ' differ', row.unassessed && number(row.unassessed) + ' unassessed'];
         item.append(node('p', issues.filter(Boolean).join(' · '), 'detail small warning'));
       }
@@ -143,8 +173,8 @@ export const resultsScript = String.raw`
     byId('setting-scope').setAttribute('aria-pressed', String(selectedOnly));
     byId('policy-scope').setAttribute('aria-pressed', String(!selectedOnly));
     const prefix = comparisonSide === 'before' ? 'Before the draft. ' : '';
-    setText('result-context', prefix + (selectedOnly ? 'Devices on platforms supporting this setting.' : 'Results cover the whole policy.') +
-      ' Values show ' + settingName(dimension) + '.');
+    setText('result-context', prefix + (selectedOnly ? 'Showing only ' + settingName(dimension) + ' on supported platforms.' :
+      'Each device counts once. Unassessed takes priority over a mismatch. Open Selected setting to isolate ' + settingName(dimension) + '.'));
     byId('count-body').replaceChildren(...Object.entries(countLabels).map(([key, label]) => {
       const tr = node('tr');
       const th = node('th', label);

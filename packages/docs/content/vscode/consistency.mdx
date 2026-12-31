@@ -91,7 +91,7 @@ Use **Edit expectations for** to select **This peer group** or **Platform defaul
 
 ## Edit a consistency policy
 
-The policy editor is available from VS Code extension 0.24.0. Use 0.25.0 for repository layouts and the report’s **Edit policy…** command. Use CLI 0.31.0 or later to validate and enforce version 3 policies.
+The policy editor is available from VS Code extension 0.24.0. Use 0.25.0 for repository layouts and the report’s **Edit policy…** command. CLI 0.31.0 introduced version 3 policies. For files containing `precedence` or `enforced`, use CLI and core 0.33.0 or later and SentriFlow for VS Code 0.26.0 or later. Older readers reject them. Existing policies keep their original order.
 
 In a trusted local workspace, use the policy editor to write configuration requirements for Cisco IOS and IOS XE, Cisco NX-OS, Arista EOS, Juniper Junos, Fortinet FortiOS and MikroTik RouterOS. Use saved configuration captures.
 
@@ -103,20 +103,46 @@ In a trusted local workspace, use the policy editor to write configuration requi
 
 ### Build a five-level policy
 
-A branch access switch can inherit fleet-wide NTP, use branch DNS and have its own temporary DNS exception. The editor resolves each setting independently through **Global → Vendor → Site → Role → Device**. Vendor means the configuration platform. Cisco IOS and IOS XE share a platform. NX-OS is separate. The same role name in a different site or platform has its own policy.
+A branch access switch can inherit fleet-wide NTP, use branch DNS and have its own temporary DNS exception. By default, the editor resolves each setting independently through **Global → Vendor → Site → Role → Device**. Vendor means the configuration platform. Cisco IOS and IOS XE share a platform. NX-OS is separate. The same role name in a different site or platform has its own policy.
 
 1. In the policy editor choose **New hierarchy…**. Choose **Use repository layout** when every eligible device has a mapped `site` and `role`. Other options include an inventory, the exact folder structure `site/role/device.cfg`, hostnames such as `sydney-access-001`, or one site and role for the selection. You can reuse a loaded inventory with both labels. For mixed names, choose **Save inventory template…**, fill in `site` and `role` for every path and choose **New hierarchy… → Load inventory…**. Keep the JSON outside the capture folder.
-2. Check the membership counts. **Keep requirements** preserves platform settings at Vendor and converts existing group overrides into individual exceptions on the same devices. This option requires all previous targets to map. **Start blank** creates a draft without requirements. The report keeps its current policy until you apply the draft. Choose **Discard hierarchy** to abandon setup.
-3. Choose **Edit scope** first. For Vendor, Site or Role, pick the complete path. **Preview on device** shows how the draft would affect one member. It does not narrow the rule. The affected count excludes devices with a more specific rule. For **Device**, search by hostname, path, platform, site or role and choose the target.
-4. Set an exact value or choose **Require absence**. **Remove override** restores the nearest parent. **Remove requirement** leaves this setting unchecked where no other rule applies. At Global, clearing a setting leaves it unchecked wherever there is no override. Values replace the complete set for that setting. Other settings keep their own inheritance.
-5. Choose **Review changes…**. **Apply to review** updates memory. **Save a copy…** saves the inventory and authored rules as a [version 3 policy](/cli/commands/#version-3-policy-hierarchy). Report export also keeps all five levels. A hierarchy uses approved settings only.
+2. Check the membership and setting counts by scope. Both choices keep the selected sites and roles. **Keep requirements** retains Vendor defaults and maps group settings to complete Site or Role scopes within each platform. A role split across groups or containing a single device can require Device overrides. Check the preview before proceeding. If a previous target cannot be mapped, cancel and check the inventory. **Start blank** creates a draft without requirements. The report keeps its current policy until you apply the draft. Choose **Discard hierarchy** to abandon setup.
+3. Choose **Edit scope** first. For Vendor, Site or Role, pick the complete path. **Preview on device** shows how the draft would affect one member. It does not narrow the rule. The affected count excludes devices where another rule wins. For **Device**, search by hostname, path, platform, site or role and choose the target.
+4. Set an exact value or choose **Require absence**. **Remove override** reveals the next applicable requirement. **Remove requirement** leaves this setting unchecked where no other rule applies. At Global, clearing a setting leaves it unchecked wherever there is no override. Values replace the complete set for that setting. Other settings keep their own inheritance.
+5. Choose **Review changes…**. **Apply to review** updates memory. **Save as…** saves the inventory and authored rules as a [version 3 policy](/cli/commands/#version-3-policy-hierarchy). Report export also keeps all five levels. A hierarchy uses approved settings only.
+
+If you exported **Fill gaps using each peer group’s majority**, import that version 2 file and choose **New hierarchy… → Use repository layout → Keep requirements**. A group covering one complete multi-device role becomes a Role rule. A group covering all roles at a site can become a Site rule. The values are fixed at export time. A later change in majority does not change the policy.
+
+Existing version 3 device overrides stay intact. To rebuild an older hierarchy that copied every setting to Device, convert the original version 2 export again. Save the new draft under another name, compare the results and reapply any intentional exceptions.
+
+#### Choose precedence or enforce one setting
+
+**Policy precedence** applies to every site, platform and setting in this policy. The default **Role overrides Site** evaluates Global → Vendor → Site → Role → Device. **Site overrides Role** evaluates Global → Vendor → Role → Site → Device. Membership and peer comparisons stay the same. A role still belongs to one site on one platform.
+
+Use **Enforce this setting** for an individual requirement at Global, Vendor, Site or Role. The first enforced requirement in the displayed order wins. All other settings continue resolving independently. An enforced **Require absence** also blocks later values. Device is the final level and has no enforcement checkbox. Later declarations stay saved and can become effective again when you clear enforcement.
+
+For example, two switches have no Syslog destination. The Site requires `1.1.1.1`, the Role requires absence and the second switch also requires absence at Device.
+
+| Draft | Switch 1 | Switch 2 |
+| --- | --- | --- |
+| Role overrides Site | Matches Role | Matches Device |
+| Site overrides Role | Differs from Site | Matches Device |
+| Site enforces Syslog with no earlier enforcement | Differs from Site | Differs from Site |
+
+Choose **Effective policy** beside a device in **Fleet coverage**. In the editor, select a target or a preview device and choose **View effective policy**. Each row shows the effective value and its source. Expand the history to see requirements replaced by a later value or blocked by an earlier enforced setting. Review **Selected setting → Differs** and **Whole policy** before applying. **Undo** reverses a staged edit.
+
+#### When a Site change affects zero devices
+
+For `Sydney/access/sw01.cfg`, use the pattern `{site}/{role}/{device}.*`. Each field uses one folder. Grouping by Site and Role lets the majority export set a different requirement for each role. With the default order and no enforced settings, a Role or Device requirement takes precedence over Site, including an explicit **Require absence**. Refreshing captures keeps that precedence.
+
+For example, if every role requires an empty Syslog set, adding a Site destination alone changes no device results. Check the warning beside the Site setting. To preserve exceptions while requiring Site Syslog, check **Enforce this setting**. If you intend to delete the exceptions, choose **Use Site setting instead… → Stage inheritance**. This removes later overrides for that setting inside the selected scope, including deliberate exceptions. The action is unavailable when it could remove enforced rules or affect a different scope. To retain specific exceptions, remove only the unwanted overrides at their own scopes instead. Check **Selected setting → Differs** and the review diff before applying. **Undo** reverses the staged removal.
 
 **Clear search** resets the filter. **Clear device** returns to the empty Device picker, keeps the draft and pauses editing until you choose another target. Use **Undo** for an unintended draft edit. Clearing a selection never removes a rule or switches to Global.
 
 #### Understand the report after Apply
 
 - **Fleet coverage** counts each eligible device once. A DNS exception on one switch with no other rules checks one device out of 404. The other 403 are unchecked. Add only the requirements you intend to enforce.
-- **Unchecked** means no rule applies. **Unassessed** means a rule applies but the evidence is insufficient. Unassessed takes precedence over mismatch in the device totals. Review the individual findings and any missing captures before drawing conclusions.
+- **Unchecked** means no rule applies. **Unassessed** means a rule applies but the evidence is insufficient. Unassessed takes precedence over mismatch in the device totals. If the two overlap, use **Any mismatch** in Fleet coverage to include devices with both findings. Review the individual findings and any missing captures before drawing conclusions.
 - **Device details** shows the effective requirements and observations for one device. For example, removing a DNS override of `192.0.2.53` can reveal an Access role requirement of `192.0.2.54`. A switch using the old address now differs even though its configuration never changed.
 - **Peer comparison** keeps observed agreement separate from enforcement. It can use your previous grouping or the repository layout. A fresh hierarchy without either compares devices by platform. Switching views leaves your choices intact.
 - **Undo apply** restores the previous in-memory review after **Apply to review**. Resolve any pending editor changes first. A refresh, a new import, another policy edit in the report or a change of capture selection ends this undo opportunity. Saving and attaching a file is a separate action. Undo never rewrites a file.
@@ -155,7 +181,7 @@ The other controls follow the capabilities of the selected platform. [Supported 
 
 ### Resolve policy checks
 
-**Policy checks** appears when the draft has errors or warnings. It covers every platform and group in the draft. Review the named scope before making a change. A link to a platform default can affect several groups. A group override only affects that group.
+**Policy checks** counts individual diagnostics. One device can trigger several warnings, and one warning can cover several captures. Expand the panel to see counts by category. It covers every platform and group in the draft. Review the named scope before making a change. A link to a platform default can affect several groups. A group override only affects that group.
 
 - **Errors** prevent applying or saving. Correct an incomplete row in its form. For a conflict between settings, you can move between them before saving. For example, RouterOS login with RADIUS fallback needs both local and RADIUS group authorization. If an imported file contains conflicting requirements, correct the JSON and reopen it. The active review stays unchanged.
 - **Warnings** let you continue. If a group override repeats the default, choose **Inherit default** to follow future changes. Keep the override if the group should stay fixed. For missing groups, check the capture root and grouping. If a default conflicts with an override in a group outside the review, undo that change or include the missing group in a new review. For unassessed settings and VTY gaps, inspect the evidence before drawing conclusions.
@@ -166,13 +192,21 @@ The other controls follow the capabilities of the selected platform. [Supported 
 
 **Fleet impact** compares the review with the draft. The setting column counts devices across groups and platforms that support the setting. **Whole policy** includes the other requirements too. If 40 switches start matching DNS but still fail NTP, the DNS match count increases by 40 while the whole-policy count stays the same. The policy exit code always covers the full policy.
 
+**Whole policy** shows the setting that determined each device’s result, including its requirement, available evidence and source line. Unassessed takes priority over a mismatch. Other affected settings appear under **Also flagged**. For example, a switch can match the inbound ACL on VTY 5–15 while SNMP remains unassessed. Choose **Inbound VTY ACLs → Selected setting** to see the matching binding and check VTY 0–4 separately.
+
+**No explicit setting** means the capture shows no declaration and can satisfy **Require absence**. **Cannot verify absence** means the setting could not be interpreted reliably. Open the evidence to check command syntax, indentation and the preceding section before changing the requirement.
+
 Select a before or draft count to inspect the devices behind it. Switch between **Selected setting** and **Whole policy**, then filter by **Newly failing**, **Resolved**, **Unassessed** or **No longer covered**. Select a device to open its evidence. Dropping a requirement can leave devices unchecked. A lower mismatch count alone does not guarantee better coverage.
 
 Switching settings or selecting **Review changes…** stages an edit once its rows are valid. Closing the panel discards unstaged input. Use **Undo** to reverse an edit. **New policy…** clears every requirement in the draft while retaining grouping. **Open policy…** imports an existing JSON policy through the review’s import flow.
 
-**Apply to review** updates the active review in memory. **Save a copy…** creates a new local JSON file and offers to use it for **This report only** or **Remember for this exact selection**. Dismiss that choice to keep the saved copy and leave the current review as it was. If a capture changes, save or revert your edits and refresh the review before applying or saving the policy. A version 1 file requires at least one requirement. Version 2 can save grouping alone.
+**Apply to review** updates the active review in memory. **Save as…** writes a local JSON file and offers to use it for **This report only** or **Remember for this exact selection**. To update an imported policy, select its file and confirm replacement. Choose **Remember for this exact selection** to update a saved link. Dismissing the attachment prompt keeps the current review in memory. If you replaced its file, re-import it before editing further. If a capture changes, save or revert your edits and refresh the review before applying or saving the policy. A version 1 file requires at least one requirement. Version 2 can save grouping alone.
 
 Use the same saved captures, selection root and JSON policy with `--consistency-policy` in the CLI to reproduce the policy evaluation. The editor previews the policy gate. CLI security rules and other scan checks can affect the overall exit status. [Preview outcomes and CLI exit codes](#preview-the-policy-before-saving)
+
+### Replace a local export
+
+VS Code lets you select an existing policy, inventory template, HTML report or Excel workbook in the save dialog. Check the filename and audience before confirming. SentriFlow stages the replacement beside the existing file and checks the destination again before replacing it. Close any application locking the file and resolve unsaved edits first. Choose a different name for links, protected inputs or read-only files. CLI report generation still requires new filenames.
 
 ## Compare notice variants
 
@@ -201,7 +235,7 @@ Once a comparison is open, choose **Import policy…** in the report or run **Se
 
 Remembering a folder reopens its policy for the folder. An explicit member list still governs which captures the policy can assess. Selecting a subfolder, a sibling folder or a list of files inside it starts a different review. A remembered link stores the local policy path and a fingerprint in VS Code workspace storage. If the file changes or disappears, the saved link cannot apply it. Import the new version to approve it. A failed link also blocks the window default for that scan.
 
-The report shows the active policy and scope. Each review can attach one policy file. In an ungrouped version 1 review, attaching a policy for another platform detaches the previous file and keeps manual edits for the previous platform in the review. Imported settings can have zero matches. Changes made in the report stay local to that review. Export edits to a new file and import it to update the binding. **Detach policy** clears the current expectations and removes the active link or window default without deleting the JSON file. These scopes affect VS Code only. In CI, explicitly pass the policy and scan directory to the CLI.
+The report shows the active policy and scope. Each review can attach one policy file. In an ungrouped version 1 review, attaching a policy for another platform detaches the previous file and keeps manual edits for the previous platform in the review. Imported settings can have zero matches. Changes made in the report stay local to that review. When exporting directly from the report, re-import the saved policy to update the binding. **Detach policy** clears the current expectations and removes the active link or window default without deleting the JSON file. These scopes affect VS Code only. In CI, explicitly pass the policy and scan directory to the CLI.
 
 ### Move a policy from the private preview
 
@@ -238,7 +272,7 @@ Each targeted device counts once. If any of its required settings is unassessed,
 
 For example, two of three comparable switches use the same NTP server. Automatic filling proposes it with weak agreement. The preview shows two matches, one difference and policy exit 1. An engineer who approves a different server can select its variant in the review and preview the revised policy before saving.
 
-Use **Save as…** to create a new local JSON file. Save it outside the captures directory and keep it private. It contains approved settings, which may include internal hostnames, addresses and ACL names. Use the [CLI policy option](/cli/commands/#enforce-approved-settings) in CI. See the [GitHub Actions workflow](/integrations/github-actions/#enforce-configuration-consistency). The saved policy remains fixed even when the next fleet majority changes.
+Use **Save as…** to choose a local JSON file. You can confirm replacement of an existing file. Save it outside the captures directory and keep it private. It contains approved settings, which may include internal hostnames, addresses and ACL names. Use the [CLI policy option](/cli/commands/#enforce-approved-settings) in CI. See the [GitHub Actions workflow](/integrations/github-actions/#enforce-configuration-consistency). The saved policy remains fixed even when the next fleet majority changes.
 
 ```bash
 sentriflow -D ./fleet -R --consistency-policy ./policies/fleet.json -f human
@@ -248,7 +282,7 @@ sentriflow -D ./fleet -R --consistency-policy ./policies/fleet.json -f human
 
 To start both analyses in a single pass, use **Check Configuration Consistency**. From an ordinary Explorer scan you can choose **Generate Report** and **Review security and consistency…** to start a new review from the saved files in the original selection. After a matching-file scan, the review uses the exact discovered file list. Ordinary scans can include unsaved editor text.
 
-Choose **Export report…** (the chart icon) in **Configuration consistency** or in the Consistency sidebar toolbar, or run **SentriFlow: Export Report (HTML or Excel)…** for the current review. Select a scope, then an audience and HTML or Excel. Save to a new local filename. Use **Export policy (JSON)…** (the braces icon) to save approved settings for the CLI or another review.
+Choose **Export report…** (the chart icon) in **Configuration consistency** or in the Consistency sidebar toolbar, or run **SentriFlow: Export Report (HTML or Excel)…** for the current review. Select a scope, then an audience and HTML or Excel. Choose a local file. To replace an existing report, select that file and confirm replacement in the save dialog. Use **Export policy (JSON)…** (the braces icon) to save approved settings for the CLI or another review.
 
 | Scope | Contents |
 | --- | --- |

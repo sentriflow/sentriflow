@@ -159,3 +159,12 @@ test('exported memberships round-trip through policy v2, preserve platform isola
   expect(groupPeers([devices[0]!, devices[0]!], { by: 'inventory', members: members.slice(0, 1) })
     .every(item => !!item.excluded)).toBe(true);
 });
+
+test('adjacent fields explain the missing folder separator and a valid pattern maps both group labels', () => {
+  const groupBy = ['site', 'role'];
+  expect(() => layout({patterns:['{site}{role}/{device}.*'], groupBy})).toThrow('{site}/{role}/{device}.*');
+  const valid = layout({patterns:['{site}/{role}/{device}.*'], groupBy});
+  expect(mapLayoutPath(valid, 'Sydney/access/sw01.cfg')).toMatchObject({
+    status:'mapped', attributes:{site:'Sydney',role:'access',device:'sw01'}, peerGroup:'Sydney · access',
+  });
+});

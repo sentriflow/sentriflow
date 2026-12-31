@@ -1,5 +1,5 @@
 import {
-  analyzePeerPolicy, comparePeerGroupings, groupPeers, hierarchyLayers, isConsistencyVendor, serializePolicyDocument,
+  analyzePeerPolicy, comparePeerGroupings, groupPeers, hierarchyLayers, hierarchyOrder, resolveHierarchySettings, isConsistencyVendor, serializePolicyDocument,
   parsePeerGrouping, type ConsistencyDevice, type ConsistencyDimension,
   type ConsistencyPolicy, type ConsistencyReport, type ConsistencyVendor, type NoticeModes, type PeerGrouping,
   type PeerMember, type PeerPolicy,
@@ -50,9 +50,10 @@ export class PeerReview {
   hierarchyContext(vendor?: ConsistencyVendor) {
     if (!this.hierarchy) return;
     const member = this.hierarchy.members.find(entry => entry.vendor === vendor && entry.path === this.active);
-    const origins = member ? Object.fromEntries(hierarchyLayers(this.hierarchy, member).flatMap(layer =>
-      Object.keys(layer.expected).map(setting => [setting, layer.scope]))) : {};
-    return { site: member?.site, role: member?.role, origins };
+    const effective = member ? Object.entries(resolveHierarchySettings(hierarchyLayers(this.hierarchy, member))) : [];
+    const origins = Object.fromEntries(effective.map(([key, setting]) => [key, setting.scope]));
+    const enforced = effective.filter(([, setting]) => setting.enforced).map(([key]) => key);
+    return { site: member?.site, role: member?.role, origins, enforced, order:hierarchyOrder(this.hierarchy) };
   }
 
   get enabled(): boolean { return this.grouping.by !== 'platform' || !!this.file || !!this.grouping.members; }

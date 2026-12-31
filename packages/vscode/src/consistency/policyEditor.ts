@@ -1,10 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { compileHierarchy, ConsistencyPolicyError, isNoticeDimension, normaliseNotice, noticeTemplate, type ConsistencyCheck, type ConsistencyVendor } from '@sentriflow/core';
+import {
+  compileHierarchy, consistencyLabels, ConsistencyPolicyError, displayConsistencyValue, isNoticeDimension,
+  normaliseNotice, noticeTemplate, type ConsistencyCheck, type ConsistencyVendor,
+} from '@sentriflow/core';
 import { openSource, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { editorGroups, editorTarget, reloadHierarchyTarget, type EditorLocation } from './editorContext';
 import { editorImpact, editorReport, editPolicy, policyChanges } from './editorModel';
-import { editHierarchyState } from './editorHierarchy';
+import { editHierarchyState, inheritBelow } from './editorHierarchy';
+import { deviceInspector } from './editorInspector';
 import { editorHtml } from './editorView';
 import { editableSettings, type EditorMessage, type EditorPolicy, type EditorState, type EditorTarget } from './editorTypes';
 import { policyFilesAvailable, scopeLabel, type PolicyAttachment } from './policyImport';
@@ -108,7 +112,7 @@ class Draft {
     return {
       type: 'state', revision, selection: scopeLabel(snapshot.scope), file: this.review.pendingHierarchy ? undefined : file?.name, pendingHierarchy: !!this.review.pendingHierarchy,
       version: this.value.version, grouping: this.value.version !== 1 ? this.value.grouping.by : undefined,
-      target: this.target, groups, ...(hierarchy && {hierarchy}), focusDevice: this.focusDevice, ...valuesFor(this.value, this.target),
+      target: this.target, groups, ...(this.value.version === 3 && {hierarchy, inspector:deviceInspector(this.value, this.target)}), focusDevice: this.focusDevice, ...valuesFor(this.value, this.target),
       affected, unassessed: check?.unassessed.length ?? 0,
       variants: check?.variants.map(({values,devices}, i) => ({ values, count: devices.length, majority: i === 0 && !!check.majority })) ?? [],
       impact: this.impact(this.value), changes: policyChanges(original, this.value),
@@ -124,6 +128,7 @@ export class PolicyEditor implements vscode.Disposable {
   private revision = 0;
   private pending = false;
   private captureColumn?: vscode.ViewColumn;
+  private inspect = false;
 
   constructor(private readonly prefix: string, private readonly host: EditorHost) {}
 
@@ -159,7 +164,8 @@ export class PolicyEditor implements vscode.Disposable {
 
   private render() {
     if (!this.draft || !this.panel) return;
-    this.post(this.draft.state(++this.revision));
+    this.post({...this.draft.state(++this.revision), ...(this.inspect && {inspect:true})});
+    this.inspect = false;
   }
 
   private async confirmReset() {
@@ -200,6 +206,7 @@ export class PolicyEditor implements vscode.Disposable {
         if (!await this.confirmReset() || !review.current()) return;
         this.draft = new Draft(review, location);
       }
+      this.inspect = !!location.inspect;
       if (column && column !== this.panel?.viewColumn) this.captureColumn = column;
       if (this.panel) {
         this.panel.reveal(this.panel.viewColumn === column ? vscode.ViewColumn.Beside : undefined);
@@ -264,16 +271,16 @@ export class PolicyEditor implements vscode.Disposable {
       }
       if (message.type === 'preview' || message.type === 'stage') {
         if (!Number.isSafeInteger(message.requestId) || !record(message.input)) return;
-        const {mode, text, noticeMode, hostname, noticeText} = message.input;
+        const {mode, text, noticeMode, hostname, noticeText, enforced} = message.input;
         if (typeof text !== 'string' || (mode !== 'exact' && mode !== 'absent' && mode !== 'clear')) return;
-        const next = editPolicy(draft.value, draft.target, {mode,text,noticeMode,hostname,noticeText});
+        const next = editPolicy(draft.value, draft.target, {mode,text,noticeMode,hostname,noticeText,enforced});
         if (message.type === 'preview') {
           const values = valuesFor(next, draft.target);
           const hierarchy = next.version === 3 ? editHierarchyState(next, draft.target) : undefined;
           // Only echo a template for text the author just supplied. Imported policies carry fingerprints.
           const template = noticeText === true && mode === 'exact' && isNoticeDimension(draft.target.dimension)
             ? noticeTemplate(normaliseNotice(text)!, noticeMode ?? 'exact', hostname?.trim()) : undefined;
-          return this.post({type:'preview', noticeTemplate:template, revision:this.revision, requestId:message.requestId, impact:draft.impact(next), ...(hierarchy && {hierarchy}),
+          return this.post({type:'preview', noticeTemplate:template, revision:this.revision, requestId:message.requestId, impact:draft.impact(next), ...(next.version === 3 && {hierarchy, inspector:deviceInspector(next, draft.target)}),
             values: draft.target.scope === 'group' ? values.override ?? values.platform : values.platform});
         }
         draft.replace(next);
@@ -284,6 +291,34 @@ export class PolicyEditor implements vscode.Disposable {
         const next = editorTarget(snapshot, draft.value, target);
         if (draft.target.vendor !== next.vendor || draft.target.group !== next.group) draft.focusDevice = undefined;
         draft.target = next;
+      } else if (message.type === 'precedence') {
+        if (draft.value.version !== 3 || !['site-wins', 'role-wins'].includes(message.value)) {
+          throw new ConsistencyPolicyError('Choose a supported hierarchy order.');
+        }
+        if (draft.dirty) throw new ConsistencyPolicyError('Stage the current edit first.');
+        const original = draft.review.original;
+        const explicit = message.value === 'site-wins' || (original.version === 3 && original.precedence !== undefined);
+        draft.replace(compileHierarchy({version:3, members:draft.value.members, rules:draft.value.rules,
+          ...(explicit && {precedence:message.value})}));
+      } else if (message.type === 'inheritBelow') {
+        if (draft.value.version !== 3) return this.post({type:'error',message:'Open a hierarchy policy first.'});
+        if (draft.dirty) return this.post({type:'error',message:'Stage the current edit first.'});
+        this.pending = true;
+        const plan = inheritBelow(draft.value, draft.target);
+        const {dimension} = draft.target;
+        const {removed, devices, values} = plan;
+        const value = values.length ? values.slice(0, 3).map(item => displayConsistencyValue(dimension, item)).join(', ')
+          + (values.length > 3 ? ' and ' + (values.length - 3) + ' more' : '') : 'Require absence';
+        const detail = [
+          plan.label + '\n' + consistencyLabels[dimension] + ' · ' + value,
+          `Remove ${removed} narrower override${removed === 1 ? '' : 's'} for this setting. ${devices} inventory device${devices === 1 ? '' : 's'} will inherit the requirement above.`,
+          'Other settings and scopes outside this selection stay unchanged. Review the draft or use Undo before applying.',
+        ].join('\n\n');
+        const action = 'Stage inheritance';
+        const approved = await vscode.window.showWarningMessage('SentriFlow: Remove narrower overrides?', {modal:true, detail}, action);
+        if (!current()) return this.post({type:'stale',message:stale});
+        if (approved !== action) return this.post({type:'info',message:'Draft retained.'});
+        draft.replace(plan.next);
       } else if (message.type === 'undo') {
         const previous = draft.history.pop();
         if (previous) {
@@ -297,7 +332,8 @@ export class PolicyEditor implements vscode.Disposable {
           'SentriFlow: Start a blank policy draft?', {modal:true, detail:'This clears every requirement in the draft, including other settings. The current grouping stays. Files and the review are unchanged until you save or apply.'}, 'New draft');
         if (approved !== 'New draft' || !current()) return this.post({type:'info',message:'Draft retained.'});
         const policy = draft.value;
-        draft.replace(policy.version === 3 ? compileHierarchy({version: 3, members: policy.members, rules: []})
+        draft.replace(policy.version === 3 ? compileHierarchy({version: 3, members: policy.members, rules: [],
+          ...(policy.precedence && {precedence:policy.precedence})})
           : policy.version === 1 ? {...policy, expected: {}} : {...policy, platforms: {}});
       } else if (message.type === 'notice') {
         if (!isNoticeDimension(draft.target.dimension) || !Number.isSafeInteger(message.index)) return;
@@ -320,7 +356,7 @@ export class PolicyEditor implements vscode.Disposable {
         this.pending = true;
         const outcome = await this.host.commit(draft.review,draft.value,draft.target,message.type === 'save',current);
         if (panel !== this.panel) return;
-        if (outcome !== 'applied') return this.post({type:'info',message:outcome === 'saved' ? 'Saved a copy. The current review is unchanged.' : 'Draft retained.'});
+        if (outcome !== 'applied') return this.post({type:'info',message:outcome === 'saved' ? 'Policy saved. The current review is unchanged.' : 'Draft retained.'});
         this.draft = new Draft(this.host.review(draft.target.vendor),draft.target);
       } else return;
       draft.dirty = false;

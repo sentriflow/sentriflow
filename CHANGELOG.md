@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-31
+
+### Added
+
+- Choose whether Site or Role takes priority in a hierarchy. Enforce individual settings without deleting saved exceptions. Inspect the effective policy for a device from the editor or Fleet coverage.
+- Support optional version 3 policy precedence and enforcement in the CLI and assessment reports. Show the winning scope and distinguish overridden rules from rules blocked by enforcement.
+
+### Fixed
+
+- Preserve shared requirements at Site or Role when converting peer groups to a hierarchy. Show the number of settings at each scope before creating the draft. Warn when narrower rules override a setting everywhere and offer to restore inheritance for that setting.
+- Show the setting, observed values and reason behind whole-policy results. Separate missing VTY bindings from unrelated checks and summarize warning categories.
+- Honor confirmed replacement of local policy, inventory and report files. Check the destination before committing the new file.
+- Recognize additional Cisco IOS standard ACL and dual-stack SNMP declarations. Recover supported global endpoints after separated empty line and control-plane sections while retaining uncertain observations for ambiguous syntax.
+
 ## [0.32.0] - 2026-12-31
 
 ### Added

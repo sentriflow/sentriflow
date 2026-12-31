@@ -5,7 +5,7 @@ description: "Review a sample network fleet in VS Code, approve NTP expectations
 
 # From fleet assessment to an enforced policy
 
-Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.25.0 and CLI 0.32.0.
+Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.26.0 and CLI 0.33.0.
 
 ## 1. Open the example fleet
 
@@ -16,7 +16,7 @@ Review six saved configurations, decide which NTP settings to approve, and run t
 Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
 
 ```bash
-npm install -g @sentriflow/cli@0.32.0
+npm install -g @sentriflow/cli@0.33.0
 sentriflow --version
 ```
 
@@ -59,7 +59,7 @@ After applying directory grouping, open **Edit policy…** from the IOS **NTP se
 
 Expand **Policy overview** in each group to check where the NTP requirement comes from. The campus group inherits the platform default. The branch group has its own override.
 
-With both requirements in the draft, the **Whole policy** column in **Fleet impact** shows three matches, two differences, one untargeted device and policy exit `1`. Select the draft difference count and open the campus evidence to confirm which two switches still point to the old server. Select **Review changes…** to check the default and override, then **Save a copy…** to create `reviewed-policy.json` beside `fleet/` and continue below. The optional attachment controls whether the saved policy is used for the current report or remembered for the exact capture selection. [Policy editor workflow](/vscode/consistency/#edit-a-consistency-policy)
+With both requirements in the draft, the **Whole policy** column in **Fleet impact** shows three matches, two differences, one untargeted device and policy exit `1`. Select the draft difference count and open the campus evidence to confirm which two switches still point to the old server. Select **Review changes…** to check the default and override, then **Save as…** to create `reviewed-policy.json` beside `fleet/` and continue below. The optional attachment controls whether the saved policy is used for the current report or remembered for the exact capture selection. [Policy editor workflow](/vscode/consistency/#edit-a-consistency-policy)
 
 Check the policy on its own before scanning.
 
@@ -74,9 +74,11 @@ The sample policy is valid even though two campus devices differ. To see a warni
 Keep the version 2 example for the remaining steps.
 
 1. With the grouped example open, choose **Edit policy… → New hierarchy… → Save inventory template…**. For each capture use its parent folder as the site and enter `access` as the role.
-2. Choose **New hierarchy… → Load inventory…**. Review the assignments, then choose **Keep requirements**. Check that both branch overrides were preserved at Device.
-3. Choose **Site**, select the IOS branch site and set NTP to `192.0.2.20`. Choose **Device**, select each branch switch in turn and choose **Remove override** for its local NTP rule. Both switches should still match and show Site as their NTP source. Changing this Site setting should leave campus switches untouched.
-4. Choose **Review changes… → Save a copy…** and save a new `hierarchy.json` next to `fleet/`. Run the [version 3 checks](/cli/commands/#version-3-policy-hierarchy) with this policy and the same capture root.
+2. Choose **New hierarchy… → Load inventory…**. Review the assignments, then choose **Keep requirements**. Check that the two branch switches share one NTP requirement on the branch access role.
+3. Choose **Site**, select the IOS branch site and set NTP to `192.0.2.20`. Choose **Role**, select the branch access role and choose **Remove override** for its NTP rule. Both switches should still match and show Site as their NTP source. Changing this Site setting should leave campus switches untouched.
+4. Choose **Review changes… → Save as…** and save a new `hierarchy.json` next to `fleet/`. Run the [version 3 checks](/cli/commands/#version-3-policy-hierarchy) with this policy and the same capture root.
+
+To try enforcement on a copy, give the branch access role a different NTP value. In the editor, select **Site**, choose the branch and check **Enforce this setting** for its NTP requirement. Preview a branch switch and open **View effective policy**. Expand the NTP row to find the blocked Role value. Clear enforcement and review the results again. With the default order, the Role value returns. Switching **Policy precedence** to **Site overrides Role** also changes how other settings resolve, so review the whole draft before applying.
 
 ## 4. Export assessment evidence
 
@@ -123,7 +125,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install -g @sentriflow/cli@0.32.0
+      - run: npm install -g @sentriflow/cli@0.33.0
       - name: Enforce reviewed fleet policy
         run: |
           sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \

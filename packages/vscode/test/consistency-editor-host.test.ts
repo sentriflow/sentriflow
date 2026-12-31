@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { RuleEngine } from '@sentriflow/core';
@@ -234,6 +234,40 @@ test('saves a v2 group override, leaves the original attached on save only, and 
   await host.open(false);
   expect(host.state()).toMatchObject({ file: 'remembered.json', platform: [oldNtp], override: [campusNtp], changes: [] });
   expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+});
+
+test.each([false, true])('replaces the attached peer policy and remembers the updated requirements (linked parent %s)', async linked => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  const root = dirname(host.source.fsPath);
+  if (linked) symlinkSync(root, join(root, 'alias'), 'junction');
+  host.output.file = linked ? uri(join(root, 'alias', 'imported.json')) : host.source;
+  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
+  await host.edit('save');
+  expect(host.links.size).toBe(1);
+  expect(host.report().peerFile).toMatchObject({name:'imported.json', scope:'This exact selection'});
+  host.activate();
+  await host.scan();
+  await host.open(false);
+  expect(host.state()).toMatchObject({file:'imported.json', override:[campusNtp], changes:[]});
+});
+
+test('rejects an attachment changed again after replacement but before approval', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  host.output.file = host.source;
+  notification.answer = (_text, actions) => {
+    writeFileSync(host.source.fsPath, JSON.stringify(v1));
+    return actions.find(action => action === 'Remember for this exact selection');
+  };
+  await host.edit('save');
+  expect(host.links.size).toBe(0);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error', message:expect.stringContaining('Policy file changed')});
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v1);
 });
 
 test('ignores old webview revisions and guards invalid drafts and refreshed reviews', async () => {
@@ -571,6 +605,34 @@ test('hierarchy assignments require complete exact labels and exclude conflictin
   expect(() => assignHierarchy([{...capture,profile:{...capture.profile,hostname:'unknown'}}], 'hostname')).toThrow(/site-role-number/);
 });
 
+test('replaces a selected inventory template without modifying the attached peer policy', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  writeFileSync(host.output.file.fsPath, JSON.stringify({devices:[{path:'old.cfg',site:'',role:''}]}));
+  quickPick.answer = items => items.find(item => item.assignment === 'template');
+  await host.edit('hierarchy');
+  const saved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
+  expect(saved.devices).toEqual(expect.arrayContaining(['campus', 'branch'].map(site =>
+    ({path:site + '/capture.cfg', site:'', role:''}))));
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+  expect(host.state().version).toBe(2);
+});
+
+test('an inventory template cannot replace the active policy or another policy file', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  quickPick.answer = items => items.find(item => item.assignment === 'template');
+  for (const file of [host.output.file, host.source]) {
+    host.output.file = file;
+    writeFileSync(file.fsPath, JSON.stringify(v2));
+    await host.edit('hierarchy');
+    expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error', message:expect.stringContaining('cannot replace a policy')});
+    expect(JSON.parse(readFileSync(file.fsPath, 'utf8'))).toEqual(v2);
+  }
+});
+
 test('new hierarchy will not convert a stale attachment or discard its current review', async () => {
   const host = setup(v2);
   await host.scan();
@@ -585,7 +647,7 @@ test('new hierarchy will not convert a stale attachment or discard its current r
   expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error',message:expect.stringMatching(/changed|unavailable/)});
 });
 
-test('new hierarchy preserves vendor settings and group overrides as device exceptions only after confirmation', async () => {
+test('new hierarchy explains and preserves a singleton override as a device exception only after confirmation', async () => {
   const host = setup(v2);
   await host.scan();
   await host.open();
@@ -594,8 +656,16 @@ test('new hierarchy preserves vendor settings and group overrides as device exce
   writeFileSync(file.fsPath, JSON.stringify(inventory));
   patch(fake.window, 'showOpenDialog', async () => [file]);
   quickPick.answer = items => items.find(item => item.assignment === 'inventory');
+  let detail = '';
+  const show = fake.window.showInformationMessage;
+  patch(fake.window, 'showInformationMessage', async (text:string, options:{detail?:string}, ...actions:string[]) => {
+    detail = options?.detail ?? '';
+    return show(text, options, ...actions);
+  });
   notification.answer = () => undefined;
   await host.edit('hierarchy');
+  expect(detail).toContain('Vendor 2 · Site 0 · Role 0 · Device 2');
+  expect(detail).toContain('1 device keeps individual overrides');
   expect(host.state().version).toBe(2);
   expect(host.report().peerFile?.name).toBe('imported.json');
   notification.answer = (_text, actions) => actions.find(action => action === 'Keep requirements');
@@ -610,6 +680,29 @@ test('new hierarchy preserves vendor settings and group overrides as device exce
   expect(saved.rules).toEqual([
     {vendor:'cisco-ios', expected:{ntp:[oldNtp],dns:[]}},
     {vendor:'cisco-ios', site:'branch', role:'access', path:'branch/capture.cfg', expected:{ntp:[branchNtp],syslog:[]}},
+  ]);
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
+});
+
+test('Use repository layout preserves a shared requirement at Role and leaves the source policy intact', async () => {
+  const host = setup(v2);
+  const root = dirname(host.source.fsPath);
+  const sibling = uri(join(root, 'branch', 'capture.conf'));
+  host.captures.push(sibling);
+  writeFileSync(sibling.fsPath, configuration('branch-02', branchNtp));
+  writeFileSync(join(root, '.sentriflow-layout.json'), JSON.stringify({
+    version:1, patterns:['{site}/{role}.*'], groupBy:['site','role'],
+  }));
+  await host.scan();
+  await host.open();
+  quickPick.answer = items => items.find(item => item.assignment === 'layout');
+  notification.answer = (_text, actions) => actions.find(action => action === 'Keep requirements');
+  await host.edit('hierarchy');
+  expect(host.state()).toMatchObject({version:3, pendingHierarchy:true, impact:{after:{matched:2,mismatched:1}}});
+  await host.edit('save');
+  expect(JSON.parse(readFileSync(host.output.file.fsPath, 'utf8')).rules).toEqual([
+    {vendor:'cisco-ios', expected:{ntp:[oldNtp],dns:[]}},
+    {vendor:'cisco-ios', site:'branch', role:'capture', expected:{ntp:[branchNtp],syslog:[]}},
   ]);
   expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v2);
 });
@@ -780,4 +873,150 @@ test('only real peer evidence lines are navigable for a capture outside the poli
   expect(host.reveal).toHaveLength(0);
   await reportAction(host,'open',{deviceId:'branch/capture.cfg',line:3});
   expect(host.reveal).toHaveLength(1);
+});
+
+test('a shadowed Site syslog requirement can explicitly replace narrower rules, undo, apply and refresh', async () => {
+  const host = setup();
+  const site = {vendor:'cisco-ios', site:'east'};
+  const role = {...site, role:'access'};
+  const members = hierarchy.members.map(({path}) => ({...role, path}));
+  const imported = {version:3, members, rules:[
+    {...role, expected:{syslog:[], dns:[]}},
+    {...members[1], expected:{syslog:['192.0.2.31']}},
+  ]};
+  writeFileSync(host.source.fsPath, JSON.stringify(imported));
+  writeFileSync(host.captures[1]!.fsPath, configuration('branch-01', branchNtp)
+    .replace('interface', 'logging host 192.0.2.31\ninterface'));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy', 'Apply hierarchy'].includes(action));
+  await host.scan();
+  await host.open();
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'site', dimension:'syslog'}});
+  await host.stage('1.1.1.1');
+  await host.edit('apply');
+  await host.command('refreshConsistency');
+  expect(host.report().fleet).toMatchObject({matched:2, mismatched:0});
+  await host.edit('reload');
+  const shadowed = host.state();
+  expect(shadowed.hierarchy).toMatchObject({declared:['1.1.1.1'], overridden:2, affected:0});
+  expect(shadowed.impact.settingAfter).toMatchObject({matched:2, mismatched:0});
+  let detail = '';
+  let confirm = false;
+  patch(fake.window, 'showWarningMessage', async (_message:string, options:{detail:string}, ...actions:string[]) => {
+    detail = options.detail;
+    return confirm ? actions.find(action => action === 'Stage inheritance') : undefined;
+  });
+  await host.edit('inheritBelow', {revision:shadowed.revision - 1});
+  await host.edit('dirty', {dirty:true});
+  await host.edit('inheritBelow');
+  expect(detail).toBe('');
+  await host.edit('dirty', {dirty:false});
+  await host.edit('inheritBelow');
+  expect(detail).toContain('Site · Cisco IOS / IOS XE · east');
+  expect(detail).toContain('Syslog destinations');
+  expect(detail).toContain('1.1.1.1');
+  expect(detail).toContain('2 narrower overrides');
+  expect(detail).toContain('2 inventory devices');
+  expect(host.state()).toEqual(shadowed);
+  confirm = true;
+  await host.edit('inheritBelow');
+  expect(host.state().hierarchy).toMatchObject({declared:['1.1.1.1'], overridden:0, affected:2, source:'site'});
+  expect(host.state().impact.after).toMatchObject({matched:0, mismatched:2});
+  expect(host.report().fleet).toMatchObject({matched:2, mismatched:0});
+  await host.edit('undo');
+  expect(host.state().hierarchy).toEqual(shadowed.hierarchy);
+  expect(host.state().impact.after).toEqual(shadowed.impact.after);
+  await host.edit('inheritBelow');
+  await host.edit('apply');
+  expect(host.report().fleet).toMatchObject({matched:0, mismatched:2});
+  await host.command('refreshConsistency');
+  expect(host.report().fleet).toMatchObject({matched:0, mismatched:2});
+  expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(imported);
+});
+
+test('a confirmed inheritance request cannot mutate the draft after a concurrent refresh', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy'].includes(action));
+  await host.scan();
+  await host.open();
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'global', dimension:'ntp'}});
+  const previous = host.state();
+  patch(fake.window, 'showWarningMessage', async () => {
+    await host.command('refreshConsistency');
+    return 'Stage inheritance';
+  });
+  await host.edit('inheritBelow');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'stale'});
+  expect(host.state()).toEqual(previous);
+  expect(host.report().fleet).toMatchObject({matched:1, mismatched:1});
+});
+
+test('Site vs Role precedence, enforcement, inspector, save and refresh use one device policy', async () => {
+  const host = setup();
+  const site = {vendor:'cisco-ios', site:'east'};
+  const role = {...site, role:'access'};
+  const members = hierarchy.members.map(({path}) => ({...role, path}));
+  const original = {version:3, members, rules:[
+    {...site, expected:{syslog:['1.1.1.1']}},
+    {...role, expected:{syslog:[]}},
+    {...members[1], expected:{syslog:[]}},
+  ]};
+  writeFileSync(host.source.fsPath, JSON.stringify(original));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy','Remember for this exact selection'].includes(action));
+  await host.scan();
+  await host.open();
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'site', dimension:'syslog'}});
+  const initial = host.state();
+  expect(initial.impact.settingAfter.matched).toBe(2);
+  await host.edit('precedence', {value:'unknown'});
+  await host.edit('precedence', {revision:initial.revision - 1, value:'site-wins'});
+  expect(host.state()).toEqual(initial);
+  await host.edit('precedence', {value:'site-wins'});
+  expect(host.state()).toMatchObject({impact:{settingAfter:{mismatched:1}}, changes:[{precedence:{before:'role-wins',after:'site-wins'}}]});
+  await host.edit('undo');
+  expect(host.state().changes).toHaveLength(0);
+  await host.edit('precedence', {value:'site-wins'});
+  const input = {mode:'exact', text:'1.1.1.1', enforced:true};
+  await host.edit('preview', {requestId:12, input});
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'preview', impact:{settingAfter:{mismatched:2}},
+    inspector:{settings:{syslog:{enforced:true, scope:'site'}}}});
+  await host.edit('stage', {requestId:13, input});
+  expect(host.state().changes[1]).toMatchObject({dimension:'syslog', afterEnforced:true});
+  expect(host.report().fleet).toMatchObject({matched:2});
+  await host.edit('save');
+  const saved = JSON.parse(readFileSync(host.output.file.fsPath,'utf8'));
+  expect(saved).toEqual({...original, precedence:'site-wins',
+    rules:[{...original.rules[0], enforced:['syslog']}, ...original.rules.slice(1)]});
+  await host.command('refreshConsistency');
+  expect(host.report().fleet).toMatchObject({mismatched:2});
+  await host.edit('reload');
+  const {revision, expectationsRevision} = host.report();
+  const inspect = {type:'inspectPolicy', vendor:'cisco-ios', dimension:'syslog', revision, expectationsRevision};
+  const prior = host.state();
+  await host.reportPanel().receive({...inspect, group:'unlisted.cfg'});
+  expect(host.state()).toEqual(prior);
+  await host.reportPanel().receive({...inspect, group:members[1]!.path});
+  expect(host.state()).toMatchObject({inspect:true, target:{hierarchyScope:'device'}, inspector:{
+    path:members[1]!.path, settings:{syslog:{scope:'site', enforced:true,
+      other:[{scope:'role',blocked:false},{scope:'device',blocked:true}]}}}});
+  await host.edit('target', {target:{...host.state().target, hierarchyScope:'site'}});
+  await host.edit('stage', {requestId:14, input:{...input, enforced:false}});
+  expect(host.state().impact.settingAfter).toMatchObject({mismatched:1,matched:1});
+  await host.edit('precedence',{value:'role-wins'});
+  await host.edit('apply');
+  expect(host.report().fleet).toMatchObject({matched:2});
+  expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8'))).toEqual(saved);
+});
+
+test('switching back to implicit precedence keeps saved version 3 policies compatible', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply hierarchy','Apply policy'].includes(action));
+  await host.scan();
+  await host.open();
+  await host.edit('precedence', {value:'site-wins'});
+  await host.edit('precedence', {value:'role-wins'});
+  expect(host.state().changes).toHaveLength(0);
+  await host.edit('save');
+  expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8'))).toEqual(hierarchy);
 });
