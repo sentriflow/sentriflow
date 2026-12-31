@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
-  analyzePeerPolicy, assertValidPolicy, buildPolicyImpact, compileHierarchy, consistencyVendors,
+  analyzePeerPolicy, assertValidPolicy, buildPolicyImpact, compileHierarchy, consistencyDimensions, consistencyVendors,
   effectivePeerExpected, evaluatePeerPolicy, getPolicyImpactEvidence, hierarchyLayers, hierarchySelector,
   parsePeerPolicy, parsePolicyDocument, serializePolicyDocument, validatePolicy,
   type ConsistencyDevice, type ConsistencyVendor, type HierarchyMember, type HierarchyPolicy,
@@ -139,4 +139,59 @@ test('tuple selectors keep delimiter-bearing labels and long nested paths separa
   const report = analyzePeerPolicy([capture(first), capture(second, ['192.0.2.2'])], policy);
   expect(report.groups.map(group => group.group)).toEqual([second.path, first.path]);
   expect(evaluatePeerPolicy(report, policy).status).toBe('pass');
+});
+
+test('site syslog is inactive only while every member has a narrower requirement, including explicit absence', () => {
+  const other = {...ios, path:'campus/two.cfg'};
+  const branch = {...ios, site:'Branch', path:'branch/three.cfg'};
+  const members = [ios, other, branch];
+  const devices = members.map(member => {
+    const device = capture(member);
+    device.profile!.syslog = {values:[], lines:[]};
+    return device;
+  });
+  const defaults = {expected:{syslog:[]}};
+  const site = {vendor:ios.vendor, site:ios.site, expected:{syslog:['1.1.1.1']}};
+  const role = {...site, role:ios.role, expected:{syslog:[]}};
+  const check = (rules: HierarchyPolicy['rules']) => {
+    const policy = compileHierarchy({version:3, members, rules});
+    const report = analyzePeerPolicy(devices, policy);
+    const result = evaluatePeerPolicy(report, policy);
+    const warnings = validatePolicy(policy).filter(d => d.code === 'fully-overridden');
+    return {warnings, result, impact:buildPolicyImpact(report, result)};
+  };
+  const shadowed = check([defaults, site, role]);
+  expect(shadowed.warnings).toMatchObject([{hierarchyScope:'site', site:'Campus', dimension:'syslog', message:expect.stringContaining('0 of 2')}]);
+  expect(shadowed.warnings[0]?.group).toBeUndefined();
+  expect(shadowed.impact.matched).toBe(3);
+  const partial = check([defaults, site, {...ios, expected:{syslog:[]}}]);
+  expect(partial.warnings).toEqual([]);
+  expect(partial.impact.mismatched).toBe(1);
+  const enforced = check([defaults, site]);
+  expect(enforced.impact).toMatchObject({matched:1, mismatched:2, exitCode:1});
+  expect(enforced.result.mismatches.every(m => m.dimension === 'syslog' && m.hierarchyScope === 'site')).toBe(true);
+});
+
+test('the global rule stays effective when another platform inherits it', () => {
+  const members = [ios, {...ios, vendor:'arista-eos', path:'campus/other.cfg'}];
+  const rules = [{expected:{syslog:['1.1.1.1']}}, {vendor:ios.vendor, expected:{syslog:[]}}];
+  expect(validatePolicy(compileHierarchy({version:3, members, rules}))).toEqual([]);
+  const all = [...rules, {vendor:'arista-eos', expected:{syslog:[]}}];
+  expect(validatePolicy(compileHierarchy({version:3, members, rules:all}))).toMatchObject([
+    {hierarchyScope:'global', code:'fully-overridden', message:expect.stringContaining('0 of 2')},
+  ]);
+});
+
+test('every supported setting can be fully overridden independently on all six platforms', () => {
+  for (const vendor of Object.keys(consistencyVendors) as ConsistencyVendor[]) {
+    const member = {...ios, vendor};
+    const dimensions = consistencyDimensions(vendor);
+    const expected = Object.fromEntries(dimensions.map(key => [key, []]));
+    const policy = compileHierarchy({version:3, members:[member], rules:[
+      {vendor, site:member.site, expected}, {...member, expected},
+    ]});
+    const hidden = validatePolicy(policy).filter(issue => issue.code === 'fully-overridden');
+    expect(hidden.every(issue => issue.site === member.site && issue.vendor === vendor && issue.hierarchyScope === 'site')).toBe(true);
+    expect(hidden.map(issue => issue.dimension).sort()).toEqual([...dimensions].sort());
+  }
 });

@@ -315,6 +315,7 @@ describe('assessment report save', () => {
     disposeState();
     select('Internal', 'Excel');
     output = uri(join(directory, 'assessment.xlsx'));
+    writeFileSync(output.fsPath, 'previous workbook');
     await saveAssessmentReport(snapshot);
     expect(readFileSync(output.fsPath).subarray(0, 4)).toEqual(Buffer.from([80, 75, 3, 4]));
     expect(messages.at(-1)?.text).toMatch(/report saved/i);
@@ -333,11 +334,16 @@ describe('assessment report save', () => {
     expect(messages.at(-1)?.text).toStartWith('SentriFlow: Cannot build the assessment report. Invalid report result.');
   });
 
-  test('refuses an existing destination without changing it', async () => {
-    writeFileSync(output.fsPath, 'keep this file');
+  test('replaces only the selected destination and never the active configuration', async () => {
+    writeFileSync(output.fsPath, 'old report');
     await saveAssessmentReport(snapshot);
-    expect(readFileSync(output.fsPath, 'utf8')).toBe('keep this file');
-    expect(messages.at(-1)?.text).toMatch(/already exists/i);
+    expect(readFileSync(output.fsPath, 'utf8')).toContain('state-at-scan.cfg');
+    expect(messages.at(-1)?.text).toMatch(/report saved/i);
+    activeDocument().uri = output;
+    writeFileSync(output.fsPath, CONFIG);
+    await cmdGenerateAssessmentReport();
+    expect(readFileSync(output.fsPath, 'utf8')).toBe(CONFIG);
+    expect(messages.at(-1)?.text).toMatch(/scan input/i);
     expect(openedExternal).toHaveLength(0);
   });
 

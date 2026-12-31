@@ -1,4 +1,16 @@
+import { hierarchyOrder, type HierarchyPolicy } from '../../core/src/consistency/hierarchy';
 import type { PolicyImpact } from '../../core/src/consistency/impact';
+
+export const hierarchyLabels = { global: 'Global', vendor: 'Vendor', site: 'Site', role: 'Role', device: 'Device' } as const;
+
+export function hierarchyOrderLabel(policy: HierarchyPolicy): string {
+  return hierarchyOrder(policy).map(scope => hierarchyLabels[scope]).join(' → ');
+}
+
+/** Keep the existing output shape for policies without explicit precedence or enforcement. */
+export function hasHierarchyControls(policy: HierarchyPolicy): boolean {
+  return policy.precedence !== undefined || policy.rules.some(rule => rule.enforced?.length);
+}
 
 /** Keep excluded captures out of the unchecked bucket, including unrelated extra files. */
 export interface HierarchyCoverage {

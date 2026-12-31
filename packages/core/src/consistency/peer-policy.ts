@@ -3,7 +3,7 @@ import {
   groupPeers, groupingMethods, validGroupLabel, validHostnamePattern, validMemberPath,
   type GroupingMethod, type PeerGrouping, type PeerMember,
 } from './grouping';
-import { compileHierarchy, hierarchyLayerResolver, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
+import { compileHierarchy, hierarchyLayerResolver, resolveHierarchySettings, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
 import { noticeModeFor } from './notices';
 import {
   ConsistencyPolicyError, evaluateConsistencyPolicy, isRecord, parseExpected, parsePlatformDocument,
@@ -25,8 +25,8 @@ export type PeerPolicy = ({ version: 2 } | HierarchyPolicy) & {
 
 export type PeerPolicyResult = PeerPolicy & {
   status: ConsistencyPolicyResult['status'];
-  mismatches: (ConsistencyPolicyMismatch & { vendor: ConsistencyVendor; hierarchyScope?: HierarchyScope })[];
-  unassessed: (ConsistencyPolicyUnassessed & { vendor?: string; hierarchyScope?: HierarchyScope })[];
+  mismatches: (ConsistencyPolicyMismatch & { vendor: ConsistencyVendor; hierarchyScope?: HierarchyScope; enforced?: true })[];
+  unassessed: (ConsistencyPolicyUnassessed & { vendor?: string; hierarchyScope?: HierarchyScope; enforced?: true })[];
 };
 
 function hasOnly(input: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -155,8 +155,8 @@ export function parsePolicyDocument(json: string): ConsistencyPolicy | PeerPolic
 
 export function serializePolicyDocument(document: ConsistencyPolicy | PeerPolicy, space?: number): string {
   if (document.version === 3) {
-    const { version, members, rules } = document;
-    return JSON.stringify({ version, members, rules }, null, space);
+    const { version, precedence, members, rules } = document;
+    return JSON.stringify({ version, precedence, members, rules }, null, space);
   }
   return JSON.stringify(document, null, space);
 }
@@ -248,10 +248,10 @@ export function evaluatePeerPolicy(report: ConsistencyReport, policy: PeerPolicy
     const expected = effectivePeerExpected(policy, vendor, group.group);
     if (!Object.keys(expected).length) continue;
     const result = evaluateConsistencyPolicy({ groups: [group], excluded: [] }, { version: 1, vendor, expected });
-    const layers = member && resolveLayers?.(member);
+    const settings = member && resolveLayers && resolveHierarchySettings(resolveLayers(member));
     const provenance = (dimension?: ConsistencyPolicyMismatch['dimension']) => {
-      const layer = dimension && layers?.findLast(({ expected }) => Object.hasOwn(expected, dimension));
-      return layer ? { hierarchyScope: layer.scope } : {};
+      const winner = dimension && settings?.[dimension];
+      return winner ? { hierarchyScope: winner.scope, ...(winner.enforced && { enforced: true as const }) } : {};
     };
     for (const entry of result.mismatches) mismatches.push({ ...entry, vendor, ...provenance(entry.dimension) });
     for (const entry of result.unassessed) unassessed.push({ ...entry, vendor, ...provenance(entry.dimension) });

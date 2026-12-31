@@ -70,6 +70,8 @@ export function parseRepositoryLayout(input: unknown): RepositoryLayout {
         }
         fields.add(field);
         names.add(field);
+      } else if (part.includes('}{')) {
+        throw new ConsistencyPolicyError(`Layout pattern ${index + 1}, segment ${i + 1} has adjacent fields. Use one field per folder, for example {site}/{role}/{device}.*.`);
       } else if (!skip && /[{}*?]/.test(part)) {
         throw new ConsistencyPolicyError(`Layout pattern ${index + 1}, segment ${i + 1} must be literal text, *, {field} or a filename like {device}.*.`);
       }

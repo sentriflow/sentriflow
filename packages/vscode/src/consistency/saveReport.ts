@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import * as vscode from 'vscode';
-import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
+import { saveSelectedFile } from '../utils/saveSelectedFile';
+import { isLocalReportFile, ReportWriteError } from '../utils/writeReport';
 import { consistencyVendors, isConsistencyVendor, type ConsistencyPolicy, type ConsistencyVendor, type PeerPolicy } from '@sentriflow/core';
 import { buildFleetReport } from '../../../reports/src/fleet';
 import { ExcelLimitError } from '../../../reports/src/xlsx-ooxml';
@@ -167,14 +168,13 @@ export async function saveConsistencyReport(
     if (extname(path).toLowerCase() !== `.${format.extension}`) {
       throw new ExportError(`Use the .${format.extension} extension for this report.`);
     }
-    const content = renderReport(snapshot, expectedByVendor, scope.scope, audience.audience, format.extension === 'xlsx', peerPolicy);
-    await writeReport(path, content, validate);
+    await saveSelectedFile(destination, () =>
+      renderReport(snapshot, expectedByVendor, scope.scope, audience.audience, format.extension === 'xlsx', peerPolicy),
+      validate, snapshot);
     void vscode.window.showInformationMessage(`SentriFlow: ${scope.label} saved as ${format.label} (${audience.label}).`);
   } catch (error) {
     const message = error instanceof ExportError ? error.message
-      : error instanceof ReportWriteError ? (error.reason === 'exists'
-        ? 'That file already exists. Choose a new filename for the report.'
-        : 'Could not remove the incomplete report. Check the selected destination.')
+      : error instanceof ReportWriteError ? error.message
       : error instanceof ExcelLimitError ? error.message + ' Choose HTML for the complete report.'
       : 'Could not save the report. Choose a new filename in a writable folder.';
     void vscode.window.showWarningMessage(`SentriFlow: ${message}`);

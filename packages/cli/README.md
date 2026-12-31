@@ -65,7 +65,7 @@ cat router.conf | sentriflow -
 ```
 Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator, version 0.32.0
+SentriFlow Network Configuration Validator, version 0.33.0
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
@@ -86,8 +86,8 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 
 <!-- rule-sample:start -->
 ```
-SentriFlow CLI    0.32.0
-@sentriflow/core  0.32.0
+SentriFlow CLI    0.33.0
+@sentriflow/core  0.33.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -247,7 +247,7 @@ sentriflow -D ./fleet -R --consistency-policy ./policies/fleet.json -f json
 
 You can supply `--peer-group-by` alongside a version 2 policy when the method matches the policy. Use `"platforms": {}` to save a grouping without settings.
 
-Version 3 policies declare capture paths and inherit settings through **Global → Vendor → Site → Role → Device**. Each rule selects a level by supplying consecutive fields in that order. The closest rule that defines a setting supplies its entire expected set. An empty array expects no explicit setting and overrides an inherited set. A global setting must be supported by every vendor listed in the policy.
+Version 3 policies declare capture paths and by default inherit settings through **Global → Vendor → Site → Role → Device**. Each rule selects a level by supplying consecutive fields in that order. Each later declaration replaces the entire inherited set unless an earlier level enforces it. An empty array expects no explicit setting and overrides an inherited set. A global setting must be supported by every vendor listed in the policy.
 
 ```json
 {
@@ -267,6 +267,14 @@ Version 3 policies declare capture paths and inherit settings through **Global �
 Use paths relative to the directory passed to `-D`. Missing members, unexpected captures and vendor mismatches leave policy coverage incomplete, including when `rules` is empty. The policy supplies its own membership. An optional `--inventory` may add device IDs and freshness information when it lists the same paths and any supplied site and role agree. If you supply `--peer-group-by`, its value must be `inventory`.
 
 For a version 3 policy, the human summary separates advisory platform comparisons from device requirements. In JSON, check `policyImpact.devices` and `policyImpact.untargeted` alongside the exit code. If one switch has a DNS rule and 403 have none, a matching result covers one device. With no requirements, membership alone can pass. Unchecked devices do not count as matches. Missing captures are separate coverage gaps.
+
+Choose `"precedence": "site-wins"` at the top level to evaluate Global → Vendor → Role → Site → Device. The default is `"role-wins"`. Grouping and membership stay fixed. A Role selector still includes both `vendor` and `site`. Device exceptions take priority in either order unless an earlier rule enforces the setting.
+
+Add `"enforced": ["syslog"]` to a Global, Vendor, Site or Role rule that declares `expected.syslog`. The first enforced declaration wins for that setting. Later declarations stay in the policy and can become active again when enforcement is removed. An empty expected set can also be enforced. Supply a nonempty list of unique setting keys from the same rule, or omit `enforced` entirely.
+
+The `precedence` and `enforced` fields require CLI and core 0.33.0 or later and SentriFlow for VS Code 0.26.0 or later. Older readers reject these fields. Before enabling them, update CI and run `sentriflow --validate-policy ./policy.json` before scanning.
+
+With these controls in use, JSON includes `consistencyPolicy.hierarchyOrder` and `precedence`. Each effective check records `enforced`, `overriddenScopes` and `blockedScopes`. The authored rules can contain sensitive values, including inactive exceptions. Keep the JSON private.
 
 Human output and saved fleet reports show where each effective expectation came from. For scripts, `consistencyPolicy.checks` lists the effective expectations with `vendor`, `path`, `dimension`, `expected` and `hierarchyScope` (`global`, `vendor`, `site`, `role` or `device`). Source scope also appears on setting-level enforcement findings. Anonymised fleet exports show scope labels and alias member identifiers and setting values.
 

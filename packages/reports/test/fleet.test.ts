@@ -333,6 +333,45 @@ test('version 3 XLSX and HTML show the winning scope for present and absent memb
   }
 });
 
+test('controlled hierarchy exports show order and enforcement without leaking blocked or superseded values', () => {
+  const vendor = 'cisco-ios';
+  const site = 'PRIVATE-SITE';
+  const role = 'PRIVATE-ROLE';
+  const path = 'PRIVATE-SITE/device.cfg';
+  const policy = parsePeerPolicy(JSON.stringify({
+    version: 3, precedence: 'site-wins', members: [{ vendor, site, role, path }, { vendor, site, role, path: 'PRIVATE-ABSENT.cfg' }],
+    rules: [
+      { vendor, site, role, expected: { ntp: ['192.0.2.98'], dns: ['192.0.2.97'] } },
+      { vendor, site, expected: { ntp: ['192.0.2.11'], dns: [] }, enforced: ['dns'] },
+      { vendor, site, role, path, expected: { dns: ['192.0.2.99'] } },
+    ],
+  }));
+  const report = analyzePeerPolicy([{ ...peer('PRIVATE-HOST', true), path }], policy);
+  for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+    const fleet = buildFleetReport({ report, peerPolicy: policy, audience, layoutExcluded: 7 });
+    expect(fleet.mismatchDevices).toBe(0);
+    expect(fleet.summary).toEqual(expect.arrayContaining([
+      expect.objectContaining({ devices: 1, setting: 'DNS servers', expectationSource: 'Site', enforced: true, matches: 1 }),
+      expect.objectContaining({ devices: 0, setting: 'DNS servers', expectationSource: 'Site', enforced: true, matches: 0 }),
+      expect.objectContaining({ devices: 1, setting: 'NTP servers', expectationSource: 'Site', matches: 1 }),
+    ]));
+    const html = renderFleetHtml(fleet);
+    const workbook = unzipSync(renderFleetXlsx(fleet));
+    const sheet = strFromU8(workbook['xl/worksheets/sheet1.xml']!);
+    expect(sheet).toContain('ySplit="12"');
+    expect(sheet).toContain('autoFilter ref="A12:');
+    expect(sheet).toContain('>Enforced<');
+    expect(sheet).toContain('>Yes<');
+    expect(sheet).toContain('>No<');
+    expect(html).toContain('Site · Enforced');
+    for (const artifact of [html, Object.values(workbook).map(item => strFromU8(item)).join(' ')]) {
+      expect(artifact).toContain('Global → Vendor → Role → Site → Device');
+      expect(artifact).not.toMatch(/192\.0\.2\.9[789]/);
+      if (audience !== 'internal') expect(artifact).not.toMatch(/PRIVATE-|192\.0\.2|SENSITIVE/);
+    }
+  }
+});
+
 test('version 3 fleet reports preserve membership coverage without setting expectations', () => {
   const path = 'member.cfg';
   const policy = parsePeerPolicy(JSON.stringify({

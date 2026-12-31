@@ -1,5 +1,5 @@
 import { fortiosEndpointLimits } from './fortios';
-import { hierarchyLayerResolver, hierarchySelector, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
+import { hierarchyLayerResolver, hierarchySelector, resolveHierarchySettings, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
 import { noticeModeFor } from './notices';
 import { effectivePeerExpected, type PeerPolicy } from './peer-policy';
 import { checkPolicyRow, ConsistencyPolicyError, parseExpected, PolicyScopeConflict, sameConsistencyValues, type ConsistencyPolicy } from './policy';
@@ -15,6 +15,8 @@ export interface PolicyDiagnostic {
   message: string;
   vendor?: ConsistencyVendor;
   group?: string;
+  site?: string;
+  role?: string;
   dimension?: ConsistencyDimension;
   hierarchyScope?: HierarchyScope;
   /** Affected peer group inherits this requirement from its platform default. */
@@ -99,9 +101,7 @@ function validateSettings(
     const inherited = defaults?.[dimension];
     if (inherited && sameConsistencyValues(inherited, values)) {
       out.push({ ...field, severity: 'warning', code: 'redundant-override',
-        message: scope.hierarchyScope
-          ? 'This override matches the inherited requirement. Remove it to inherit future changes.'
-          : 'This override matches the platform default. Remove it to inherit future changes.' });
+        message: 'This override matches the platform default. Remove it to inherit future changes.' });
     }
     if (vendor === 'fortinet-fortigate') {
       const warning = fortiosAdvisory(dimension, values);
@@ -109,6 +109,11 @@ function validateSettings(
     }
   }
 
+  if (!scope.hierarchyScope) validateRouterOS(out, scope, settings, defaults);
+}
+
+function validateRouterOS(out: PolicyDiagnostic[], scope: Scope, settings: Expected, defaults?: Expected): void {
+  const { vendor } = scope;
   // RouterOS derives both settings from use-radius. Check the effective values, including
   // inherited ones, only in scopes that declare at least one of the two settings.
   if (vendor !== 'mikrotik-routeros' || (!settings.aaaAuthentication && !settings.aaaAuthorization)) return;
@@ -178,24 +183,73 @@ function validateCoverage(
   }
 }
 
+interface DeclarationReach {
+  target: Pick<PolicyDiagnostic, 'vendor' | 'site' | 'role' | 'group' | 'hierarchyScope' | 'dimension'>;
+  first: Scope;
+  members: number;
+  effective: number;
+  blocked: number;
+  enforcedBy?: HierarchyScope;
+  redundant: boolean;
+}
+
 function validateHierarchy(
   out: PolicyDiagnostic[], document: HierarchyPolicy, report?: ConsistencyReport,
 ): void {
   const resolve = hierarchyLayerResolver(document);
   const groups = new Map(report?.groups.map(group => [JSON.stringify([group.vendor, group.group]), group]));
   const checked = new Set<string>();
+  const contexts = new Set<string>();
+  // Count the inventory independently of the captures. With Site evaluated
+  // after Role, the same declaration can inherit different values or locks.
+  const declarations = new Map<string, DeclarationReach>();
   for (const member of document.members) {
     const { vendor, path: group } = member;
+    const layers = resolve(member);
+    const winners = resolveHierarchySettings(layers);
     const expected: Expected = {};
     const origins = new Map<ConsistencyDimension, HierarchyScope>();
-    for (const { scope: hierarchyScope, expected: settings } of resolve(member)) {
-      if (!Object.keys(settings).length) continue;
-      const selector = JSON.stringify([vendor, hierarchySelector(member, hierarchyScope)]);
+    for (const { scope: hierarchyScope, expected: settings, enforced, blocked } of layers) {
+      const authored = blocked ? { ...settings, ...blocked } : settings;
+      const keys = Object.keys(authored) as ConsistencyDimension[];
+      if (!keys.length) continue;
+      const target = hierarchySelector(member, hierarchyScope);
+      const path = JSON.stringify(target);
+      const selector = vendor + path;
+      const scope = { vendor, group, hierarchyScope };
       if (!checked.has(selector)) {
         checked.add(selector);
-        validateSettings(out, { vendor, group, hierarchyScope }, settings, expected);
+        // Check every authored value even if inactive. Inter-setting checks
+        // below use only the eligible settings in each distinct context.
+        validateSettings(out, scope, authored);
       }
-      for (const key of Object.keys(settings) as ConsistencyDimension[]) origins.set(key, hierarchyScope);
+      if (vendor === 'mikrotik-routeros') {
+        const context = hierarchyScope === 'site' && document.precedence === 'site-wins'
+          ? JSON.stringify([selector, member.role]) : selector;
+        if (!contexts.has(context)) {
+          contexts.add(context);
+          validateRouterOS(out, scope, settings, expected);
+        }
+      }
+      for (const dimension of keys) {
+        const id = path + dimension;
+        const declaration: DeclarationReach = declarations.get(id) ?? {
+          target: { ...(target.path ? { vendor, group } : target), hierarchyScope, dimension },
+          first: scope, members: 0, effective: 0, blocked: 0, redundant: true,
+        };
+        declaration.members++;
+        const winner = winners[dimension]!;
+        if (winner.scope === hierarchyScope) declaration.effective++;
+        if (blocked?.[dimension]) {
+          declaration.blocked++;
+          declaration.enforcedBy = winner.scope;
+        }
+        const inherited = expected[dimension];
+        if (!inherited || blocked?.[dimension] || enforced?.includes(dimension) ||
+            !sameConsistencyValues(inherited, authored[dimension]!)) declaration.redundant = false;
+        declarations.set(id, declaration);
+        origins.set(dimension, winner.scope);
+      }
       Object.assign(expected, settings);
     }
     if (!report) continue;
@@ -203,6 +257,23 @@ function validateHierarchy(
     if (source?.devices === 1) validateCoverage(out, vendor, source, expected, undefined, origins);
     else out.push({ vendor, group, hierarchyScope: 'device', severity: 'warning', code: 'no-target-group',
       message: 'No eligible capture matches this hierarchy member. Check the selection and capture metadata.' });
+  }
+  for (const { redundant, first, target } of declarations.values()) {
+    if (redundant) out.push({ ...first, dimension: target.dimension, code: 'redundant-override', severity: 'warning',
+      message: 'This override matches the inherited requirement. Remove it to inherit future changes.' });
+  }
+  for (const { target, members, effective, blocked, enforcedBy } of declarations.values()) {
+    const devices = members === 1 ? 'device' : 'devices';
+    if (enforcedBy) {
+      const label = enforcedBy[0]!.toUpperCase() + enforcedBy.slice(1);
+      out.push({ ...target, code: 'enforced-override', severity: 'warning',
+        message: `${label} enforces this setting for ${blocked} of ${members} inventory ${devices}. ` +
+          `This saved requirement applies to ${effective} of ${members}. Review the enforcing rule to change it.` });
+    } else if (!effective) {
+      out.push({ ...target, code: 'fully-overridden', severity: 'warning',
+        message: `This requirement applies to 0 of ${members} inventory ${devices}. ` +
+          'Later rules take precedence. Review their overrides to enable inheritance.' });
+    }
   }
 }
 

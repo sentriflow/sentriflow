@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import { MAX_CONFIG_SIZE, serializePolicyDocument, ConsistencyPolicyError, consistencyVendors, type ConsistencyPolicy, type PeerPolicy } from '@sentriflow/core';
 import type { ConsistencySnapshot } from '../commands/checkConsistency';
-import { isLocalReportFile, ReportWriteError, writeReport } from '../utils/writeReport';
+import { saveSelectedFile } from '../utils/saveSelectedFile';
+import { isLocalReportFile, ReportWriteError } from '../utils/writeReport';
 import { requirePolicyFiles } from './policyImport';
 
 export async function savePolicy(
@@ -33,14 +34,14 @@ export async function savePolicy(
       void vscode.window.showWarningMessage('SentriFlow: Choose a local JSON file for your policy.');
       return;
     }
-    await verify();
-    await writeReport(target.fsPath, json, validate);
+    await saveSelectedFile(target, async () => {
+      await verify();
+      return json;
+    }, validate, snapshot);
     return { file: target, json };
   } catch (error) {
     const reason = error instanceof ConsistencyPolicyError ? error.message
-      : error instanceof ReportWriteError ? (error.reason === 'exists'
-        ? 'That file already exists. Choose a new filename for the policy.'
-        : 'Could not remove the incomplete policy. Check the selected destination.')
+      : error instanceof ReportWriteError ? error.message
       : 'Could not save the policy. Check the selected destination.';
     void vscode.window.showErrorMessage(`SentriFlow: ${reason}`);
   }

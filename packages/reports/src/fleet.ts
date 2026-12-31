@@ -1,12 +1,15 @@
 import { compareConsistencyCheck, consistencySetKey, type ConsistencyPolicy } from '../../core/src/consistency/policy';
 import type { GroupingMethod } from '../../core/src/consistency/grouping';
 import { effectivePeerExpected, evaluatePeerPolicy, type PeerPolicy } from '../../core/src/consistency/peer-policy';
-import { hierarchyLayerResolver, type HierarchyScope, type hierarchyLayers } from '../../core/src/consistency/hierarchy';
+import { hierarchyLayerResolver, resolveHierarchySettings, type HierarchyScope } from '../../core/src/consistency/hierarchy';
 import { displayConsistencyValue } from '../../core/src/consistency/notices';
 import { randomInt } from 'node:crypto';
 import { implicitAccessSetting, consistencyLabels, isConsistencyVendor, type ConsistencyVendor, type ConsistencyReport, type ConsistencyDimension } from '../../core/src/consistency/types';
 import { buildPolicyImpact } from '../../core/src/consistency/impact';
-import { hierarchyCoverage, hierarchyCoverageNote, hierarchyPassLabel, type HierarchyCoverage } from './hierarchy-coverage';
+import {
+  hasHierarchyControls, hierarchyCoverage, hierarchyCoverageNote, hierarchyLabels, hierarchyOrderLabel, hierarchyPassLabel,
+  type HierarchyCoverage,
+} from './hierarchy-coverage';
 import type { Audience } from './model';
 
 export interface FleetInput {
@@ -47,6 +50,7 @@ export interface FleetSummaryRow extends Setting {
   outliers: number;
   expected?: string;
   expectationSource?: 'Platform default' | 'Group override' | Capitalize<HierarchyScope>;
+  enforced?: boolean;
   matches?: number;
   mismatches?: number;
   /** Distinct devices with one or more gaps in this setting. */
@@ -98,6 +102,7 @@ export interface FleetReport {
   grouping?: string;
   groupScopedPolicy?: boolean;
   hierarchyPolicy?: boolean;
+  hierarchyNote?: string;
   coverage?: HierarchyCoverage;
   policyStatus: string;
   /** Unique eligible devices, across all settings. */
@@ -184,7 +189,7 @@ interface ExpectationScope {
   group?: string;
   expected: Expected;
   overrides?: Expected;
-  layers?: ReturnType<typeof hierarchyLayers>;
+  settings?: ReturnType<typeof resolveHierarchySettings>;
 }
 
 function expectationScopes(
@@ -194,9 +199,9 @@ function expectationScopes(
 ) {
   const resolveLayers = policy?.version === 3 ? hierarchyLayerResolver(policy) : undefined;
   const members = new Map(policy?.version === 3 ? policy.members.map(member => [member.path, member]) : []);
-  const layersFor = (vendor: string, group: string) => {
+  const settingsFor = (vendor: string, group: string) => {
     const member = members.get(group);
-    return member?.vendor === vendor ? resolveLayers?.(member) : undefined;
+    return member?.vendor === vendor && resolveLayers ? resolveHierarchySettings(resolveLayers(member)) : undefined;
   };
   const active = new Map(report.groups.map(source => {
     const { vendor, group } = source;
@@ -206,7 +211,7 @@ function expectationScopes(
       expected = policy ? effectivePeerExpected(policy, vendor, group) : byVendor[vendor];
       overrides = policy?.platforms[vendor]?.groups[group];
     }
-    return [source, { vendor, group, expected: expected ?? {}, overrides, layers: layersFor(vendor, group) }] as const;
+    return [source, { vendor, group, expected: expected ?? {}, overrides, settings: settingsFor(vendor, group) }] as const;
   }));
   const absent: ExpectationScope[] = [];
   if (policy) {
@@ -215,7 +220,7 @@ function expectationScopes(
       for (const [group, overrides] of Object.entries(platform.groups)) {
         if (!eligible.has(group)) {
           absent.push({
-            vendor, group, expected: { ...platform.expected, ...overrides }, overrides, layers: layersFor(vendor, group),
+            vendor, group, expected: { ...platform.expected, ...overrides }, overrides, settings: settingsFor(vendor, group),
           });
         }
       }
@@ -233,13 +238,10 @@ function expectationScopes(
   return { active, absent };
 }
 
-function expectationSource(scope: ExpectationScope, dimension: ConsistencyDimension): FleetSummaryRow['expectationSource'] {
-  const source = scope.layers?.findLast(layer => Object.hasOwn(layer.expected, dimension))?.scope;
-  if (source) {
-    const labels = { global: 'Global', vendor: 'Vendor', site: 'Site', role: 'Role', device: 'Device' } as const;
-    return labels[source];
-  }
-  return scope.overrides && Object.hasOwn(scope.overrides, dimension) ? 'Group override' : 'Platform default';
+function expectationSource(scope: ExpectationScope, dimension: ConsistencyDimension): Pick<FleetSummaryRow, 'expectationSource' | 'enforced'> {
+  const source = scope.settings?.[dimension];
+  if (source) return { expectationSource: hierarchyLabels[source.scope], ...(source.enforced && { enforced: true }) };
+  return { expectationSource: scope.overrides && Object.hasOwn(scope.overrides, dimension) ? 'Group override' : 'Platform default' };
 }
 
 /** Project a single immutable scan/review snapshot into the two export formats. */
@@ -373,7 +375,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
         status, majorityCount: check.majority?.count, majority, outliers: check.outliers.length,
         ...(hierarchyPolicy && details && check.variants.length === 1 ? { observed: label(check.variants[0]!.values) } : {}),
         expected: required,
-        ...(peerPolicy && target !== undefined ? { expectationSource: expectationSource(scope, dimension) } : {}),
+        ...(peerPolicy && target !== undefined ? expectationSource(scope, dimension) : {}),
         matches: comparison?.matches,
         mismatches: comparison?.mismatches, gapDevices: affected.size,
       });
@@ -387,7 +389,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
         group, setting, devices: source.devices, compared: 0, unassessed: source.devices,
         status: hierarchyPolicy ? 'Unassessed' : 'Insufficient evidence', outliers: 0, gapDevices: source.devices,
         expected: labelFor(dimension, target), matches: 0, mismatches: 0,
-        ...(peerPolicy ? { expectationSource: expectationSource(scope, dimension) } : {}),
+        ...(peerPolicy ? expectationSource(scope, dimension) : {}),
       });
       for (const id of memberIds.get(source)!) {
         gapDevices.add(id);
@@ -411,7 +413,7 @@ export function buildFleetReport(input: FleetInput): FleetReport {
         group, setting: consistencyLabels[dimension], devices: 0, compared: 0,
         unassessed: 0, status: hierarchyPolicy ? 'Unassessed' : 'Insufficient evidence', outliers: 0, gapDevices: 0,
         expected: labelFor(dimension, target), matches: 0, mismatches: 0,
-        ...(peerPolicy ? { expectationSource: expectationSource(scope, dimension) } : {}),
+        ...(peerPolicy ? expectationSource(scope, dimension) : {}),
       });
     }
   }
@@ -450,6 +452,9 @@ export function buildFleetReport(input: FleetInput): FleetReport {
         : groupingLabels[groupBy] } : {}),
     ...(peerPolicy && expectedSettings ? { groupScopedPolicy: true } : {}),
     ...(coverage ? { hierarchyPolicy: true, coverage } : {}),
+    ...(hierarchyPolicy && hasHierarchyControls(peerPolicy) && {
+      hierarchyNote: 'Policy order · ' + hierarchyOrderLabel(peerPolicy) + '. Enforced settings block later overrides.',
+    }),
     expectedSettings, policyStatus, outlierDevices: outliers.size, mismatchDevices: mismatches.size,
     gapDevices: gapDevices.size, summary, variants, exceptions, gaps,
   };

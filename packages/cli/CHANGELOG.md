@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-31
+
+### Added
+
+- Support optional version 3 policy precedence and enforcement in the CLI and assessment reports. Show the winning scope and distinguish overridden rules from rules blocked by enforcement.
+
+### Fixed
+
+- Report fully overridden hierarchy settings during policy validation and include the updated Cisco IOS consistency parser.
+
 ## [0.32.0] - 2026-12-31
 
 ### Added

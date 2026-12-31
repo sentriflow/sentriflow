@@ -1302,13 +1302,13 @@ describe('configuration consistency Explorer review', () => {
     expect(existsSync(save.target.path)).toBe(false);
   });
 
-  it('refuses to overwrite exported policy files or save to a non-JSON destination', async () => {
+  it('replaces the selected policy after Save As and still rejects non-JSON destinations', async () => {
     const { scan, action, save } = setup();
     await scan();
     writeFileSync(save.target.path, 'existing policy');
     await savePreview(action, 'merged');
-    expect(readFileSync(save.target.path, 'utf8')).toBe('existing policy');
-    expect(messages.at(-1)?.text).toMatch(/already exists/);
+    expect(JSON.parse(readFileSync(save.target.path, 'utf8')).expected.ntp).toEqual(['192.0.2.10']);
+    expect(messages.at(-1)?.text).toMatch(/Policy saved/);
     save.target = uri(save.target.path + '.txt');
     await savePreview(action, 'merged');
     expect(existsSync(save.target.path)).toBe(false);
@@ -1687,15 +1687,15 @@ describe('configuration consistency report export', () => {
     expect(messages.at(-1)?.text).toContain('trusted local workspace');
   });
 
-  it('requires a new local report path with the chosen extension', async () => {
+  it('replaces the selected report and requires a regular local path with the chosen extension', async () => {
     const { root, scan, action, save } = setup();
     await scan();
     selectReport();
     save.target = uri(join(root, 'already-there.html'));
     writeFileSync(save.target.path, 'existing report');
     await action('exportReport');
-    expect(readFileSync(save.target.path, 'utf8')).toBe('existing report');
-    expect(messages.at(-1)?.text).toContain('already exists');
+    expect(readFileSync(save.target.path, 'utf8')).toContain('alpha.cfg');
+    expect(messages.at(-1)?.text).toContain('saved as HTML');
 
     if (process.platform !== 'win32') {
       const missing = join(root, 'missing.html');
@@ -1703,7 +1703,7 @@ describe('configuration consistency report export', () => {
       symlinkSync(missing, save.target.path);
       await action('exportReport');
       expect(existsSync(missing)).toBe(false);
-      expect(messages.at(-1)?.text).toContain('already exists');
+      expect(messages.at(-1)?.text).toContain('regular local file');
     }
 
     save.target = Object.assign(uri(join(root, 'network.html')), { authority: 'remote-host' });

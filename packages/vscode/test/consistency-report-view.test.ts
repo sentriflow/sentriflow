@@ -47,10 +47,14 @@ test('a changed issue leads and an unassessed device also lists other mismatches
 // Exercise the navigation controller separately from the report DOM rendering.
 function navigation() {
   const nodes = new Map<string, {value:string; disabled:boolean}>();
+  const clicks = new Map<string, () => void>();
+  const sent: unknown[] = [];
+  const facts: unknown[] = [];
   function byId(id:string) {
     if (!nodes.has(id)) nodes.set(id,{
       value:'', disabled:false, ...{
         focus() {}, addEventListener() {}, replaceChildren() {}, querySelector() {return byId('option');},
+        setAttribute() {}, classList:{toggle() {}},
       },
     });
     return nodes.get(id)!;
@@ -63,9 +67,16 @@ function navigation() {
     function selectDimension(dimension) { active = dimension; }
     ${fleetRowsScript}
     ${fleetScript}
-    ({receiveReport, showView, changeComparison, current: () => ({view, active, ...state})})
-  `).runInNewContext({byId, node: () => ({}), window:{ scrollTo() {} }});
-  return { ...controls, byId };
+    ({receiveReport, showView, changeComparison, renderFleetDevices, renderFleetControls, current: () => ({view, active, ...state})})
+  `).runInNewContext({
+    byId, node: () => ({append() {}}), window:{ scrollTo() {} },
+    badge() {}, ratio: (a:number, b:number) => a + ' / ' + b,
+    plural: (n:number, word:string) => n + ' ' + word + (n === 1 ? '' : 's'),
+    addFact: (_container:unknown, value:number, label:string) => facts.push({value, label}),
+    button(label:string, click:() => void) { clicks.set(label, click); return {setAttribute() {}}; },
+    send: (type:string, message:unknown) => sent.push({type, message}),
+  });
+  return { ...controls, byId, clicks, sent, facts };
 }
 
 test('fleet drilldown preserves comparison filters separately from the pre-Apply view', () => {
@@ -109,4 +120,45 @@ test('undo after inspecting a changed device returns to the original fleet filte
   ui.receiveReport({...applied, restoreView:true,canUndoApply:false}, false);
   expect(ui.current().view).toBe('fleet');
   expect(ui.byId('fleet-query').value).toBe('branch');
+});
+
+test('Any mismatch includes overlapping devices once and opens a known failure while coverage remains disjoint', () => {
+  const ui = navigation();
+  const payload = {...model, report:{...model.report, excluded:[]}, skipped:0, fleet:{
+    devices:3, matched:0, mismatched:1, unassessed:2, untargeted:3, gaps:[], rows:[
+      {group:'campus/0.cfg', dimension:'dns', mismatched:1},
+      {group:'campus/1.cfg', dimension:'ntp', unassessed:1},
+      {group:'campus/3.cfg', dimension:'ntp', unassessed:1},
+      {group:'campus/3.cfg', dimension:'dns', mismatched:1},
+      {group:'campus/3.cfg', dimension:'syslog', mismatched:1},
+    ]}};
+  const filter = (status:string) => {
+    ui.clicks.clear();
+    ui.byId('fleet-status').value = status;
+    ui.renderFleetDevices();
+    return [...ui.clicks.keys()].sort();
+  };
+  ui.receiveReport(payload, true);
+  ui.renderFleetControls();
+  expect(ui.byId('fleet-any-mismatch')).toMatchObject({hidden:false, disabled:false, textContent:'Any mismatch (2)'});
+  expect(ui.byId('fleet-info').textContent).toContain('1 device under Unassessed also has a mismatch');
+  expect(ui.facts.map(({value}:{value:number}) => value)).toEqual([0,1,2,3]);
+  expect(filter('mismatched')).toEqual(['0.cfg']);
+  expect(filter('unassessed')).toEqual(['SW1','SW3']);
+  ui.clicks.get('SW3')();
+  expect(ui.sent.at(-1).message.dimension).toBe('ntp');
+  expect(filter('any-mismatch')).toEqual(['0.cfg','SW3']);
+  ui.clicks.get('SW3')();
+  expect(ui.sent.at(-1)).toMatchObject({type:'inspectDevice', message:{group:'campus/3.cfg', dimension:'dns'}});
+  ui.byId('fleet-query').value = 'SW3';
+  expect(filter('any-mismatch')).toEqual(['SW3']);
+  ui.byId('fleet-vendor').value = groups[0]!.vendor;
+  expect(filter('any-mismatch')).toEqual([]);
+
+  const noOverlap = payload.fleet.rows.filter(row => row.group !== 'campus/3.cfg' || row.unassessed);
+  ui.receiveReport({...payload, fleet:{...payload.fleet, rows:noOverlap}}, false);
+  ui.renderFleetControls();
+  expect(ui.byId('fleet-any-mismatch')).toMatchObject({hidden:true,disabled:true});
+  expect(ui.byId('fleet-status').value).toBe('all');
+  expect(ui.byId('fleet-info').textContent).not.toContain('Any mismatch');
 });

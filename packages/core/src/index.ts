@@ -26,8 +26,8 @@ export {
   parsePeerPolicy, parsePolicyDocument, serializePolicyDocument,
 } from './consistency/peer-policy';
 export type { PeerPolicy, PeerPolicyResult } from './consistency/peer-policy';
-export { compileHierarchy, hierarchyLayerResolver, hierarchyLayers, hierarchySelector } from './consistency/hierarchy';
-export type { HierarchyMember, HierarchyPolicy, HierarchyRule, HierarchyScope } from './consistency/hierarchy';
+export { compileHierarchy, hierarchyLayerResolver, hierarchyLayers, hierarchyOrder, hierarchySelector, resolveHierarchySettings } from './consistency/hierarchy';
+export type { HierarchyLayer, HierarchyMember, HierarchyPolicy, HierarchyPrecedence, HierarchyRule, HierarchyScope } from './consistency/hierarchy';
 export * from './types/IRule';
 export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
 export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';

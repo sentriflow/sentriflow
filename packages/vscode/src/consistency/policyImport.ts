@@ -3,11 +3,12 @@ import { readLocalFile } from './readLocalFile';
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import {
-  assertValidPolicy, displayConsistencyValue, consistencyLabels, consistencyVendors, ConsistencyPolicyError, MAX_CONFIG_SIZE, parsePolicyDocument, parsePeerInventory, parsePeerInventoryJsonText, sameConsistencyValues, type PeerPolicy, type PeerMember,
+  assertValidPolicy, hierarchyOrder, displayConsistencyValue, consistencyLabels, consistencyVendors, ConsistencyPolicyError, MAX_CONFIG_SIZE, parsePolicyDocument, parsePeerInventory, parsePeerInventoryJsonText, sameConsistencyValues, type PeerPolicy, type PeerMember,
   type ConsistencyDimension, type ConsistencyPolicy, type ConsistencyVendor,
 } from '@sentriflow/core';
 import { pickConsistencyScope, sourceLabel } from '../commands/checkConsistency';
 import { canSaveAssessmentReport } from '../commands/assessmentReport';
+import { hasUnsavedEdits, sameSelectedPath } from '../utils/saveSelectedFile';
 import { isLocalFilePath, isLocalReportFile } from '../utils/writeReport';
 
 type Mode = 'review' | 'selection' | 'window';
@@ -81,6 +82,17 @@ async function load(path: unknown, validate: () => void, pinned?: string) {
   return { link, policy };
 }
 
+// A template can still have blank site and role labels. Check the envelope
+// without requiring a completed inventory, and never replace a policy with it.
+export async function checkTemplateDestination(path: string, validate: () => void) {
+  const {text} = await readJsonFile(path, validate);
+  const document = parsePeerInventoryJsonText(text);
+  if (!document || typeof document !== 'object' || Object.keys(document).length !== 1 ||
+      !('devices' in document) || !Array.isArray(document.devices)) {
+    throw new ConsistencyPolicyError('Choose a new filename or an existing inventory. A template cannot replace a policy or other JSON file.');
+  }
+}
+
 /** Inventories only supply membership. No path in the document is ever opened. */
 export async function pickPeerInventory(scope: vscode.Uri[]): Promise<PeerMember[] | undefined> {
   const check = () => requirePolicyFiles(scope);
@@ -101,9 +113,10 @@ function describePeers(document: PeerPolicy): string {
     const sites = new Set(document.members.map(member => member.site)).size;
     const vendors = new Set(document.members.map(member => member.vendor)).size;
     return [
-      'Global → Vendor → Site → Role → Device',
+      hierarchyOrder(document).map(key => key[0]!.toUpperCase() + key.slice(1)).join(' → '),
       'Devices ' + document.members.length + ' · Platforms ' + vendors + ' · Sites ' + sites + ' · Rules ' + document.rules.length,
-      'Membership uses capture paths relative to the scan root. The most specific requirement wins for each setting.',
+      'Membership uses capture paths relative to the scan root. Later settings win unless enforced earlier.',
+      'Enforced requirements ' + document.rules.reduce((total, rule) => total + (rule.enforced?.length ?? 0), 0),
     ].join('\n');
   }
   const entries = Object.entries(document.platforms);
@@ -147,16 +160,24 @@ export class PolicyBindings {
   private fallback?: AttachedPolicy;
   private readonly origins = new WeakMap<PolicyAttachment, PolicyLink>();
 
+  isSource(attached: PolicyAttachment | undefined, file: vscode.Uri): boolean {
+    const link = attached && this.origins.get(attached);
+    return !!link && sameSelectedPath(link.path, file.fsPath);
+  }
+
   async validateAttachment(attached: PolicyAttachment, scope: readonly vscode.Uri[]): Promise<void> {
     const link = this.origins.get(attached);
     if (!link) return;
-    if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.fsPath === link.path)) {
+    if (hasUnsavedEdits(link.path)) {
       throw new ConsistencyPolicyError('The policy has unsaved changes. Save or revert it and import it again.');
     }
     await readJsonFile(link.path, () => requirePolicyFiles(scope), link.digest);
   }
 
   async attachSaved(scope: vscode.Uri[], file: vscode.Uri, json: string, remember: boolean, current: () => boolean): Promise<PolicyAttachment> {
+    if (hasUnsavedEdits(file.fsPath)) {
+      throw new ConsistencyPolicyError('The saved policy has unsaved changes. Save or revert it and import it again.');
+    }
     const mode = remember ? 'selection' : 'review';
     const name = displayName(file.fsPath);
     const document = parsePolicyDocument(json);

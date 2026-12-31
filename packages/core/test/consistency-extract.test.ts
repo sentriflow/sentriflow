@@ -244,6 +244,69 @@ describe('IOS consistency evidence', () => {
     }
   });
 
+  test.each([
+    'access-list 20 permit host 192.0.2.1',
+    'access-list 20 permit 192.0.2.1',
+    'access-list 20 deny any log',
+    'access-list 20 permit 192.0.2.0 0.0.0.255 log',
+  ])('complete standard ACL %s cannot own later management settings', (entry) => {
+    const read = profile(entry, 'logging host 192.0.2.42', 'ip ssh version 2',
+      'ip ssh server algorithm encryption aes128-ctr', 'snmp-server group G3 v3 priv',
+      'ntp server 192.0.2.43', 'tacacs-server host 192.0.2.44', 'banner motd #Authorized access#',
+      'line vty 0 4', ' transport input ssh', 'line vty 5 15', ' access-class 20 in');
+    expect(read.issues).toBeUndefined();
+    expect(read.syslog?.lines).toEqual([2]);
+    expect(read.sshVersion?.values).toEqual(['server 2']);
+    expect(read.sshCiphers?.values).toEqual(['server aes128-ctr']);
+    expect(read.snmpSecurity?.values).toEqual(['group v3 priv']);
+    expect(read.ntp?.lines).toEqual([6]);
+    expect(read.aaa?.lines).toEqual([7]);
+    expect(read.motdBanner?.lines).toEqual([8]);
+    expect(read.managementAcl?.values).toEqual(['vty 5-15 ipv4 20']);
+    expect(read.vtyIssues).toMatchObject([{ kind: 'missing', range: '0-4', lines: [9] }]);
+  });
+
+  test.each(['line vty 16 31', 'line aux 0', 'line con 0', 'control-plane'])(
+    'a separated empty %s does not obscure explicit endpoint declarations', (mode) => {
+      const read = profile('line vty 0 4', ' transport input ssh', mode, '!',
+        'ntp server 192.0.2.1 prefer', 'ntp server 192.0.2.2', '!',
+        'logging host 192.0.2.3', 'tacacs-server host 192.0.2.4 key 7 443311',
+        'radius-server host 192.0.2.5', 'ip name-server 192.0.2.53');
+      expect(read.ntp).toEqual({ values: ['192.0.2.1', '192.0.2.2'], lines: [5, 6] });
+      expect(read.syslog?.lines).toEqual([8]);
+      expect(read.aaa?.values).toEqual(['radius 192.0.2.5', 'tacacs+ 192.0.2.4']);
+      expect(read.dns?.values).toEqual(['192.0.2.53']);
+      expect(read.vtyIssues?.map(issue => issue.range)).toEqual(mode === 'line vty 16 31' ? ['0-4', '16-31'] : ['0-4']);
+      expect(JSON.stringify(read)).not.toContain('443311');
+    });
+
+  test.each(['Vlan1', 'Loopback0'])('recognizes separated IOS time source %s and keyed servers in CRLF captures', source => {
+    const commands = ['line vty 16 31', '!', 'ntp source ' + source, 'ntp server 192.0.2.1',
+      'ntp server 192.0.2.2 key 1', 'end', ''].join('\r\n');
+    const read = profile('interface Vlan1\r\n shutdown\r\n' + commands);
+    expect(read.ntp?.values).toEqual(['192.0.2.1', '192.0.2.2']);
+    expect(read.vtyIssues).toMatchObject([{ kind: 'missing', range: '16-31' }]);
+    // With no indented body anywhere these are inferred VTY children, not top-level statements.
+    expect(profile(commands).ntp).toBeNull();
+  });
+
+  test.each([
+    'access-list 20 permit host 192.0.2.999',
+    'access-list 20 permit host 192.0.2.1 0.0.0.0',
+    'access-list 20 deny any log extra',
+    'line vty 16 31\n! comment',
+    'line vty 31 16\n!',
+    'line vty 16 31\n!\nunknown command',
+    'line vty 16 31\n!\naccess-class 20 in',
+    'line vty 16 31\n!\nntp server 192.0.2.999',
+    'line vty 16 31\n!\nntp source Vlan4095',
+    'line vty 16 31\n!\nntp server 192.0.2.1 key 65536',
+  ])('does not extend IOS endpoint placement through %s', (block) => {
+    const read = profile('interface Vlan1', ' shutdown', block, 'logging host 192.0.2.2');
+    expect(read.syslog).toBeNull();
+    expect(read.issues?.syslog?.reason).toContain('Ambiguous placement');
+  });
+
   test('an unclear private endpoint prevents a partial AAA vote even with a valid legacy host', () => {
     for (const declaration of [
       ' server-private 999.0.0.1 key 7 synthetic',

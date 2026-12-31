@@ -48,6 +48,22 @@ test('the IOS banner fixture supplies distinct private notices for each stage', 
   expect(JSON.stringify(result)).not.toContain('Authentication Required');
 });
 
+test('IOS SNMP group and user can end in both an IPv6 and an IPv4 access list', () => {
+  const result = profile('cisco-ios',
+    'snmp-server group G3 v3 priv read V1 access ipv6 V6-G 98',
+    'snmp-server user U1 G3 v3 auth sha synthetic-auth priv aes 128 synthetic-priv access ipv6 V6-U V4-U',
+    'line vty 0 4', ' transport input ssh');
+  expect(result.snmpSecurity).toEqual({ values: ['group v3 priv', 'user v3 priv'], lines: [1, 2] });
+  expect(result.vtyIssues?.[0]?.range).toBe('0-4');
+  expect(JSON.stringify(result)).not.toMatch(/synthetic-|V6-U|V6-G/);
+  for (const suffix of ['ipv6', 'ipv6 V6-G 98 extra', 'ipv6 V6-G "quoted"', 'ipv6 V6-G read']) {
+    const invalid = profile('cisco-ios', 'snmp-server group G3 v3 priv access ' + suffix);
+    expect(invalid.snmpSecurity).toBeNull();
+    expect(invalid.issues?.snmpSecurity?.lines).toEqual([1]);
+  }
+  expect(profile('arista-eos', 'snmp-server group G3 v3 priv access ipv6 V6-G 98').snmpSecurity).toBeNull();
+});
+
 test('IOS normalizes delimiters and preserves server and client SSH preference order', () => {
   const result = profile('cisco-ios',
     'hostname Router1',

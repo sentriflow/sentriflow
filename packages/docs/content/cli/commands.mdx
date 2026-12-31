@@ -101,8 +101,8 @@ The report describes configuration exports. It cannot establish live reachabilit
 
 {/* rule-sample:start */}
 ```text
-SentriFlow CLI    0.32.0
-@sentriflow/core  0.32.0
+SentriFlow CLI    0.33.0
+@sentriflow/core  0.33.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -660,7 +660,7 @@ The selected `--report-audience` applies to both parts of the report. Internal r
 
 #### Validate a policy
 
-CLI 0.31.0 and later can check version 1, 2 and 3 policies before a scan.
+CLI 0.31.0 introduced validation for version 3 policies. Use 0.33.0 or later to validate policies that specify `precedence` or `enforced`.
 
 ```bash
 sentriflow --validate-policy ./policies/fleet.json -f human
@@ -746,7 +746,7 @@ Optional `grouping.members` embeds an exact capture selection. Each entry contai
 
 ##### Version 3 policy hierarchy
 
-Version 3 policies use **Global → Vendor → Site → Role → Device** inheritance with an explicit inventory. The most specific rule that defines a setting supplies its whole set of values. Rule order has no effect. An empty array requires absence. Remove the setting to inherit, and remove the rule if it has no settings left.
+By default, version 3 policies use **Global → Vendor → Site → Role → Device** inheritance with an explicit inventory. Each later declaration replaces the entire set unless an earlier level enforces that setting. Rule order has no effect. An empty array requires absence. Remove the setting to inherit, and remove the rule if it has no settings left.
 
 ```json
 {
@@ -769,11 +769,27 @@ Version 3 policies use **Global → Vendor → Site → Role → Device** inheri
 Both switches use Vendor NTP and Site syslog. The Role requires DNS `192.0.2.54` on `sw2.cfg`. The Device rule requires no explicit DNS on `sw1.cfg`. The Junos router inherits Global NTP and DNS. No syslog requirement applies to it.
 
 - List each capture once with its platform ID, site, role and exact slash-separated path relative to `-D`. Labels and paths are case-sensitive.
-- Each rule must match a member. Selectors start at Vendor and cannot skip levels. Use at most one rule per selector. A Global rule has only `expected`, with values valid for every platform in the inventory.
+- Each rule must match a member. Selectors start at Vendor and cannot skip levels. Use at most one rule per selector. A Global rule has no selector and must be valid for every platform in the inventory.
 - Keep policy files outside the capture root. Missing, unexpected, duplicate or conflicting captures make coverage incomplete even if `rules` is empty. An optional CLI inventory must list the same paths and agree on any supplied site and role. Omit `--peer-group-by` or use `inventory`.
 - Validate first with `sentriflow --validate-policy ./policy.json`. Scan with `sentriflow --no-config -D ./fleet -R --consistency-policy ./policy.json --fail-on never -f json`. Standalone validation checks the policy structure and rules. The scan also checks the captures.
 
-The JSON result includes `consistencyPolicy.members`, `rules` and `checks`. Each effective check includes `vendor`, `path`, `dimension`, `expected` and `hierarchyScope`. The last field names the winning level. A device can have several checks. Count devices with `policyImpact`.
+Choose `"precedence": "site-wins"` at the top level to evaluate Global → Vendor → Role → Site → Device. The default is `"role-wins"`. Grouping and membership stay fixed. A Role selector still includes both `vendor` and `site`. Device exceptions take priority in either order unless an earlier rule enforces the setting.
+
+Add `"enforced": ["syslog"]` to a Global, Vendor, Site or Role rule that declares `expected.syslog`. The first enforced declaration wins for that setting. Later declarations stay in the policy and can become active again when enforcement is removed. An empty expected set can also be enforced. Supply a nonempty list of unique setting keys from the same rule, or omit `enforced` entirely.
+
+The `precedence` and `enforced` fields require CLI and core 0.33.0 or later and SentriFlow for VS Code 0.26.0 or later. Older readers reject these fields. Before enabling them, update CI and run `sentriflow --validate-policy ./policy.json` before scanning.
+
+For example, replace the Cisco Site rule above with this rule to enforce Syslog on both switches while allowing DNS exceptions.
+
+```json
+{ "vendor": "cisco-ios", "site": "sydney", "expected": { "syslog": ["192.0.2.20"], "dns": ["192.0.2.55"] }, "enforced": ["syslog"] }
+```
+
+With the default order, the Role DNS still wins on `sw2.cfg`. Switch to `site-wins` to use `192.0.2.55` on that device. The Device DNS rule on `sw1.cfg` still requires absence. Changing precedence leaves the approved Syslog destination in effect in both cases.
+
+When these controls are present, `consistencyPolicy` includes `precedence` and `hierarchyOrder`. Each check adds `enforced`, `overriddenScopes` and `blockedScopes`. The `enforced-override` diagnostic counts members where an earlier enforced requirement blocks the saved value. It is a policy warning. A configuration mismatch is a separate finding. Treat the full JSON as sensitive, including saved exceptions.
+
+The JSON result includes `consistencyPolicy.members`, `rules` and `checks`. Each effective check includes `vendor`, `path`, `dimension`, `expected` and `hierarchyScope`. The last field names the winning level. A `fully-overridden` warning means every inventory member in that scope uses a later rule for the setting. Removing that override restores inheritance. An empty array explicitly requires absence and still overrides the parent. A device can have several checks. Count devices with `policyImpact`.
 
 For a partial policy, `policyImpact.devices` counts eligible devices with at least one effective requirement. A device that inherits a requirement counts toward this total. `policyImpact.untargeted` counts eligible devices with none. Missing inventory members and unexpected captures are coverage problems. A device with any unassessed requirement counts as unassessed even if another setting differs.
 

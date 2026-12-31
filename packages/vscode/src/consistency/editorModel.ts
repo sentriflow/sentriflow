@@ -53,6 +53,10 @@ export function editPolicy(document: EditorPolicy, target: EditorTarget, input: 
     throw new ConsistencyPolicyError('A version 1 policy can only edit its platform defaults.');
   }
 
+  if (input.enforced !== undefined && (typeof input.enforced !== 'boolean' ||
+      (input.enforced && (document.version !== 3 || target.hierarchyScope === 'device' || input.mode === 'clear')))) {
+    throw new ConsistencyPolicyError('Enforcement requires a setting at Global, Vendor, Site or Role scope.');
+  }
   const values = parseEditorInput(target, input);
   function update(expected: Expected): void {
     if (values === undefined) delete expected[dimension];
@@ -70,11 +74,16 @@ export function editPolicy(document: EditorPolicy, target: EditorTarget, input: 
     const index = rules.findIndex(rule => hierarchyKey(rule) === key);
     const expected = {...rules[index]?.expected};
     update(expected);
+    const enforced = new Set(rules[index]?.enforced);
+    if (values === undefined || input.enforced === false) enforced.delete(dimension);
+    else if (input.enforced) enforced.add(dimension);
+    const rule = {...selector, expected, ...(enforced.size && { enforced: [...enforced] })};
     if (index >= 0) {
-      if (Object.keys(expected).length) rules[index] = {...selector, expected};
+      if (Object.keys(expected).length) rules[index] = rule;
       else rules.splice(index, 1);
-    } else if (Object.keys(expected).length) rules.push({...selector, expected});
-    return compileHierarchy({version: 3, members: document.members, rules});
+    } else if (Object.keys(expected).length) rules.push(rule);
+    return compileHierarchy({version: 3, members: document.members, rules,
+      ...(document.precedence && {precedence: document.precedence})});
   }
 
   const draft = structuredClone(document);
@@ -101,10 +110,27 @@ function evaluate(report: ConsistencyReport, document: EditorPolicy) {
   const devices = new Map<string, PolicyDeviceImpact>();
   const policy = document.version === 1 && !Object.keys(document.expected).length
     ? { version: 2 as const, grouping: { by: 'platform' as const }, platforms: {} } : document;
-  const { preview: { impact } } = previewPolicy(report, policy, 'selected', device => devices.set(device.deviceId, device));
+  const { result, preview: { impact } } = previewPolicy(report, policy, 'selected', device => devices.set(device.deviceId, device));
   const { matched, mismatched, unassessed, untargeted, exitCode, gaps } = impact;
   const counts: EditorCounts = { matched, mismatched, unassessed, untargeted, exitCode, gaps: gaps.length };
-  return { devices, counts, rows: impact.rows };
+  // Whole-policy status is determined by one requirement. Never pair that
+  // requirement's explanation with a different setting selected in the form.
+  const actual = new Map<string, string[]>();
+  const additional = new Map<string, string[]>();
+  for (const finding of [...result.unassessed, ...result.mismatches]) {
+    const { deviceId, dimension } = finding;
+    if (!deviceId || !dimension) continue;
+    const primary = devices.get(deviceId);
+    if (!primary) continue;
+    if (primary.dimension === dimension) {
+      if (primary.bucket === 'mismatched' && 'actual' in finding) actual.set(deviceId, finding.actual);
+      continue;
+    }
+    const others = additional.get(deviceId) ?? [];
+    others.push(consistencyLabels[dimension] + ('actual' in finding ? ' (mismatch)' : ' (unassessed)'));
+    additional.set(deviceId, others);
+  }
+  return { devices, counts, rows: impact.rows, actual, additional };
 }
 
 function evaluateDraft(
@@ -155,36 +181,39 @@ export function editorImpact(
   const rows: EditorRow[] = [];
   // When a peer grouping cannot be converted, compare by capture identity.
   // A v2 directory name and a v3 inventory path are not interchangeable.
-  const priorByDevice = new Map<string, {observation: Observation; group: ConsistencyGroup}>();
+  const priorByDevice = new Map<string, {observation: Observation; expected: Expected}>();
   for (const group of start.report.groups) {
-    for (const [id, observation] of observedByDevice(group, dimension)) priorByDevice.set(id, {observation, group});
+    const expected = groupExpected(before, group);
+    for (const [id, observation] of observedByDevice(group, dimension)) priorByDevice.set(id, {observation, expected});
+  }
+  function evidence(draft: typeof start, id: string, requirements?: Expected, observation?: Observation) {
+    const device = draft.policy.devices.get(id);
+    const setting = draft.setting.devices.get(id);
+    const other = device && device.bucket !== 'matched' && device.dimension !== dimension ? device : undefined;
+    const settingLines = observation?.lines.length ? observation.lines : setting?.lines ?? [];
+    const settingReason = setting?.reason ?? observation?.reason;
+    return {
+      settingLines, settingReason, observed: observation?.observed, expected: requirements?.[dimension],
+      lines: other?.lines ?? settingLines, reason: other ? other.reason : settingReason,
+      issueSetting: other && consistencyLabels[other.dimension],
+      issueObserved: other && draft.policy.actual.get(id), issueExpected: other && requirements?.[other.dimension],
+      otherIssues: draft.policy.additional.get(id),
+    };
   }
   for (const group of end.report.groups) {
-    const expected = groupExpected(after, group)[dimension];
+    const expected = groupExpected(after, group);
     const observations = observedByDevice(group, dimension);
     for (const deviceId of [...observations.keys()].sort()) {
-      const { lines, observed, reason, vtyIssues } = observations.get(deviceId)!;
-      const prior = start.policy.devices.get(deviceId);
-      const priorSetting = start.setting.devices.get(deviceId);
-      const priorOther = prior && prior.bucket !== 'matched' && prior.dimension !== dimension ? prior : undefined;
-      const priorEvidence = priorByDevice.get(deviceId);
-      const priorData = priorEvidence?.observation;
-      const priorExpected = priorEvidence && groupExpected(before, priorEvidence.group)[dimension];
-      const priorLines = priorData?.lines.length ? priorData.lines : priorSetting?.lines ?? [];
-      const next = end.policy.devices.get(deviceId);
-      const setting = end.setting.devices.get(deviceId);
-      const other = next && next.bucket !== 'matched' && next.dimension !== dimension ? next : undefined;
-      const settingLines = lines.length ? lines : setting?.lines ?? [];
+      const observation = observations.get(deviceId)!;
+      const prior = priorByDevice.get(deviceId);
       rows.push({
-        deviceId, vendor: group.vendor, group: group.group, before: prior?.bucket ?? 'unchecked', after: next?.bucket ?? 'unchecked',
-        prior: { lines: priorOther?.lines ?? priorLines, issueSetting: priorOther && consistencyLabels[priorOther.dimension],
-          reason: priorOther ? priorOther.reason : priorSetting?.reason ?? priorData?.reason,
-          observed: priorData?.observed, expected: priorExpected,
-          settingLines: priorLines, settingReason: priorSetting?.reason ?? priorData?.reason },
-        settingBefore: priorSetting?.bucket ?? 'unchecked', settingAfter: setting?.bucket ?? 'unchecked',
-        settingLines: [...settingLines], settingReason: setting?.reason ?? reason, vtyIssues,
-        lines: [...(other?.lines ?? settingLines)], observed: observed && [...observed], expected: expected && [...expected],
-        issueSetting: other && consistencyLabels[other.dimension], reason: other ? other.reason : setting?.reason ?? reason,
+        deviceId, vendor: group.vendor, group: group.group,
+        before: start.policy.devices.get(deviceId)?.bucket ?? 'unchecked',
+        after: end.policy.devices.get(deviceId)?.bucket ?? 'unchecked',
+        settingBefore: start.setting.devices.get(deviceId)?.bucket ?? 'unchecked',
+        settingAfter: end.setting.devices.get(deviceId)?.bucket ?? 'unchecked',
+        prior: evidence(start, deviceId, prior?.expected, prior?.observation),
+        ...evidence(end, deviceId, expected, observation), vtyIssues: observation.vtyIssues,
       });
     }
   }
@@ -194,7 +223,7 @@ export function editorImpact(
   };
 }
 
-type Declaration = Omit<EditorChange, 'before' | 'after'> & { values: string[]; selector?: Omit<HierarchyRule, 'expected'> };
+type Declaration = Omit<EditorChange, 'before' | 'after'> & { values: string[]; enforced?: boolean; selector?: Omit<HierarchyRule, 'expected'> };
 
 function declarations(document: EditorPolicy): Map<string, Declaration> {
   const settings = new Map<string, Declaration>();
@@ -205,10 +234,11 @@ function declarations(document: EditorPolicy): Map<string, Declaration> {
   }
   if (document.version === 1) add(document.vendor, document.expected);
   else if (document.version === 3) {
-    for (const {expected, ...selector} of document.rules) {
+    for (const {expected, enforced, ...selector} of document.rules) {
       for (const [dimension, values] of Object.entries(expected)) {
         settings.set(JSON.stringify([hierarchyKey(selector), dimension]), {
           vendor: selector.vendor ?? '', dimension, values, selector, hierarchyLabel: hierarchyLabel(selector),
+          enforced: !!enforced?.includes(dimension as EditorSetting),
         });
       }
     }
@@ -224,10 +254,16 @@ export function policyChanges(before: EditorPolicy, after: EditorPolicy): Editor
   const start = declarations(before);
   const end = declarations(after);
   const changes: EditorChange[] = [];
+  const previousOrder = before.version === 3 ? before.precedence ?? 'role-wins' : 'role-wins';
+  if (after.version === 3 && previousOrder !== (after.precedence ?? 'role-wins')) {
+    changes.push({vendor:'', dimension:'precedence', precedence:{
+      before:previousOrder, after:after.precedence ?? 'role-wins',
+    }});
+  }
   for (const key of new Set([...start.keys(), ...end.keys()])) {
     const original = start.get(key);
     const edited = end.get(key);
-    if (original && edited && sameConsistencyValues(original.values, edited.values)) continue;
+    if (original && edited && original.enforced === edited.enforced && sameConsistencyValues(original.values, edited.values)) continue;
     const { vendor, group, dimension, selector, hierarchyLabel } = (original ?? edited)!;
     const change: EditorChange = { vendor, group, dimension, before: original && [...original.values], after: edited && [...edited.values] };
     if (selector && (!original || !edited)) {
@@ -239,6 +275,8 @@ export function policyChanges(before: EditorPolicy, after: EditorPolicy): Editor
       if (inherited) change.inherited = [...inherited.values];
     }
     if (hierarchyLabel) change.hierarchyLabel = hierarchyLabel;
+    if (original?.enforced) change.beforeEnforced = true;
+    if (edited?.enforced) change.afterEnforced = true;
     changes.push(change);
   }
   return changes;

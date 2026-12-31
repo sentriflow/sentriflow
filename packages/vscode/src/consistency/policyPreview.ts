@@ -12,6 +12,7 @@ type Declaration = {
   values: string[];
   source: 'platform' | 'group' | 'majority' | HierarchyScope;
   agreement?: ReturnType<typeof agreementLevel>;
+  enforced?: boolean;
   count?: number;
   compared?: number;
   devices?: number;
@@ -46,7 +47,8 @@ export function previewPolicy(
         const layers = resolve(member);
         for (const dimension of consistencyDimensions(vendor)) {
           const source = layers.findLast(layer => layer.expected[dimension] !== undefined);
-          if (source) rows.push({vendor, group, dimension, values: source.expected[dimension]!, source: source.scope});
+          if (source) rows.push({vendor, group, dimension, values: source.expected[dimension]!, source: source.scope,
+            ...(source.enforced?.includes(dimension) && {enforced:true})});
         }
       }
     }

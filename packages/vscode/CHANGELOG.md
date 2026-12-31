@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-31
+
+### Added
+
+- Choose whether Site or Role takes priority in a hierarchy. Enforce individual settings without deleting saved exceptions. Inspect the effective policy for a device from the editor or Fleet coverage.
+
+### Fixed
+
+- Preserve shared requirements at Site or Role when converting peer groups to a hierarchy. Show the number of settings at each scope before creating the draft. Warn when narrower rules override a setting everywhere and offer to restore inheritance for that setting.
+- Show the setting, observed values and reason behind whole-policy results. Separate missing VTY bindings from unrelated checks and summarize warning categories.
+- Honor confirmed replacement of local policy, inventory and report files. Check the destination before committing the new file.
+
 ## [0.25.0] - 2026-12-31
 
 ### Added

@@ -10,7 +10,8 @@ import {
   evaluatePeerPolicy,
   groupPeers,
   hierarchyLayerResolver,
-  type HierarchyScope,
+  hierarchyOrder,
+  resolveHierarchySettings,
   expectedNoticeModes,
   type NoticePreferences,
   ConsistencyPolicyError,
@@ -29,7 +30,9 @@ import {
   type PeerPolicyResult,
   type PolicyImpact,
 } from '@sentriflow/core';
-import { hierarchyCoverage, hierarchyCoverageText, hierarchyPassLabel } from '../../reports/src/hierarchy-coverage';
+import {
+  hasHierarchyControls, hierarchyCoverage, hierarchyCoverageText, hierarchyLabels, hierarchyOrderLabel, hierarchyPassLabel,
+} from '../../reports/src/hierarchy-coverage';
 import { redactPaths } from './errorText';
 import { validateInputFilePath } from './security/pathValidator';
 import { InventoryError, worstOutcomes, type InventoryDevice, type ScannedInventory } from './scanInventory';
@@ -198,7 +201,7 @@ export function policyChecks(document: PolicyDocument, report?: ConsistencyRepor
 export function formatPolicyChecks(result: ReturnType<typeof policyChecks>): string {
   const title = 'Policy validation · ' + (result.valid ? 'valid' : 'invalid');
   const lines = result.diagnostics.map(item => {
-    const scope = [item.hierarchyScope && hierarchyLabel(item.hierarchyScope), item.vendor, item.group, item.dimension && consistencyLabels[item.dimension]].filter(Boolean).join(' / ');
+    const scope = [item.hierarchyScope && hierarchyLabels[item.hierarchyScope], item.vendor, item.site, item.role, item.group, item.dimension && consistencyLabels[item.dimension]].filter(Boolean).join(' / ');
     return [item.severity.toUpperCase() + ' [' + item.code + ']', scope, item.message].filter(Boolean).join(' · ');
   });
   return [title + ' · Errors ' + result.errors + ' · Warnings ' + result.warnings, ...lines].join('\n');
@@ -240,31 +243,37 @@ export function assertHierarchyInventory(policy: PolicyDocument | undefined, inv
   }
 }
 
-function hierarchyLabel(scope: HierarchyScope): string {
-  return scope[0]!.toUpperCase() + scope.slice(1);
-}
-
 function hierarchyChecks(policy: Extract<PeerPolicy, { version: 3 }>) {
-  const layers = hierarchyLayerResolver(policy);
+  const resolveLayers = hierarchyLayerResolver(policy);
+  const explain = hasHierarchyControls(policy);
   return policy.members.flatMap(member => {
-    const checks = new Map<ConsistencyDimension, { expected: string[]; hierarchyScope: HierarchyScope }>();
-    for (const { scope, expected } of layers(member)) {
-      for (const [dimension, values] of Object.entries(expected)) {
-        checks.set(dimension as ConsistencyDimension, { expected: values, hierarchyScope: scope });
-      }
-    }
-    return Array.from(checks, ([dimension, check]) => ({ vendor: member.vendor, path: member.path, dimension, ...check }));
+    const layers = resolveLayers(member);
+    return Object.entries(resolveHierarchySettings(layers)).map(([key, { scope, values, enforced }]) => {
+      const dimension = key as ConsistencyDimension;
+      return {
+        vendor: member.vendor, path: member.path, dimension, expected: values, hierarchyScope: scope,
+        ...(explain && {
+          enforced,
+          overriddenScopes: layers.filter(layer => layer.scope !== scope && layer.expected[dimension] !== undefined)
+            .map(layer => layer.scope),
+          blockedScopes: layers.filter(layer => layer.blocked?.[dimension] !== undefined).map(layer => layer.scope),
+        }),
+      };
+    });
   });
 }
 
 export function serializePolicyResult(result: PolicyResult) {
   if (result.version !== 3) return result;
   const { version, members, rules, status, mismatches, unassessed } = result;
-  return { version, members, rules, status, mismatches, unassessed, checks: hierarchyChecks(result) };
+  return {
+    version, members, rules, status, mismatches, unassessed, checks: hierarchyChecks(result),
+    ...(hasHierarchyControls(result) && { precedence: result.precedence ?? 'role-wins', hierarchyOrder: hierarchyOrder(result) }),
+  };
 }
 
 export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
-  const title = result.version === 3 ? 'Global → Vendor → Site → Role → Device'
+  const title = result.version === 3 ? hierarchyOrderLabel(result)
     : result.status + ' · grouping by ' + result.grouping.by;
   const lines = [`Configuration consistency policy · ${title}`];
   const label = (value: string) => value.replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, ' ');
@@ -272,12 +281,18 @@ export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
     values.length ? values.map(value => displayConsistencyValue(dimension, value)).join(', ') : 'No explicit setting';
   if (result.version === 3) {
     const members = new Map(result.members.map(member => [member.path, member]));
-    for (const { vendor, path, dimension, expected, hierarchyScope } of hierarchyChecks(result)) {
+    for (const check of hierarchyChecks(result)) {
+      const { vendor, path, dimension, expected, hierarchyScope, enforced, overriddenScopes, blockedScopes } = check;
       const member = members.get(path)!;
       const origin = hierarchyScope === 'site' ? ` (${label(member.site)})`
         : hierarchyScope === 'role' ? ` (${label(member.site)} / ${label(member.role)})` : '';
       const expectation = `${consistencyLabels[dimension]} — ${setting(dimension, expected)}`;
-      lines.push(`  ${vendor} · ${label(path)} · ${expectation} · ${hierarchyLabel(hierarchyScope)} expectation${origin}`);
+      lines.push([
+        `  ${vendor} · ${label(path)} · ${expectation} · ${hierarchyLabels[hierarchyScope]} expectation${origin}`,
+        ...(enforced ? ['Enforced'] : []),
+        ...(overriddenScopes?.length ? ['Overrides ' + overriddenScopes.map(scope => hierarchyLabels[scope]).join(', ')] : []),
+        ...(blockedScopes?.length ? ['Blocks ' + blockedScopes.map(scope => hierarchyLabels[scope]).join(', ')] : []),
+      ].join(' · '));
     }
   } else {
     for (const [vendor, platform] of Object.entries(result.platforms)) {
@@ -294,16 +309,17 @@ export function formatDirectoryPeerPolicy(result: PeerPolicyResult): string {
       }
     }
   }
-  for (const { vendor, group, deviceId, dimension, expected, actual, hierarchyScope, lines: source } of result.mismatches) {
-    const origin = hierarchyScope ? ` (${hierarchyLabel(hierarchyScope)})` : '';
+  for (const { vendor, group, deviceId, dimension, expected, actual, hierarchyScope, enforced, lines: source } of result.mismatches) {
+    const origin = hierarchyScope ? ` (${hierarchyLabels[hierarchyScope]}${enforced ? ' · Enforced' : ''})` : '';
     const observation = `expected ${setting(dimension, expected)}${origin}, observed ${setting(dimension, actual)}`;
     lines.push(`  Mismatch · ${vendor} · ${label(group)} · ${label(deviceId)}${source.length ? ' (lines ' + source.join(', ') + ')' : ''} · ${consistencyLabels[dimension]} — ${observation}`);
   }
-  for (const { vendor, group, deviceId, dimension, reason, hierarchyScope, lines: source } of result.unassessed) {
+  for (const { vendor, group, deviceId, dimension, reason, hierarchyScope, enforced, lines: source } of result.unassessed) {
     const detail = [vendor, group, deviceId, dimension && consistencyLabels[dimension]]
       .filter((value): value is string => value !== undefined)
       .map(label);
-    if (hierarchyScope) detail.push(hierarchyLabel(hierarchyScope) + ' expectation');
+    if (hierarchyScope) detail.push(hierarchyLabels[hierarchyScope] + ' expectation');
+    if (enforced) detail.push('Enforced');
     if (source.length) detail.push('lines ' + source.join(', '));
     lines.push(`  Unassessed${detail.length ? ' · ' + detail.join(' · ') : ''} — ${label(reason)}`);
   }

@@ -423,11 +423,12 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
     { label: 'Policy matches', width: 21 },
     { label: 'Policy mismatches', width: 23 }, { label: 'Policy match rate', width: 23 }, { label: 'Devices with gaps', width: 23 },
     ...(fleet.groupScopedPolicy ? [{ label: 'Expectation source', width: 22 }] : []),
+    ...(fleet.hierarchyNote ? [{ label: 'Enforced', width: 16 }] : []),
     ...(detailed ? [fleet.hierarchyPolicy ? observedColumn : majorityColumn, expectedColumn] : []),
   ];
   const widths = columns.map(({ width }) => width);
   const count = (value: number | string): Cell => ({ value, style: 'count' });
-  const summaryHeaderRow = fleet.layoutExcluded ? 11 : 10;
+  const summaryHeaderRow = 10 + (fleet.layoutExcluded ? 1 : 0) + (fleet.hierarchyNote ? 1 : 0);
   if (fleet.summary.length > maxWorksheetRows - summaryHeaderRow) {
     throw new ExcelLimitError(`The ${fleetSummaryName} sheet exceeds the Excel row limit.`);
   }
@@ -460,15 +461,18 @@ function fleetSummary(fleet: FleetReport, tabs: readonly string[]): Sheet {
     };
     if (fleet.layoutExcluded) yield {cells:['Layout exclusions', count(fleet.layoutExcluded),
       {value:'Paths skipped before scanning, outside capture totals.', span:widths.length - 2}]};
+    if (fleet.hierarchyNote) yield wholeRow(fleet.hierarchyNote, widths.length, 'subtitle');
     yield wholeRow(fleet.hierarchyPolicy ? 'Device requirements and evidence' : 'Agreement by peer group and setting', widths.length, 'section', 26);
     yield { cells: columns.map(({ label }) => label), style: 'header', height: 30 };
     for (const [index, item] of fleet.summary.entries()) {
+      const enforced = item.expectationSource === undefined ? undefined : item.enforced ? 'Yes' : 'No';
       yield {
         cells: [item.group, item.setting, item.devices, item.compared, item.unassessed, item.status,
           ...peerOnly<number | Cell | undefined>(fleet, item.majorityCount, rate(item.majorityCount, item.compared), item.outliers),
           item.matches, item.mismatches,
           rate(item.matches, item.compared), item.gapDevices,
           ...(fleet.groupScopedPolicy ? [item.expectationSource] : []),
+          ...(fleet.hierarchyNote ? [enforced] : []),
           ...(detailed ? [fleet.hierarchyPolicy ? item.observed : item.majority, item.expected] : [])],
         style: index % 2 === 0 ? 'body' : 'stripe',
       };

@@ -22,6 +22,8 @@ export const scopePickerHtml = `
       <select id="hierarchy-device-picker" aria-describedby="hierarchy-device-path hierarchy-device-count"></select>
       <p id="hierarchy-device-path" class="small muted"></p>
       <p id="hierarchy-device-count" class="small muted" role="status"></p>
+      <p id="inspect-hint" class="small muted">Choose a device to inspect its effective policy.</p>
+      <button id="inspect-current" type="button" class="text-button" hidden>View effective policy</button>
     </div>
     <p id="hierarchy-help" class="small" role="status"></p>
   </div>`;
@@ -74,6 +76,8 @@ export const scopePickerScript = String.raw`
         !candidate.count && 'No eligible capture'].filter(Boolean).join(' · ');
       return optionFor(label, candidate.group, candidate === selected);
     }));
+    byId('inspect-hint').hidden = !!selected;
+    byId('inspect-current').hidden = !selected;
     setText('hierarchy-device-path', selected?.label || '');
     byId('hierarchy-device-path').hidden = !selected || device;
     setText('hierarchy-device-count', number(choices.length) + ' of ' + countOf(members.length, 'device') +
@@ -136,6 +140,13 @@ export const scopePickerScript = String.raw`
     pickerSearch.focus();
   }
 
+  function showInspector() {
+    if (!showingDevice() || !state.hierarchy) return;
+    byId('overview').open = true;
+    byId('overview-title').focus();
+    byId('overview').scrollIntoView({block:'start'});
+  }
+  byId('inspect-current').addEventListener('click', showInspector);
   pickerSearch.addEventListener('input', renderDevicePicker);
   byId('hierarchy-clear-search').addEventListener('click', () => {
     pickerSearch.value = '';

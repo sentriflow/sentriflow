@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ConfigDocument } from '../src';
+import { ConfigDocument, SecretIndex } from '../src';
 import { parsedDocument } from './helpers/every-path';
 
 const prefix = 'interface Ethernet1\n shutdown\n';
@@ -86,6 +86,20 @@ test('end can leave VTY configuration even after two separators', () => {
   const end = doc.topLevel().at(-1)!;
   expect(doc.uncertainTopLevel(end)).toBe(true);
   expect(doc.hasGlobalBoundary(end)).toBe(false);
+});
+
+test('IOS requires consecutive source-backed endpoints after a separated empty VTY range', () => {
+  const text = prefix + 'line vty 16 31\n!\nntp server 192.0.2.1\ntacacs-server host 192.0.2.2 key 7 070C31\nend';
+  const doc = parsedDocument('cisco-ios', text);
+  const host = doc.byFirstWord('tacacs-server')[0]!;
+  expect(doc.hasGlobalBoundary(host)).toBe(true);
+  expect(doc.uncertainTopLevel(host)).toBe(true);
+  expect(SecretIndex.of(doc).maskedLine(host.loc.startLine)).not.toContain('070C31');
+  expect(doc.hasGlobalBoundary(doc.topLevel().at(-1)!)).toBe(false);
+  for (const source of [undefined, text.replace('!', '! note'), text.replace('192.0.2.1', '192.0.2.3')]) {
+    const copy = ConfigDocument.from({ roots: [...doc.roots], text: source, vendor: doc.vendor });
+    expect(copy.hasGlobalBoundary(host)).toBe(false);
+  }
 });
 
 test.each([95, 96, 104, 128, 129])('mapped ACL prefix length %i includes the fixed IPv6 portion', length => {

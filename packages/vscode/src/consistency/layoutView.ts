@@ -163,6 +163,7 @@ footer .actions { margin-left:auto; }
         <textarea id="patterns" rows="2" spellcheck="false" placeholder="{site}/{vendor}/{role}/{device}.*"></textarea>
         <details>
           <summary>Pattern examples</summary>
+          <p>Use one field per folder. <code>{site}/{role}/{device}.*</code> matches <code>Sydney/access/sw01.cfg</code>.</p>
           <p><code>{site}/*/{deviceType}/{device}.cfg</code> skips one folder and matches .cfg files.</p>
           <p><code>{org}/sites/{site}/{device}.*</code> and <code>{org}/cloud/{dc}/{device}.*</code> use fixed folders.</p>
           <p>Each path should match only one pattern. The vendor folder is a label. Scans detect the actual platform from file contents.</p>

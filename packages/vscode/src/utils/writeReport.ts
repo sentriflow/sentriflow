@@ -1,5 +1,7 @@
-import { lstat, open, unlink } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { BigIntStats } from 'node:fs';
+import { lstat, open, rename, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { Uri } from 'vscode';
 
 const networkPath = /^[\\/]{2}/;
@@ -14,20 +16,32 @@ export function isLocalReportFile(uri: Uri): boolean {
   return uri.scheme === 'file' && !uri.authority && isLocalFilePath(uri.fsPath) && !networkPath.test(uri.path);
 }
 
+const messages = {
+  exists: 'The selected file already exists. Select it again to confirm replacement.',
+  cleanup: 'Could not remove the incomplete report or policy. Check the selected folder.',
+  changed: 'The destination changed while saving. Check the file and try again.',
+  dirty: 'The destination has unsaved changes. Save or revert those edits first.',
+  unsafe: 'Choose a writable, regular local file. Links and special files cannot be replaced.',
+  input: 'Choose a different file. A scan input or repository layout cannot be replaced by an export.',
+};
+
 export class ReportWriteError extends Error {
-  constructor(readonly reason: 'exists' | 'cleanup', cause: unknown) {
-    super(reason, { cause });
+  constructor(readonly reason: keyof typeof messages, cause?: unknown) {
+    super(messages[reason], { cause });
   }
 }
 
-/** Create a private report without overwriting another file at the destination. */
+/** Create privately and exclusively. Only a selected, pinned regular file may
+ * be replaced. Stage beside it and keep the old file intact until rename. */
 export async function writeReport(
-  path: string,
+  destination: string,
   content: string | Uint8Array,
   validate: () => void,
+  original?: BigIntStats,
 ): Promise<void> {
   validate();
-  if (!isLocalFilePath(path)) throw new Error('Choose a local file.');
+  if (!isLocalFilePath(destination)) throw new Error('Choose a local file.');
+  const path = original ? join(dirname(destination), '.sentriflow-' + randomUUID() + '.tmp') : destination;
   const file = await open(path, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'EEXIST') throw new ReportWriteError('exists', error);
     throw error;
@@ -48,7 +62,22 @@ export async function writeReport(
     validate();
     const current = await lstat(path, { bigint: true });
     validate();
-    if (current.dev !== identity.dev || current.ino !== identity.ino) throw new Error('The destination changed while saving.');
+    if (current.dev !== identity.dev || current.ino !== identity.ino || !current.isFile() ||
+        current.nlink !== 1n || current.size !== BigInt(Buffer.byteLength(content))) {
+      throw new ReportWriteError('changed');
+    }
+    if (original) {
+      const latest = await lstat(destination, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') throw new ReportWriteError('changed', error);
+        throw error;
+      });
+      validate();
+      if (!latest.isFile() || latest.nlink !== 1n || latest.dev !== original.dev || latest.ino !== original.ino ||
+          latest.size !== original.size || latest.mtimeNs !== original.mtimeNs || latest.ctimeNs !== original.ctimeNs) {
+        throw new ReportWriteError('changed');
+      }
+      await rename(path, destination);
+    }
   } catch (error) {
     if (!identity) throw new ReportWriteError('cleanup', error);
     try {

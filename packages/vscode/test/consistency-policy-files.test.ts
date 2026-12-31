@@ -187,7 +187,7 @@ async function setupExport() {
   return { exportPolicy, close: () => close() };
 }
 
-test('exports approved JSON once and rejects stale previews and unsafe destinations', async () => {
+test('exports and replaces approved JSON and rejects stale previews and unsafe destinations', async () => {
   const { exportPolicy } = await setupExport();
   const output = join(directory, 'export.json');
   let target = uri(output);
@@ -203,9 +203,15 @@ test('exports approved JSON once and rejects stale previews and unsafe destinati
   target = uri(output);
   await exportPolicy();
   expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual(JSON.parse(policyText));
+  writeFileSync(output, 'previous export');
   await exportPolicy();
-  expect(messages.at(-1)?.text).toMatch(/already exists/);
+  expect(messages.at(-1)?.text).toMatch(/Policy saved/);
   expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual(JSON.parse(policyText));
+  target = uri(join(directory, '.sentriflow-layout.json'));
+  writeFileSync(target.fsPath, 'saved layout');
+  await exportPolicy();
+  expect(messages.at(-1)?.text).toMatch(/repository layout/);
+  expect(readFileSync(target.fsPath, 'utf8')).toBe('saved layout');
 });
 
 test.each(['panel closed', 'trust revoked', 'remote host'])('abandons the policy save for %s during the save dialog', async reason => {
