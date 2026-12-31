@@ -2,13 +2,16 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   compileHierarchy, consistencyLabels, ConsistencyPolicyError, displayConsistencyValue, isNoticeDimension,
-  normaliseNotice, noticeTemplate, type ConsistencyCheck, type ConsistencyVendor,
+  normaliseNotice, noticeModeFor, noticeTemplate, type ConsistencyVendor,
 } from '@sentriflow/core';
 import { openSource, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { editorGroups, editorTarget, reloadHierarchyTarget, type EditorLocation } from './editorContext';
 import { editorImpact, editorReport, editPolicy, policyChanges } from './editorModel';
 import { editHierarchyState, inheritBelow } from './editorHierarchy';
 import { deviceInspector } from './editorInspector';
+import { noticeSelection, visibleNotice } from './editorNotices';
+import { findNoticeSample, readNoticeSample, type NoticeViewer } from './noticeViewer';
+import { retainTemplates, templateSummaries } from './policyTemplates';
 import { editorHtml } from './editorView';
 import { editableSettings, type EditorMessage, type EditorPolicy, type EditorState, type EditorTarget } from './editorTypes';
 import { policyFilesAvailable, scopeLabel, type PolicyAttachment } from './policyImport';
@@ -24,7 +27,7 @@ export interface EditorReview {
 }
 
 interface EditorHost {
-  showNotice(scan: ConsistencySnapshot, vendor: ConsistencyVendor, check: ConsistencyCheck, index: number, current: () => boolean): Promise<void>;
+  viewer: NoticeViewer;
   review(vendor?: ConsistencyVendor): EditorReview;
   createHierarchy?(current: () => boolean): Promise<{review: EditorReview; location: EditorLocation} | undefined>;
   importPolicy(): Promise<EditorLocation | undefined>;
@@ -113,6 +116,7 @@ class Draft {
       type: 'state', revision, selection: scopeLabel(snapshot.scope), file: this.review.pendingHierarchy ? undefined : file?.name, pendingHierarchy: !!this.review.pendingHierarchy,
       version: this.value.version, grouping: this.value.version !== 1 ? this.value.grouping.by : undefined,
       target: this.target, groups, ...(this.value.version === 3 && {hierarchy, inspector:deviceInspector(this.value, this.target)}), focusDevice: this.focusDevice, ...valuesFor(this.value, this.target),
+      templates:templateSummaries(this.value), notice:noticeSelection(snapshot, this.value, this.target)?.notice,
       affected, unassessed: check?.unassessed.length ?? 0,
       variants: check?.variants.map(({values,devices}, i) => ({ values, count: devices.length, majority: i === 0 && !!check.majority })) ?? [],
       impact: this.impact(this.value), changes: policyChanges(original, this.value),
@@ -231,6 +235,40 @@ export class PolicyEditor implements vscode.Disposable {
     } finally { this.pending = false; }
   }
 
+  private async noticeAction(draft: Draft, message: Extract<EditorMessage,{type:'noticeAction'}>, current: () => boolean) {
+    const {action, fingerprint, index, base, requestId, dimension = draft.target.dimension} = message;
+    if (!isNoticeDimension(dimension)) return;
+    const {snapshot} = draft.review;
+    const {vendor} = draft.target;
+    const here = dimension === draft.target.dimension;
+    const selection = here ? noticeSelection(snapshot, draft.value, draft.target) : undefined;
+    const check = selection?.check;
+    const valid = (id?:number): id is number => id !== undefined && Number.isSafeInteger(id) && !!check?.variants[id]?.values[0];
+    if (action === 'sample' || action === 'compareSamples' || action === 'preview') {
+      if (!check || !valid(index) || (action === 'compareSamples' && !valid(base))) return;
+      return this.host.viewer.show(snapshot, vendor, check, index, action === 'compareSamples' ? base : undefined, current, action === 'preview');
+    }
+    if (typeof fingerprint !== 'string' || !noticeModeFor(fingerprint)) return;
+    const template = draft.value.noticeTemplates?.find(entry => entry.fingerprint === fingerprint);
+    const listed = selection?.notice.variants.find(item => item.fingerprint === fingerprint);
+    const reference = listed && check ? {vendor, check, index:listed.index} : undefined;
+    if (!visibleNotice(draft.value, draft.target, dimension, fingerprint) && fingerprint !== selection?.notice.expected &&
+        !(here && (listed || template))) return;
+    if (action === 'edit' && here && Number.isSafeInteger(requestId)) {
+      const sample = template?.text ? template : reference
+        ? await readNoticeSample(snapshot, vendor, reference.check, reference.index)
+        : await findNoticeSample(snapshot, dimension, fingerprint);
+      if (!current()) return;
+      if (!sample?.text) throw new ConsistencyPolicyError('No saved text or verified local sample matches this fingerprint. Enter the wording or refresh matching captures.');
+      this.post({type:'noticeEdit', revision:this.revision, requestId, fingerprint, dimension, text:sample.text,
+        hostname:sample.hostname, noticeMode:noticeModeFor(fingerprint), templateName:template?.name, storeText:!!template?.text});
+    } else if (action === 'view') {
+      await this.host.viewer.showExpected(snapshot, dimension, fingerprint, template, current, undefined, reference);
+    } else if (action === 'compare' && check && valid(index)) {
+      await this.host.viewer.showExpected(snapshot, dimension, fingerprint, template, current, {vendor, check, index}, reference);
+    }
+  }
+
   private async receive(panel: vscode.WebviewPanel, raw: unknown) {
     const draft = this.draft;
     if (panel !== this.panel || !draft || !record(raw) || this.pending) return;
@@ -271,16 +309,16 @@ export class PolicyEditor implements vscode.Disposable {
       }
       if (message.type === 'preview' || message.type === 'stage') {
         if (!Number.isSafeInteger(message.requestId) || !record(message.input)) return;
-        const {mode, text, noticeMode, hostname, noticeText, enforced} = message.input;
+        const {mode, text, noticeMode, hostname, noticeText, enforced, templateName, storeText} = message.input;
         if (typeof text !== 'string' || (mode !== 'exact' && mode !== 'absent' && mode !== 'clear')) return;
-        const next = editPolicy(draft.value, draft.target, {mode,text,noticeMode,hostname,noticeText,enforced});
+        const next = editPolicy(draft.value, draft.target, {mode,text,noticeMode,hostname,noticeText,enforced,templateName,storeText});
         if (message.type === 'preview') {
           const values = valuesFor(next, draft.target);
           const hierarchy = next.version === 3 ? editHierarchyState(next, draft.target) : undefined;
-          // Only echo a template for text the author just supplied. Imported policies carry fingerprints.
+          // Only echo a comparison preview for text the author just supplied.
           const template = noticeText === true && mode === 'exact' && isNoticeDimension(draft.target.dimension)
             ? noticeTemplate(normaliseNotice(text)!, noticeMode ?? 'exact', hostname?.trim()) : undefined;
-          return this.post({type:'preview', noticeTemplate:template, revision:this.revision, requestId:message.requestId, impact:draft.impact(next), ...(next.version === 3 && {hierarchy, inspector:deviceInspector(next, draft.target)}),
+          return this.post({type:'preview', templates:templateSummaries(next), notice:noticeSelection(snapshot, next, draft.target)?.notice, noticeTemplate:template, revision:this.revision, requestId:message.requestId, impact:draft.impact(next), ...(next.version === 3 && {hierarchy, inspector:deviceInspector(next, draft.target)}),
             values: draft.target.scope === 'group' ? values.override ?? values.platform : values.platform});
         }
         draft.replace(next);
@@ -299,6 +337,7 @@ export class PolicyEditor implements vscode.Disposable {
         const original = draft.review.original;
         const explicit = message.value === 'site-wins' || (original.version === 3 && original.precedence !== undefined);
         draft.replace(compileHierarchy({version:3, members:draft.value.members, rules:draft.value.rules,
+          ...(draft.value.noticeTemplates && {noticeTemplates:draft.value.noticeTemplates}),
           ...(explicit && {precedence:message.value})}));
       } else if (message.type === 'inheritBelow') {
         if (draft.value.version !== 3) return this.post({type:'error',message:'Open a hierarchy policy first.'});
@@ -334,12 +373,10 @@ export class PolicyEditor implements vscode.Disposable {
         const policy = draft.value;
         draft.replace(policy.version === 3 ? compileHierarchy({version: 3, members: policy.members, rules: [],
           ...(policy.precedence && {precedence:policy.precedence})})
-          : policy.version === 1 ? {...policy, expected: {}} : {...policy, platforms: {}});
-      } else if (message.type === 'notice') {
-        if (!isNoticeDimension(draft.target.dimension) || !Number.isSafeInteger(message.index)) return;
-        const check = draft.check();
+          : retainTemplates(policy.version === 1 ? {...policy, expected: {}} : {...policy, platforms: {}}));
+      } else if (message.type === 'noticeAction') {
         const revision = this.revision;
-        if (check) await this.host.showNotice(snapshot, draft.target.vendor, check, message.index, () => current() && revision === this.revision);
+        await this.noticeAction(draft, message, () => current() && revision === this.revision);
         return;
       } else if (message.type === 'open') {
         if (typeof message.deviceId !== 'string') return;
@@ -368,7 +405,7 @@ export class PolicyEditor implements vscode.Disposable {
         : {type:'error',message:explain(error)});
     } finally {
       // A concurrent evidence jump must never release the save lock.
-      if (message.type !== 'open' && message.type !== 'notice') this.pending = false;
+      if (message.type !== 'open' && message.type !== 'noticeAction') this.pending = false;
     }
   }
 }

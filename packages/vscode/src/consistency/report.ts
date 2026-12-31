@@ -51,6 +51,19 @@ export function consistencyHtml(nonce: string): string {
   .overview-note { margin-top: 7px; }
   .notice-mode { margin: 10px 0; }
   .notice-mode p { flex-basis: 100%; }
+  .notice-info { min-width: 0; max-width: 100%; }
+  .notice-info summary { font-size: 12px; padding: 2px 0; }
+  .notice-info code { display: block; max-width: 100%; }
+  .notice-name { font-weight: 600; overflow-wrap: anywhere; }
+  .notice-info[open] { flex-basis: 100%; }
+  .notice-mode select, .notice-reference select { max-width: 100%; }
+  .notice-reference { margin-top: 8px; }
+  .notice-card .variant-head { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .notice-card .variant-head > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
+  .notice-card .variant-head .status-line { margin: 0; }
+  .notice-card .source-line { flex-basis: 100%; overflow-wrap: anywhere; }
+  .frequency > span:last-child { white-space: nowrap; }
+  .variant-head .row-actions { min-width: 0; max-width: 100%; }
   .table-wrap { margin-top: 8px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 8px 13px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
@@ -186,7 +199,10 @@ export function consistencyHtml(nonce: string): string {
     .narrow-label { display: block; color: var(--muted); font-size: 11px; }
     .highlight, .preview-setting { grid-template-columns: minmax(0, 1fr); }
   }
-  @media (max-width: 450px) { h1 { font-size: 24px; } }
+  @media (max-width: 450px) {
+    h1 { font-size: 24px; }
+    #detail-filters > input, #detail-filters > select { flex: 1 1 100%; }
+  }
   ${fleetCss}
 </style>
 </head>
@@ -442,18 +458,25 @@ export function consistencyHtml(nonce: string): string {
   const noticeModeLabels = {
     exact: ['Exact text', 'Compares the notice text as configured.'],
     hostname: ['Ignore device hostname', 'Ignores the device’s configured hostname where it appears as a standalone token.'],
-    fields: ['Ignore named fields', 'Ignores values on Location, Site, Asset ID and Device ID lines.'],
-    'hostname+fields': ['Ignore hostname and named fields', 'Applies both the configured hostname and named field rules.'],
+    fields: ['Ignore named fields', 'Ignores single values on Location, Site, Asset, Asset ID and Device ID lines.'],
+    'hostname+fields': ['Ignore hostname and named fields', 'Ignores standalone hostnames and single values on Location, Site, Asset, Asset ID and Device ID lines.'],
   };
   const isNotice = (dimension) => noticeDimensions.has(dimension);
   function displayValue(dimension, value) {
     if (!isNotice(dimension)) return value;
-    const label = state.noticeLabels?.[value];
-    if (label) return label;
-    const [prefix, digest, extra] = value.split(':');
-    const mode = prefix === 'sha256' ? 'exact' : prefix.startsWith('sha256+') ? prefix.slice(7) : '';
-    if (extra !== undefined || !Object.hasOwn(noticeModeLabels, mode) || !/^[a-f0-9]{64}$/.test(digest)) return 'Notice';
-    return 'Notice ' + digest.slice(0, 12) + (mode === 'exact' ? '' : ' · ' + mode);
+    const name = state.noticeNames?.[value];
+    const check = activeGroup()?.checks.find(item => item.dimension === dimension);
+    const index = check?.variants.findIndex(variant => variant.values[0] === value) ?? -1;
+    if (index < 0) return name || 'Policy notice';
+    const label = 'Variant ' + (index + 1);
+    return name ? name + ' · ' + label : label;
+  }
+  function noticeDetails(key) {
+    const details = node('details', undefined, 'notice-info');
+    const mode = key.split(':')[0].slice(7) || 'exact';
+    details.append(node('summary', 'Fingerprint'), node('p', noticeModeLabels[mode]?.[0] || 'Notice', 'subtle'),
+      node('code', key));
+    return details;
   }
   const topicOf = (dimension) => endpointDimensions.has(dimension) ? 'endpoints'
     : isNotice(dimension) || dimension === 'bannerDisplay' ? 'notices' : 'access';
@@ -490,7 +513,10 @@ export function consistencyHtml(nonce: string): string {
   function valuesBlock(dimension, values, expected = false) {
     const list = node('div', undefined, 'tokens');
     if (!values.length) list.append(node('span', absenceLabel(dimension, expected), expected ? '' : 'subtle'));
-    for (const value of values) list.append(node('code', displayValue(dimension, value)));
+    for (const value of values) {
+      if (isNotice(dimension)) list.append(node('span', displayValue(dimension, value), 'notice-name'), noticeDetails(value));
+      else list.append(node('code', value));
+    }
     return list;
   }
 
@@ -790,14 +816,25 @@ export function consistencyHtml(nonce: string): string {
   }
 
   function expectationPanel(label, dimension, note) {
+    const expected = state.expected[dimension];
+    const setting = valuesBlock(dimension, expected, true);
+    if (isNotice(dimension) && expected.length) {
+      const saved = state.noticeTextAvailable?.includes(expected[0]);
+      note += saved ? ' · Approved text saved' : ' · Fingerprint only';
+      if (state.canViewNotices) {
+        const view = button(saved ? 'View approved text' : 'Find matching sample', () => send('viewExpectedNotice', { dimension }));
+        if (!saved) view.title = 'Look for this fingerprint in a local capture from the current review.';
+        setting.append(view);
+      }
+    }
     if (!state.peerMode) {
       const clear = button('Clear expectation', () => send('remove', { dimension }), 'text-button');
       clear.setAttribute('aria-label', 'Clear expectation for ' + state.labels[dimension]);
-      return panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension), clear);
+      return panel(label, note, setting, expectationSource(dimension), clear);
     }
     const editsDefault = state.scopeMode === 'platform';
     const targetValues = (editsDefault ? state.platformExpected : state.groupExpected)?.[dimension];
-    const effective = panel(label, note, valuesBlock(dimension, state.expected[dimension], true), expectationSource(dimension));
+    const effective = panel(label, note, setting, expectationSource(dimension));
     if (state.hierarchy || targetValues === undefined) return effective;
     const clearLabel = editsDefault ? 'Clear platform default'
       : state.platformExpected?.[dimension] !== undefined ? 'Reset to platform default' : 'Clear group override';
@@ -821,7 +858,7 @@ export function consistencyHtml(nonce: string): string {
     label.htmlFor = 'notice-mode';
     const select = node('select');
     select.id = 'notice-mode';
-    select.disabled = locked;
+    select.disabled = locked || state.readOnly || !!state.hierarchy;
     select.setAttribute('aria-describedby', 'notice-mode-hint');
     for (const [value, [label]] of Object.entries(noticeModeLabels)) {
       const option = node('option', label);
@@ -835,12 +872,16 @@ export function consistencyHtml(nonce: string): string {
       send('setNoticeMode', { dimension: check.dimension, mode: chosen });
     });
     const hints = [noticeModeLabels[mode][1], 'Line endings, trailing spaces and surrounding blank lines are normalized.'];
-    if (locked) hints.push('Clear the expectation to change the mode.');
-    if (state.canViewNotices) hints.push('View text and Compare open a local sample from the first device in each variant, even when filtered.');
-    const hint = node('p', hints.join(' '), 'subtle');
+    if ((state.hierarchy || locked) && state.policyFilesAvailable) hints.push('Use Edit policy to change the mode.');
+    if (state.canViewNotices) {
+      hints.push('View text opens the listed example locally, even when filtered.');
+      if (mode !== 'exact') hints.push('Preview ignored text highlights substitutions. Comparisons use the resulting text.');
+    } else hints.push('Viewing text requires a trusted local workspace and local captures.');
+    const hint = node('details', undefined, 'notice-info');
     hint.id = 'notice-mode-hint';
+    hint.append(node('summary', 'How text comparison works'), node('p', hints.join(' '), 'subtle'));
     wrapper.append(label, select, hint);
-    if (restoreFocus && !locked) queueMicrotask(() => select.focus({ preventScroll: true }));
+    if (restoreFocus && !select.disabled) queueMicrotask(() => select.focus({ preventScroll: true }));
     return wrapper;
   }
 
@@ -893,7 +934,7 @@ export function consistencyHtml(nonce: string): string {
       title.append(edit);
     }
     heading.append(title);
-    if (!state.readOnly && isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
+    if (isNotice(check.dimension)) heading.append(noticeModeControl(check, noticeModeFocused));
     if (check.majority) {
       const observed = panel('Observed majority', ratio(check.majority.count, check.compared) + ' agree · ' +
         ratio(check.compared, check.compared + check.unassessed.length) + ' devices compared',
@@ -996,8 +1037,62 @@ export function consistencyHtml(nonce: string): string {
     return details;
   }
 
-  function variantCard(check, variant, index, devices, query, reveal, isMajority, isExpected, noticeBases) {
-    const card = node('article', undefined, 'card');
+  // One reference picker per setting keeps every pair comparable without one picker per card.
+  const noticeReferences = new WeakMap();
+  function noticeComparison(check) {
+    if (!state.canViewNotices || !isNotice(check.dimension)) return;
+    const { dimension, variants } = check;
+    const expected = state.expected[dimension]?.[0];
+    const examples = variants.flatMap((variant, index) => variant.values.length ? [index] : []);
+    const hasAlternative = expected && examples.some(index => variants[index].values[0] !== expected);
+    if (examples.length < 2 && !hasAlternative) return;
+    const control = node('div', undefined, 'row-actions notice-reference');
+    const label = node('label', 'Compare with');
+    const select = node('select');
+    select.id = label.htmlFor = 'notice-reference';
+    const add = (value, title) => {
+      const option = node('option', title);
+      option.value = value;
+      select.append(option);
+    };
+    if (hasAlternative) add('expected', 'Expected · ' + displayValue(dimension, expected));
+    for (const index of examples) {
+      const variant = variants[index];
+      add(index, displayValue(dimension, variant.values[0]) + ' · ' + plural(variant.devices.length, 'device') +
+        (same(variant.values, check.majority?.values) ? ' · Majority' : ''));
+    }
+    if (noticeReferences.has(check)) select.value = noticeReferences.get(check);
+    select.addEventListener('change', () => {
+      noticeReferences.set(check, select.value);
+      renderDeviceResults(check);
+      byId('notice-reference')?.focus({ preventScroll: true });
+    });
+    control.append(label, select);
+    return { control, base: select.value };
+  }
+
+  function noticeActions(actions, check, index, label, base) {
+    const fields = { dimension: check.dimension, variant: index };
+    if (state.readOnly) fields.comparison = {vendor: state.activeVendor, group: state.activeGroup};
+    const view = button('View text', () => send('viewNotice', fields));
+    view.setAttribute('aria-label', 'View text for ' + label);
+    actions.append(view);
+    if (check.noticeMode && check.noticeMode !== 'exact') {
+      const preview = button('Preview ignored text', () => send('previewNotice', fields), 'text-button');
+      preview.setAttribute('aria-label', 'Preview ignored text for ' + label);
+      actions.append(preview);
+    }
+    if (base === undefined || base === String(index) ||
+        (base === 'expected' && state.policyMatches[check.dimension]?.variantMatches[index])) return;
+    const target = base === 'expected' ? 'expected' : 'variant ' + (Number(base) + 1);
+    const compare = button('Compare with ' + target, () => base === 'expected'
+      ? send('compareExpectedNotice', fields) : send('compareNotice', { ...fields, base: Number(base) }));
+    compare.setAttribute('aria-label', 'Compare ' + label + ' with ' + target);
+    actions.append(compare);
+  }
+
+  function variantCard(check, variant, index, devices, query, reveal, isMajority, isExpected, reference) {
+    const card = node('article', undefined, isNotice(check.dimension) ? 'card notice-card' : 'card');
     const header = node('div', undefined, 'variant-head');
     const setting = node('div');
     const badges = node('div', undefined, 'status-line');
@@ -1006,22 +1101,14 @@ export function consistencyHtml(nonce: string): string {
     if (isMajority) badges.append(badge('Majority', 'good'));
     else if (check.majority) badges.append(badge('Outlier variant', 'warning'));
     if (isExpected) badges.append(badge('Matches expected'));
+    if (reference === String(index)) badges.append(badge('Comparison reference'));
     setting.append(valuesBlock(check.dimension, variant.values), badges);
     header.append(setting);
     const actions = node('div', undefined, 'row-actions');
     const label = variant.values.map((value) => displayValue(check.dimension, value)).join(', ');
     if (state.canViewNotices && isNotice(check.dimension) && variant.values.length) {
-      const view = button('View text', () => send('viewNotice', { dimension: check.dimension, variant: index }));
-      view.setAttribute('aria-label', 'View text for ' + label);
-      actions.append(view);
-      const base = noticeBases.find((candidate) => candidate !== index &&
-        !same(check.variants[candidate].values, variant.values));
-      if (base !== undefined) {
-        const compare = button('Compare', () => send('compareNotice', { dimension: check.dimension, variant: index, base }));
-        const comparison = check.variants[base].values.map((value) => displayValue(check.dimension, value)).join(', ');
-        compare.setAttribute('aria-label', 'Compare ' + label + ' with ' + comparison);
-        actions.append(compare);
-      }
+      setting.append(node('p', 'Example · ' + variant.devices[0].deviceId, 'source-line subtle'));
+      noticeActions(actions, check, index, label, reference);
     }
     const scopeValues = (state.scopeMode === 'platform' ? state.platformExpected : state.groupExpected)?.[check.dimension];
     const canChoose = state.peerMode ? !same(scopeValues, variant.values) : !isExpected;
@@ -1045,7 +1132,13 @@ export function consistencyHtml(nonce: string): string {
       node('p', check.dimension === 'managementAcl' ? 'Comparable devices using each VTY binding' :
         isNotice(check.dimension) ? 'Comparable devices using each notice' : 'Comparable devices using each value', 'subtle'));
     aside.append(heading);
-    if (!check.frequencies.length) {
+    const absent = isNotice(check.dimension) && check.variants.find(variant => !variant.values.length);
+    if (absent) {
+      const row = node('div', undefined, 'frequency');
+      row.append(node('span', absenceLabel(check.dimension, false), 'subtle'),
+        node('span', ratio(absent.devices.length, check.compared)));
+      aside.append(row);
+    } else if (!check.frequencies.length) {
       aside.append(node('p', 'No explicit values observed.', 'frequency subtle'));
     }
     const rows = node('div');
@@ -1053,7 +1146,8 @@ export function consistencyHtml(nonce: string): string {
       rows.replaceChildren();
       for (const usage of check.frequencies.slice(0, limit)) {
         const row = node('div', undefined, 'frequency');
-        row.append(node('code', displayValue(check.dimension, usage.value)), node('span', ratio(usage.count, check.compared)));
+        row.append(node(isNotice(check.dimension) ? 'span' : 'code', displayValue(check.dimension, usage.value)),
+          node('span', ratio(usage.count, check.compared)));
         rows.append(row);
       }
       if (check.frequencies.length > limit) {
@@ -1101,18 +1195,6 @@ export function consistencyHtml(nonce: string): string {
       return;
     }
     const comparison = state.policyMatches[check.dimension];
-    const noticeBases = [];
-    if (state.canViewNotices && isNotice(check.dimension)) {
-      const expected = check.variants.findIndex((variant, index) => variant.values.length && comparison?.variantMatches[index]);
-      const majority = check.variants.findIndex((variant) => variant.values.length && same(variant.values, check.majority?.values));
-      for (const index of [expected, majority]) {
-        if (index >= 0 && !noticeBases.includes(index)) noticeBases.push(index);
-      }
-      for (const [index, variant] of check.variants.entries()) {
-        if (noticeBases.length >= 2) break;
-        if (variant.values.length && !noticeBases.includes(index)) noticeBases.push(index);
-      }
-    }
     const columns = node('div', undefined, 'columns');
     const settings = node('div');
     if (evidence) settings.append(evidence);
@@ -1131,6 +1213,8 @@ export function consistencyHtml(nonce: string): string {
         if (devices.length) shown.push({ variant, index, devices, isMajority, isExpected });
       });
     }
+    const reference = shown.some(item => item.variant.values.length) && noticeComparison(check);
+    if (reference) variants.append(reference.control);
     const reveal = Boolean(query) && shown.reduce((sum, item) => sum + item.devices.length, 0) <= 10;
     const cards = node('div');
     const pageKey = 'variants:' + check.dimension + ':' + status;
@@ -1138,7 +1222,7 @@ export function consistencyHtml(nonce: string): string {
       cards.replaceChildren();
       const limit = pages.get(pageKey) || pageSize;
       for (const row of shown.slice(0, limit)) {
-        cards.append(variantCard(check, row.variant, row.index, row.devices, query, reveal, row.isMajority, row.isExpected, noticeBases));
+        cards.append(variantCard(check, row.variant, row.index, row.devices, query, reveal, row.isMajority, row.isExpected, reference?.base));
       }
       if (shown.length > limit) {
         cards.append(button('Show more variants (' + (shown.length - limit).toLocaleString() + ' remaining)', () => {

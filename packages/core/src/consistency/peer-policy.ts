@@ -4,10 +4,10 @@ import {
   type GroupingMethod, type PeerGrouping, type PeerMember,
 } from './grouping';
 import { compileHierarchy, hierarchyLayerResolver, resolveHierarchySettings, type HierarchyPolicy, type HierarchyScope } from './hierarchy';
-import { noticeModeFor } from './notices';
+import { noticeModeFor, type NoticeTemplate } from './notices';
 import {
   ConsistencyPolicyError, evaluateConsistencyPolicy, isRecord, parseExpected, parsePlatformDocument,
-  readPolicyJson, rejectDuplicateKeys,
+  readPolicyJson, rejectDuplicateKeys, withNoticeTemplates,
   type ConsistencyPolicy, type ConsistencyPolicyMismatch, type ConsistencyPolicyResult,
   type ConsistencyPolicyUnassessed,
 } from './policy';
@@ -19,11 +19,13 @@ import {
 type Expected = ConsistencyPolicy['expected'];
 
 export type PeerPolicy = ({ version: 2 } | HierarchyPolicy) & {
+  noticeTemplates?: NoticeTemplate[];
   grouping: PeerGrouping;
   platforms: Partial<Record<ConsistencyVendor, { expected: Expected; groups: Record<string, Expected> }>>;
 };
 
 export type PeerPolicyResult = PeerPolicy & {
+  noticeTemplates?: never;
   status: ConsistencyPolicyResult['status'];
   mismatches: (ConsistencyPolicyMismatch & { vendor: ConsistencyVendor; hierarchyScope?: HierarchyScope; enforced?: true })[];
   unassessed: (ConsistencyPolicyUnassessed & { vendor?: string; hierarchyScope?: HierarchyScope; enforced?: true })[];
@@ -111,7 +113,7 @@ function parsePeerDocument(source: string, input: unknown): PeerPolicy {
     rejectDuplicateKeys(source);
     return compileHierarchy(input);
   }
-  if (!isRecord(input) || !hasOnly(input, ['version', 'grouping', 'platforms']) || input.version !== 2) {
+  if (!isRecord(input) || !hasOnly(input, ['version', 'grouping', 'platforms', 'noticeTemplates']) || input.version !== 2) {
     throw new ConsistencyPolicyError('Peer policy must specify version 2, grouping and platforms');
   }
   rejectDuplicateKeys(source);
@@ -139,7 +141,7 @@ function parsePeerDocument(source: string, input: unknown): PeerPolicy {
     }
     platforms[vendor] = { expected, groups };
   }
-  return { version: 2, grouping, platforms };
+  return withNoticeTemplates({ version: 2, grouping, platforms }, input.noticeTemplates);
 }
 
 export function parsePeerPolicy(json: string): PeerPolicy {
@@ -153,10 +155,10 @@ export function parsePolicyDocument(json: string): ConsistencyPolicy | PeerPolic
     ? parsePeerDocument(source, document) : parsePlatformDocument(source, document);
 }
 
-export function serializePolicyDocument(document: ConsistencyPolicy | PeerPolicy, space?: number): string {
+export function serializePolicyDocument(document: ConsistencyPolicy | PeerPolicy | HierarchyPolicy, space?: number): string {
   if (document.version === 3) {
-    const { version, precedence, members, rules } = document;
-    return JSON.stringify({ version, precedence, members, rules }, null, space);
+    const { version, precedence, members, rules, noticeTemplates } = document;
+    return JSON.stringify({ version, precedence, members, rules, noticeTemplates }, null, space);
   }
   return JSON.stringify(document, null, space);
 }
@@ -272,5 +274,6 @@ export function evaluatePeerPolicy(report: ConsistencyReport, policy: PeerPolicy
     }
   }
   const status = unassessed.length ? 'incomplete' : mismatches.length ? 'mismatch' : 'pass';
-  return { ...policy, status, mismatches, unassessed };
+  const { noticeTemplates: _private, ...settings } = policy;
+  return { ...settings, status, mismatches, unassessed };
 }

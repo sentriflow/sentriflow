@@ -1,3 +1,4 @@
+import { retainTemplates } from './policyTemplates';
 import {
   compileHierarchy, consistencyDimensions, ConsistencyPolicyError, consistencyVendors, hierarchyLayerResolver, hierarchyOrder, hierarchySelector,
   type HierarchyPolicy, type HierarchyRule, type HierarchyScope,
@@ -22,7 +23,7 @@ export function hierarchyKey({vendor, site, role, path}: Selector): string {
   return JSON.stringify([vendor, site, role, path]);
 }
 
-function includesSelector(member: Selector, selector: Selector): boolean {
+export function includesSelector(member: Selector, selector: Selector): boolean {
   return (selector.vendor === undefined || selector.vendor === member.vendor)
     && (selector.site === undefined || selector.site === member.site)
     && (selector.role === undefined || selector.role === member.role)
@@ -105,7 +106,7 @@ export function inheritBelow(document: HierarchyPolicy, target: EditorTarget) {
     return Object.keys(expected).length ? [{...rule, expected}] : [];
   });
   return {
-    next: compileHierarchy({version:3, members:document.members, rules, ...(document.precedence && {precedence:document.precedence})}),
+    next: retainTemplates(compileHierarchy({version:3, members:document.members, rules, ...(document.precedence && {precedence:document.precedence})}), document.noticeTemplates),
     removed, devices:state.overridden, label:hierarchyLabel(selector), values:state.declared,
   };
 }

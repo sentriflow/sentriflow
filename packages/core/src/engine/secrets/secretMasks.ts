@@ -595,10 +595,20 @@ export class SecretMasks {
     return prior !== undefined && quoteReading(maskUrls(prior)) !== quoteReading(maskUrls(updated)) ? prior : updated;
   }
 
-  /** `node.id` as `maskSecretText` masks it in the node's context. */
+  /** Mask the id as a configuration line and omit any inline notice from the result label. */
   #maskedIdText(node: ConfigNode): string {
     this.pieces(node);
-    return this.#maskedIds.get(node) ?? maskSecretText(node.id, readContextOf(this.#lines.scopeOf(node)));
+    const id = this.#maskedIds.get(node) ?? maskSecretText(node.id, readContextOf(this.#lines.scopeOf(node)));
+    // Keep delimiter-only headers. Even empty or negated declarations can have trailing text.
+    const banner = /^(?:(?:no|default)\s+)?banner\s+(?:motd|login|exec)\s+/i.exec(id);
+    if (banner && id.slice(banner[0].length) !== node.block?.delimiter) return banner[0] + SECRET_MASK;
+    // RouterOS can inline the menu and use any property order. Hide its arguments even when
+    // an unrelated finding uses this command as its location in a partial configuration.
+    if (!this.#lines.doc.vendor || this.#lines.doc.vendor.id === 'mikrotik-routeros') {
+      const note = /^(?:\/system[ \t/]+note[ \t/]+)?set(?=[ \t])/i.exec(id);
+      if (note && /[ \t]note[ \t]*=/i.test(id)) return note[0] + ' note=' + SECRET_MASK;
+    }
+    return id;
   }
 
   /** A node's id as the engine masks a result's `nodeId`: as a configuration line, then by the node's pieces. */

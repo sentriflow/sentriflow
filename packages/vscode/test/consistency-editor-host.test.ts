@@ -1020,3 +1020,127 @@ test('switching back to implicit precedence keeps saved version 3 policies compa
   await host.edit('save');
   expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8'))).toEqual(hierarchy);
 });
+
+test.each([v1, v2])('explicit approved wording stays out of review state and needs confirmation on every save, v$version', async policy => {
+  const host = setup(policy);
+  const text = 'Access restricted to operations on local-sample\nSite: TEST';
+  const name = 'Operations notice';
+  await host.scan();
+  await host.open();
+  await host.edit('target', {target:{...host.state().target, dimension:'motdBanner'}});
+  const input: EditorInput = {mode:'exact', text, noticeText:true, templateName:name, storeText:true,
+    noticeMode:'hostname+fields', hostname:'local-sample'};
+  await host.edit('stage', {requestId:1, input});
+  const key = host.state().notice!.expected!;
+  expect(key).toMatch(/^sha256\+hostname\+fields:/);
+  expect(host.state().templates).toEqual([{fingerprint:key, name, hasText:true}]);
+  await host.edit('apply');
+  expect(host.report()).toMatchObject({noticeTextAvailable:[key], noticeNames:{[key]:name}});
+  expect(JSON.stringify([host.state(), host.report(), messages])).not.toContain('local-sample');
+  await host.edit('noticeAction', {action:'edit', requestId:7, fingerprint:key});
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'noticeEdit', requestId:7, text, hostname:'local-sample', templateName:name});
+  await host.edit('save');
+  expect(existsSync(host.output.file.fsPath)).toBe(false);
+  notification.answer = (_text, actions) => actions.find(action => ['Include approved text','Remember for this exact selection'].includes(action));
+  await host.edit('save');
+  const approved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
+  expect(approved.noticeTemplates).toEqual([{fingerprint:key, name, text, hostname:'local-sample'}]);
+  expect(JSON.stringify([Array.from(host.links), messages, host.state(), host.report()])).not.toContain('local-sample');
+  host.activate();
+  await host.scan();
+  await host.open(false);
+  expect(host.state().templates).toEqual([{fingerprint:key, name, hasText:true}]);
+  host.output.file = uri(join(dirname(host.output.file.fsPath), 'safe.json'));
+  notification.answer = (_text, actions) => actions.find(action => ['Fingerprints only','This report only'].includes(action));
+  await host.edit('save');
+  const redacted = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
+  expect(redacted).toEqual({...approved, noticeTemplates:[{fingerprint:key,name}]});
+  expect(host.state().templates).toEqual([{fingerprint:key,name,hasText:false}]);
+  expect(host.report()).toMatchObject({noticeTextAvailable:[]});
+});
+
+test('load matching local text only on an explicit current request, then discard metadata without changing evaluation', async () => {
+  const host = setup();
+  const text = 'Reserved for the network team';
+  replaceCampus(host, configuration('campus-01', campusNtp).replace('interface', 'banner login #'+text+'#\ninterface'), 4);
+  await host.scan();
+  await host.open();
+  const notice = host.state().notice!;
+  expect(notice.variants).toHaveLength(2);
+  const fingerprint = notice.variants.find(entry => entry.fingerprint)!.fingerprint!;
+  expect(JSON.stringify(host.state())).not.toContain(text);
+  const request = {action:'edit',requestId:2,fingerprint};
+  await host.edit('noticeAction', request);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'noticeEdit', text, storeText:false});
+  const input = {mode:'exact', text, noticeText:true, templateName:'Legal', storeText:true};
+  await host.edit('stage', {requestId:3,input});
+  await host.edit('apply');
+  await host.edit('stage', {requestId:4,input:{mode:'exact', text:fingerprint, templateName:'',storeText:false}});
+  expect(host.state().changes).toMatchObject([{dimension:'noticeTemplates',template:{before:{name:'Legal',hasText:true}}}]);
+  expect(host.state().notice?.expected).toBe(fingerprint);
+  await host.edit('apply');
+  expect(host.report()).toMatchObject({policy:{modified:true},noticeNames:{}, noticeTextAvailable:[]});
+  const count = host.policyEditor().updates.length;
+  await host.edit('noticeAction', {...request, revision:0});
+  await host.edit('noticeAction', {...request, fingerprint:'sha256:'+'0'.repeat(64)});
+  expect(host.policyEditor().updates).toHaveLength(count);
+  writeFileSync(host.campus.fsPath, 'hostname changed');
+  await host.edit('noticeAction', request);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error'});
+});
+
+test('hierarchy aggregates notices at the chosen scope and retains shared metadata through precedence, undo and removal', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy','Include approved text'].includes(action));
+  await host.scan();
+  await host.open();
+  const select = (hierarchyScope:string) => host.edit('target',{target:{...host.state().target, dimension:'loginBanner', hierarchyScope}});
+  await select('global');
+  expect(host.state().notice?.variants).toMatchObject([{count:2}]);
+  const input = {mode:'exact', text:'Shared approved wording', noticeText:true, templateName:'Shared', storeText:true};
+  await host.edit('stage',{requestId:1,input});
+  const key = host.state().notice!.expected!;
+  expect(key).toMatch(/^sha256:/);
+  await select('site');
+  expect(host.state().notice).toMatchObject({expected:key,variants:[{count:1}]});
+  await host.stage(key);
+  await host.edit('precedence',{value:'site-wins'});
+  await select('global');
+  await host.stage('', 'clear');
+  expect(host.state().templates).toHaveLength(1);
+  await select('site');
+  await host.stage('', 'absent');
+  expect(host.state().templates).toHaveLength(0);
+  await host.edit('undo');
+  expect(host.state().templates).toEqual([{fingerprint:key,name:'Shared',hasText:true}]);
+  await host.edit('save');
+  const saved = JSON.parse(readFileSync(host.output.file.fsPath,'utf8'));
+  expect(saved.noticeTemplates).toEqual([{fingerprint:key, name:'Shared', text:input.text}]);
+  expect(saved.precedence).toBe('site-wins');
+  expect(saved.platforms).toBeUndefined();
+});
+
+test('an approved reference with ignored values always opens the selected group representative for editing', async () => {
+  const host = setup(v2);
+  const configure = (hostname:string) => configuration(hostname, campusNtp)
+    .replace('interface','banner login #Restricted to '+hostname+'#\ninterface');
+  replaceCampus(host, configure('campus-01'), 4);
+  writeFileSync(host.captures[1]!.fsPath, configure('branch-01'));
+  await host.scan();
+  await host.open();
+  const input = {mode:'exact',noticeText:true,noticeMode:'hostname',hostname:'sample',text:'Restricted to sample'};
+  await host.edit('stage',{requestId:1,input});
+  const key = host.state().notice!.expected!;
+  expect(key).toMatch(/^sha256\+hostname:/);
+  for (const group of ['campus','branch']) {
+    await host.edit('target',{target:{...host.state().target, group}});
+    await host.edit('stage',{requestId:2,input});
+    const request = {action:'edit', requestId:3, fingerprint:key};
+    await host.edit('noticeAction',request);
+    expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'noticeEdit', hostname:group+'-01', text:'Restricted to '+group+'-01'});
+  }
+  writeFileSync(host.captures[1]!.fsPath, 'hostname changed');
+  await host.edit('noticeAction',{action:'edit', requestId:4, fingerprint:key});
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error'});
+});

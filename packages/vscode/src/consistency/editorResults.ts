@@ -27,15 +27,13 @@ export const resultsCss = `
 
 export const resultsScript = String.raw`
   const isFingerprint = value => /^sha256(?:\+(?:hostname|fields|hostname\+fields))?:[a-f0-9]{64}$/.test(value);
-  const displayValue = value => {
+  const displayValue = (value, templates) => {
     if (/^(group|user|host) v3 (priv|auth|noauth)$/.test(value)) {
       const level = value.endsWith(' priv') ? 'authPriv' : value.endsWith(' auth') ? 'authNoPriv' : 'noAuthNoPriv';
       return value + ' (' + level + ')';
     }
     if (!isFingerprint(value)) return value;
-    const [mode, digest] = value.split(':');
-    const names = { sha256:'Exact', 'sha256+hostname':'Ignore hostname', 'sha256+fields':'Ignore fields', 'sha256+hostname+fields':'Ignore hostname and fields' };
-    return names[mode] + ' · ' + digest.slice(0, 12);
+    return noticeTitle(value, templates) + ' · ' + noticeModeName(fingerprintMode(value));
   };
   let selectedOnly = false;
   let comparisonSide = 'after';
@@ -156,6 +154,7 @@ export const resultsScript = String.raw`
         const prefix = setting?.enforced ? 'Enforced by ' : setting && setting.scope !== 'device' ? 'Inherited from ' : '';
         detail.append(node('span', prefix + source + ' · ', setting?.enforced ? 'inspector-source' : 'muted'),
           valueNode(row.values, 'Unchecked', 'Require absence'));
+        addNoticeView(detail, row.values?.[0], row.dimension);
         if (setting?.other.length) detail.append(inspectorTrace(row, setting, expanded.has(row.dimension)));
       }
       item.append(title, coverage, detail);

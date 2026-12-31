@@ -189,7 +189,9 @@ export async function loadConsistencyPolicy(
   } catch {
     throw new ConsistencyPolicyError('Cannot read policy as UTF-8 JSON');
   }
-  return parsePolicyDocument(json);
+  // Parsing verifies optional wording. Keep it out of scan state, workers and all output formats.
+  const { noticeTemplates: _private, ...document } = parsePolicyDocument(json);
+  return document;
 }
 
 export function policyChecks(document: PolicyDocument, report?: ConsistencyReport) {

@@ -1,4 +1,5 @@
 import { sshCipherNames, sshMacNames } from '@sentriflow/core';
+import { noticeFieldsScript } from './editorNoticeFields';
 import { accessCodec, accessRows } from './editorAccessFields';
 
 export const fieldsCss = `
@@ -126,8 +127,6 @@ export const fieldsScript = String.raw`
   const renderFields = (() => {
     const snapshots = new WeakMap();
     const switches = [['enabled','Enabled'],['disabled','Disabled']];
-    const noticeModes = [['exact','Exact text'],['hostname','Ignore device hostname'],['fields','Ignore named fields'],
-      ['hostname+fields','Ignore hostname and named fields']];
     let shown;
     function requireField(widget, message) {
       widget.required = true;
@@ -167,49 +166,7 @@ export const fieldsScript = String.raw`
       target?.scrollIntoView({ block: 'nearest' });
     }
 
-    function noticeFields(host) {
-      const saved = !input.noticeText && input.text;
-      const mode = input.noticeMode || (saved && /^sha256\+([^:]+)/.exec(saved)?.[1]) || 'exact';
-      const compose = (text, comparison, hostname, typing) => {
-        const next = { mode: 'exact', text, noticeText: true, noticeMode: comparison, hostname };
-        if (typing) shown = next;
-        changeInput(next, typing);
-        if (typing) shown = input;
-      };
-      host.append(help('Staging keeps only a fingerprint. Copy your text before switching settings or reviewing changes. Device banners stay unchanged.'));
-      if (saved) {
-        host.append(help('Comparison · ' + noticeModes.find(pair => pair[0] === mode)[1]),
-          button('Compose replacement', () => {
-            compose('', mode, '', false);
-            host.querySelector('textarea')?.focus();
-          }));
-        return;
-      }
-      const selector = selectControl(noticeModes, mode);
-      selector.addEventListener('change', () => {
-        compose(input.text, selector.value, selector.value.includes('hostname') ? input.hostname || '' : '', false);
-        host.querySelector('select')?.focus({ preventScroll: true });
-      });
-      host.append(labelled('Compare banners by', selector));
-      if (mode.includes('hostname')) {
-        const name = textControl(input.hostname, 'Hostname in the text below');
-        name.addEventListener('input', () => compose(input.text, mode, name.value, true));
-        host.append(labelled('Device hostname', name));
-      }
-      if (mode.includes('fields')) host.append(help('Values on Location, Site, Asset ID and Device ID lines may vary.'));
-      const text = node('textarea');
-      text.rows = 5;
-      text.autocomplete = 'off';
-      text.autocapitalize = 'off';
-      text.spellcheck = false;
-      text.placeholder = 'Enter the message without commands or delimiters';
-      text.value = input.text;
-      text.addEventListener('input', () => compose(text.value, mode, input.hostname || '', true));
-      const previewBox = node('details');
-      previewBox.id = 'banner-template';
-      previewBox.append(node('summary', 'Preview compared text'), node('pre'));
-      host.append(labelled('Banner text', text), previewBox);
-    }
+    ${noticeFieldsScript}
 
     ${accessRows}
     function rowFields(host, dimension, vendor) {
@@ -461,10 +418,7 @@ export const fieldsScript = String.raw`
         else rowFields(host, dimension, vendor);
       }
       const box = byId('banner-template');
-      if (box) {
-        box.hidden = !preview?.noticeTemplate;
-        box.querySelector('pre').textContent = preview?.noticeTemplate || '';
-      }
+      if (box) renderComparedText(box);
       return true;
     };
   })();

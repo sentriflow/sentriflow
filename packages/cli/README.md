@@ -65,7 +65,7 @@ cat router.conf | sentriflow -
 ```
 Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator, version 0.33.0
+SentriFlow Network Configuration Validator, version 0.34.0
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
@@ -86,8 +86,8 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 
 <!-- rule-sample:start -->
 ```
-SentriFlow CLI    0.33.0
-@sentriflow/core  0.33.0
+SentriFlow CLI    0.34.0
+@sentriflow/core  0.34.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -293,6 +293,29 @@ sentriflow -D ./access -v cisco-ios --consistency-policy ./access-policy.json -f
 ```
 
 Use the version 2 format to enforce settings across several platforms in one scan. With no required peer groups, `--glob access-03.cfg` can select one capture. Each included setting matches its exact normalized set. An empty array expects no explicit setting. All policy versions emit the detailed `consistencyPolicy` result and a compact `policyImpact` summary. The summary counts targeted devices as matched, mismatched or unassessed, counts untargeted devices separately, and lists per-setting counts and coverage gaps. A targeted device with any unassessed expectation counts as unassessed even when another expectation mismatches. Policy exit codes are 0 for pass, 1 for mismatch and 2 for incomplete coverage. Invalid policy input also exits 2. CI should check the process exit code because the ordinary rule gate applies independently. Use `--fail-on never` to make the explicit policy the only findings gate. See the [policy format and coverage details](https://docs.sentriflow.com.au/cli/commands/#enforce-approved-settings).
+
+#### Review approved banners and messages
+
+Policies with the optional `noticeTemplates` field require CLI and core 0.34.0 or later and SentriFlow for VS Code 0.27.0 or later. Older readers reject this field even when a template contains only a name and fingerprint.
+
+A policy can keep just the fingerprint of an approved message. To give engineers a readable reference, export a named notice from VS Code. Include the approved text only if everyone with access to that file may read it. This version 1 example stores the wording of a login banner.
+
+```json
+{
+  "version": 1,
+  "vendor": "cisco-ios",
+  "expected": { "loginBanner": ["sha256:ab266f85ec031caab35cdd7e2f5fbdacf6977c627b231eedfe2a6e816a1f7779"] },
+  "noticeTemplates": [{
+    "fingerprint": "sha256:ab266f85ec031caab35cdd7e2f5fbdacf6977c627b231eedfe2a6e816a1f7779",
+    "name": "Corporate login",
+    "text": "Authorised access only."
+  }]
+}
+```
+
+Omit `text` to retain just the name and fingerprint. Versions 2 and 3 accept the same top-level array, including templates for overridden rules. The CLI validates saved wording against the declared comparison mode and full fingerprint. A disagreement, duplicate fingerprint or unreferenced entry exits 2. Run `sentriflow --validate-policy ./policies/fleet.json -f human` before scanning.
+
+Template names, stored wording and sample hostnames stay out of CLI results and HTML and Excel reports. The policy file itself contains any text you chose to save. Older readers reject `noticeTemplates`. For older CI installations, remove that optional array and leave the fingerprint expectations intact.
 
 #### Export fleet consistency reports
 

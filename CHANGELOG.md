@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-31
+
+### Added
+
+- Review banner and MOTD wording in VS Code before approving it. Compare observed variants against each other or the expected text and preview which hostname and field values can vary.
+- Reuse named notice templates across policy scopes. Choose fingerprint-only storage or explicitly save approved wording. The CLI validates the wording against the fingerprint and keeps template metadata out of evaluation results.
+
+### Fixed
+
+- Mask inline banner and RouterOS note text in finding identifiers while retaining the source location.
+
 ## [0.33.0] - 2026-12-31
 
 ### Added

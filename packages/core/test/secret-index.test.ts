@@ -47,6 +47,33 @@ const ECHO_SOURCE = echo('ECHO-SOURCE', (node, context) => {
 
 const run = (doc: ConfigDocument | ConfigNode[], rules: readonly IRule[] = ECHOES): RuleResult[] => new RuleEngine().run(doc, [...rules]);
 
+test('inline banner wording stays out of finding identifiers while multiline headers keep their delimiter', () => {
+  for (const vendor of ['cisco-ios', 'cisco-nxos']) {
+    const doc = parse(vendor, 'banner motd #Sensitive wording#\nbanner motd ^C\nSensitive wording\n^C\n');
+    const results = run(doc, [echo('HEADER', node => node.id.startsWith('banner') ? 'Banner present' : null)]);
+    expect(results.map(({ nodeId }) => nodeId)).toEqual(['banner motd ****', 'banner motd ^C']);
+    expect(results.map(result => result.loc?.startLine)).toEqual([0, 1]);
+  }
+});
+
+test('masks trailing content after an empty parsed banner and RouterOS note assignments in either order', () => {
+  const labels = (vendor: string, source: string) => run(parse(vendor, source), [
+    echo('LOCATION', node => node.type === 'virtual_root' ? null : 'Location'),
+  ]).map(result => result.nodeId);
+  expect(labels('cisco-nxos', 'banner motd ##Private wording#')).toEqual(['banner motd ****']);
+  expect(labels('cisco-nxos', 'no banner motd #Private wording#')).toEqual(['no banner motd ****']);
+  expect(labels('cisco-ios', 'default banner login #Private wording#')).toEqual(['default banner login ****']);
+  expect(labels('cisco-ios', 'no banner login')).toEqual(['no banner login']);
+  for (const prefix of ['/system note set', '/system/note/set', '/system note\nset']) {
+    for (const args of ['note="Private wording" show-at-login=yes', 'show-at-login=no note="Private wording"']) {
+      const ids = labels('mikrotik-routeros', prefix + ' ' + args);
+      expect(ids.at(-1)).toBe(prefix.split('\n').at(-1)! + ' note=****');
+    }
+  }
+  expect(labels('mikrotik-routeros', '/system note set show-at-login=yes')).toEqual(['/system note set show-at-login=yes']);
+  expect(labels('mikrotik-routeros', '/system identity set name=branch')).toEqual(['/system identity set name=branch']);
+});
+
 /** The results whose message, node id or remediation holds `value`, as `<rule id> <start line>`. */
 const showing = (results: readonly RuleResult[], value: string): string[] =>
   results

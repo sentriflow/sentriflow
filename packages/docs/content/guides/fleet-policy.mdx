@@ -5,7 +5,7 @@ description: "Review a sample network fleet in VS Code, approve NTP expectations
 
 # From fleet assessment to an enforced policy
 
-Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.26.0 and CLI 0.33.0.
+Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.27.0 and CLI 0.34.0.
 
 ## 1. Open the example fleet
 
@@ -16,7 +16,7 @@ Review six saved configurations, decide which NTP settings to approve, and run t
 Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
 
 ```bash
-npm install -g @sentriflow/cli@0.33.0
+npm install -g @sentriflow/cli@0.34.0
 sentriflow --version
 ```
 
@@ -68,6 +68,10 @@ sentriflow --validate-policy ./reviewed-policy.json -f human
 ```
 
 The sample policy is valid even though two campus devices differ. To see a warning, temporarily give the branch override the same NTP server as the default. Check for `redundant-override`, then restore `192.0.2.20` for the branch before continuing.
+
+### Optional exercise with approved wording
+
+In a separate copy of the policy, add a login banner requirement for Cisco IOS. Enter `Authorised access only.` without the command or delimiters, name it `Corporate login` and select **Approved text + fingerprint**. Stage the change and review which devices lack the notice. Save two copies, choosing **Include approved text** in one and **Fingerprints only** in the other. Validate both files with the CLI. They enforce the same requirement. Only the first copy lets an engineer read the approved wording when the captures contain no matching example. [Review banner variants](/vscode/consistency/#compare-notice-variants)
 
 ### Optional exercise with a version 3 policy
 
@@ -125,7 +129,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install -g @sentriflow/cli@0.33.0
+      - run: npm install -g @sentriflow/cli@0.34.0
       - name: Enforce reviewed fleet policy
         run: |
           sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \

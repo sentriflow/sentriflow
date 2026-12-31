@@ -1,3 +1,4 @@
+import { retainTemplates } from './policyTemplates';
 import * as vscode from 'vscode';
 import {
   compileHierarchy, ConsistencyPolicyError, consistencyVendors, groupPeers, hierarchySelector, isConsistencyVendor,
@@ -235,7 +236,7 @@ export async function configureHierarchy(snapshot: ConsistencySnapshot, previous
     'SentriFlow: Review hierarchy membership', {modal:true, detail}, ...(choices && rules ? [keep, start] : [start]));
   if (!answer) return;
   validate();
-  const baseline = compileHierarchy({version:3, members, rules:rules ?? []});
+  const baseline = retainTemplates(compileHierarchy({version:3, members, rules:rules ?? []}), previous.noticeTemplates);
   const initial = answer === keep || !rules?.length ? baseline : compileHierarchy({version:3, members, rules:[]});
   return {baseline, initial, unmapped: !rules};
 }

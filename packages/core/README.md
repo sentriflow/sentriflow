@@ -34,6 +34,16 @@ bun add @sentriflow/core
 - `agreementLevel(count, compared)` classifies a strict majority from at least three comparable observations. `analyzeConsistency` adds the resulting `agreement` to those checks. Thresholds are **Unanimous** at 100%, **Strong** at 95% or more, **High** at 80% or more and **Weak** for the remaining strict majorities. Compare `compared` with the group's eligible device count to gauge coverage.
 - `buildPolicyImpact(report, result)` summarizes an evaluated version 1, 2 or 3 policy. Top-level outcomes partition targeted devices, with unassessed expectations taking precedence over mismatches. Each row counts device outcomes for a vendor, group and expected setting. Untargeted eligible devices and coverage gaps have separate fields. `getPolicyImpactEvidence(report, result, row, bucket)` retrieves the source lines and reasons available for that row and outcome. Policy status maps to exit codes 0 for pass, 1 for mismatch and 2 for incomplete coverage.
 
+## Comparing approved notices
+
+Use `analyzeNoticeVariants(peers, dimension, mode)` to review distinct eligible captures in a chosen scope. Each peer supplies a `deviceId` and an extracted `profile`. The check groups fingerprints and source lines. To inspect wording locally, pass a callback as the third argument of `extractConsistency`. The callback receives the notice dimension, exact fingerprint and normalized text. Treat that text as sensitive.
+
+From core 0.34.0, policies in versions 1, 2 and 3 can attach `noticeTemplates` to the document. A `NoticeTemplate` pairs one full, mode-qualified `fingerprint` with a `name` of 1–80 characters. Add `text` only when the policy should carry approved wording. For `hostname` and `hostname+fields`, include the sample `hostname` when substitution is needed. The `exact` and `fields` modes reject a hostname.
+
+Call `parseNoticeTemplate(entry)` to check and normalize a single entry. `parsePolicyDocument` also rejects duplicate fingerprints and templates without a declared expectation. After edits, use `referencedNoticeTemplates(document, candidates)` to keep entries referenced anywhere, including blocked and overridden rules. Omit `candidates` to filter the document’s own templates. A policy accepts up to 1,024 entries, 65,536 UTF-16 code units per body and 1,048,576 across all bodies.
+
+`serializePolicyDocument` preserves names, sample hostnames and any stored text. Protect that JSON as private data. Evaluation, policy impact and diagnostic results omit template metadata.
+
 ## Supported Vendors
 
 | Vendor | Platform | Status |

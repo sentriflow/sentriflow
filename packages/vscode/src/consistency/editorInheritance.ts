@@ -1,6 +1,6 @@
 export const inheritanceScript = String.raw`
   function describeValue(values) {
-    return values?.length ? values.map(displayValue).join(', ') : values ? 'absence' : 'no requirement';
+    return values?.length ? values.map(value => displayValue(value)).join(', ') : values ? 'absence' : 'no requirement';
   }
 
   function renderHierarchy() {
@@ -43,6 +43,7 @@ export const inheritanceScript = String.raw`
     }
     setText('effective-label', dirty() && !preview?.hierarchy ? 'Staged value' : 'Effective at ' + scopeNames[selected]);
     byId('effective').replaceChildren(mixed ? 'Varies by role' : valueNode(effective?.values, 'Unchecked', 'Require absence'));
+    if (!mixed && input.text !== effective?.values?.[0]) addNoticeView(byId('effective'), effective?.values?.[0], state.target.dimension);
     setText('source', mixed ? 'Select a preview device' : effective ? effective.label + (effective.enforced ? ' · Enforced' : '') : 'No requirement');
     if (showingDevice()) {
       const winner = hierarchy.layers.find(layer => layer.scope === hierarchy.source);
@@ -69,6 +70,7 @@ export const inheritanceScript = String.raw`
       item.append(node('strong', layer.label),
         node('div', status + (layer.enforced ? layer.blocked ? ' · Enforcement inactive' : ' · Enforced' : ''), 'muted'),
         ...(layer.values === undefined ? [] : [valueNode(layer.values, 'Unchecked', 'Require absence')]));
+      addNoticeView(item, layer.values?.[0], state.target.dimension);
       return item;
     }));
     const existing = state.hierarchy.declared !== undefined;

@@ -101,8 +101,8 @@ The report describes configuration exports. It cannot establish live reachabilit
 
 {/* rule-sample:start */}
 ```text
-SentriFlow CLI    0.33.0
-@sentriflow/core  0.33.0
+SentriFlow CLI    0.34.0
+@sentriflow/core  0.34.0
 Built-in rules    613
 Node.js           22.23.5
 ```
@@ -596,9 +596,30 @@ The review uses explicitly declared settings. An omitted setting is an empty obs
 
 #### Notice fingerprint modes
 
-Reports, policies and CLI output use one-way fingerprints for notices. The default **exact** mode compares the decoded notice with line endings normalised, trailing line whitespace removed and outer blank lines trimmed. Case, punctuation and internal spacing remain significant.
+Notice checks use one-way fingerprints in all three policy versions. The default **exact** mode compares the decoded notice with line endings normalised, trailing line whitespace removed and outer blank lines trimmed. Case, punctuation and internal spacing remain significant.
 
-Choose a template mode for a notice whose wording is shared across devices with device-specific values. **Hostname** allows a standalone occurrence of the configured hostname to vary. **Fields** allows a single simple value on a labelled `Location`, `Site`, `Asset ID` or `Device ID` line to vary. The label, separator and surrounding wording remain part of the comparison. **Hostname + fields** combines both rules. Select the mode in a trusted local VS Code review, inspect the variants, and choose **Set as expected** on the variant to enforce. The exported policy records the mode in the fingerprint. The CLI applies it at the configured platform or peer-group scope with `--consistency-policy`. [Review notice variants in VS Code](/vscode/consistency/#compare-notice-variants)
+Choose a template mode for a notice whose wording is shared across devices with device-specific values. **Hostname** allows a standalone occurrence of the configured hostname to vary. **Fields** allows a single simple value on a labelled `Location`, `Site`, `Asset`, `Asset ID` or `Device ID` line to vary. The label, separator and surrounding wording remain part of the comparison. **Hostname + fields** combines both rules. Select the mode in a trusted local VS Code review, inspect the variants, and choose **Set as expected** on the variant to enforce. The exported policy records the mode in the fingerprint. The CLI applies it at the configured platform or peer-group scope with `--consistency-policy`. [Review notice variants in VS Code](/vscode/consistency/#compare-notice-variants)
+
+Policies with the optional `noticeTemplates` field require CLI and core 0.34.0 or later and SentriFlow for VS Code 0.27.0 or later. Older readers reject this field even when a template contains only a name and fingerprint. Use the [VS Code policy editor](/vscode/consistency/#choose-what-the-policy-stores) to create a verified example. The following version 1 policy keeps the approved wording in plain text.
+
+```json
+{
+  "version": 1,
+  "vendor": "cisco-ios",
+  "expected": { "loginBanner": ["sha256:ab266f85ec031caab35cdd7e2f5fbdacf6977c627b231eedfe2a6e816a1f7779"] },
+  "noticeTemplates": [{
+    "fingerprint": "sha256:ab266f85ec031caab35cdd7e2f5fbdacf6977c627b231eedfe2a6e816a1f7779",
+    "name": "Corporate login",
+    "text": "Authorised access only."
+  }]
+}
+```
+
+Omit `text` and `hostname` for a named fingerprint-only reference. Omit the entire array for unnamed fingerprints or older clients. Each full fingerprint may appear once in this array and must be referenced by a declared notice requirement. The same template can serve several requirements, including overridden rules in a hierarchy. Give each template a name of 1–80 characters.
+
+Run `sentriflow --validate-policy policy.json` before deployment. Text must reproduce the fingerprint after normalisation in its stated mode. Only hostname modes accept a sample `hostname`. Validation rejects inconsistent text, duplicate entries and unused templates. A policy can include up to 1,024 templates with 65,536 characters per message and 1,048,576 combined. The file size limit still applies.
+
+Keep policies containing text in an appropriate private location. The CLI checks fingerprints in either storage mode. The optional name, wording and sample hostname stay out of consistency output and HTML and Excel reports.
 
 #### Additional Cisco IOS and IOS XE coverage
 
