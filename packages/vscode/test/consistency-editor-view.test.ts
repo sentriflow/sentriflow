@@ -28,7 +28,7 @@ test('scope picker distinguishes clearing a device from changing a scope or clea
     ({ clearDevice, resetPicker, pathKey, snapshot: () => [editScope(), waitingFor, showingDevice(), clearedName] })
   `).runInNewContext({
     byId: () => ({ addEventListener() {}, focus() {} }),
-    scopeNames: editorScopeNames, state, currentGroup: () => anchor,
+    scopeNames: editorScopeNames, state, currentGroup: () => anchor, post() {},
     stageThen: (fn: () => void) => stage.push(fn), renderState() {},
   });
 

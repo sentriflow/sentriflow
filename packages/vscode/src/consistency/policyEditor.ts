@@ -6,20 +6,21 @@ import {
 } from '@sentriflow/core';
 import { openSource, type ConsistencySnapshot } from '../commands/checkConsistency';
 import { editorGroups, editorTarget, reloadHierarchyTarget, type EditorLocation } from './editorContext';
-import { editorImpact, editorReport, editPolicy, policyChanges } from './editorModel';
+import { editorImpact, editorReport, editPolicy, policyChanges, reviewChanges } from './editorModel';
 import { editHierarchyState, inheritBelow } from './editorHierarchy';
 import { deviceInspector } from './editorInspector';
 import { noticeSelection, visibleNotice } from './editorNotices';
 import { findNoticeSample, readNoticeSample, type NoticeViewer } from './noticeViewer';
 import { retainTemplates, templateSummaries } from './policyTemplates';
 import { editorHtml } from './editorView';
-import { editableSettings, type EditorMessage, type EditorPolicy, type EditorState, type EditorTarget } from './editorTypes';
+import { editableSettings, type CommitMode, type EditorInput, type PolicyPersistence, type EditorMessage, type EditorPolicy, type EditorState, type EditorTarget } from './editorTypes';
 import { policyFilesAvailable, scopeLabel, type PolicyAttachment } from './policyImport';
 
 export interface EditorReview {
   snapshot: ConsistencySnapshot;
   original: EditorPolicy;
   file?: PolicyAttachment;
+  persistence?: PolicyPersistence;
   /** A newly assigned inventory is provisional until explicitly applied. */
   pendingHierarchy?: EditorPolicy;
   previousReport?: ConsistencySnapshot['report'];
@@ -31,8 +32,9 @@ interface EditorHost {
   review(vendor?: ConsistencyVendor): EditorReview;
   createHierarchy?(current: () => boolean): Promise<{review: EditorReview; location: EditorLocation} | undefined>;
   importPolicy(): Promise<EditorLocation | undefined>;
-  commit(review: EditorReview, draft: EditorPolicy, target: EditorTarget, save: boolean,
-    current: () => boolean): Promise<'applied' | 'saved' | 'cancelled'>;
+  remember(current: () => boolean, file: PolicyAttachment): Promise<void>;
+  commit(review: EditorReview, draft: EditorPolicy, target: EditorTarget, mode: CommitMode,
+    current: () => boolean): Promise<'applied' | 'cancelled' | {status:'copy' | 'retry' | 'error'; message:string}>;
 }
 
 function valuesFor(policy: EditorPolicy, target: EditorTarget) {
@@ -53,14 +55,31 @@ class Draft {
   target: EditorTarget;
   focusDevice?: string;
   dirty = false;
+  // Unsubmitted input stays in this trusted review only. Never persist it in workspace state.
+  recovery?: EditorInput;
+  retryMessage?: string;
+  explicitTarget = false;
+  waitingFor?: EditorState['waitingFor'];
+  siteGroup?: string;
   history: { value: EditorPolicy; target: EditorTarget }[] = [];
 
   private lastImpact?: { document: EditorPolicy; target: EditorTarget; result: ReturnType<typeof editorImpact> };
 
-  constructor(readonly review: EditorReview, location: EditorLocation) {
+  constructor(public review: EditorReview, location: EditorLocation, previous?: Draft) {
+    this.explicitTarget = !!(location.deviceId || location.hierarchyScope && location.hierarchyScope !== 'global');
     this.value = review.pendingHierarchy ?? review.original;
     this.target = editorTarget(review.snapshot, this.value, location);
     this.focusDevice = location.deviceId;
+    // Reusing a validated representative is not a new user selection. Keep
+    // the pause across Apply, a metadata update or a same-target reload.
+    if (previous && location === previous.target && this.value.version === 3) {
+      this.explicitTarget = previous.explicitTarget;
+      this.waitingFor = previous.waitingFor;
+      const prior = previous.value.version === 3 && previous.value.members.find(item => item.path === previous.siteGroup);
+      if (prior && this.value.members.some(item => item.path === prior.path && item.site === prior.site && item.vendor === prior.vendor)) {
+        this.siteGroup = previous.siteGroup;
+      }
+    }
   }
 
   get modified() {
@@ -72,8 +91,10 @@ class Draft {
       this.history.push({ value: this.value, target: this.target });
       if (this.history.length > 30) this.history.shift();
       this.value = next;
+      this.retryMessage = undefined;
     }
     this.dirty = false;
+    this.recovery = undefined;
   }
 
   impact(next: EditorPolicy) {
@@ -113,13 +134,14 @@ class Draft {
       return count + item.count;
     }, 0);
     return {
-      type: 'state', revision, selection: scopeLabel(snapshot.scope), file: this.review.pendingHierarchy ? undefined : file?.name, pendingHierarchy: !!this.review.pendingHierarchy,
+      type: 'state', revision, waitingFor:this.waitingFor, siteGroup:this.siteGroup,
+      retryMessage:this.retryMessage, explicitTarget: this.explicitTarget, persistence: this.review.persistence, selection: scopeLabel(snapshot.scope), file: this.review.pendingHierarchy ? undefined : file?.name, pendingHierarchy: !!this.review.pendingHierarchy,
       version: this.value.version, grouping: this.value.version !== 1 ? this.value.grouping.by : undefined,
       target: this.target, groups, ...(this.value.version === 3 && {hierarchy, inspector:deviceInspector(this.value, this.target)}), focusDevice: this.focusDevice, ...valuesFor(this.value, this.target),
       templates:templateSummaries(this.value), notice:noticeSelection(snapshot, this.value, this.target)?.notice,
       affected, unassessed: check?.unassessed.length ?? 0,
       variants: check?.variants.map(({values,devices}, i) => ({ values, count: devices.length, majority: i === 0 && !!check.majority })) ?? [],
-      impact: this.impact(this.value), changes: policyChanges(original, this.value),
+      impact: this.impact(this.value), changes: reviewChanges(original, this.value),
       canUndo: this.history.length > 0, canSave: this.value.version !== 1 || !!Object.keys(this.value.expected).length,
     };
   }
@@ -152,11 +174,11 @@ export class PolicyEditor implements vscode.Disposable {
     if (!current || this.hasDraftChanges) return this.invalidate();
     try {
       const review = this.host.review(fallback.vendor);
-      const location = review.original.version === 3
-        ? reloadHierarchyTarget(review.snapshot, review.original, current.target, current.value).location
-        : fallback;
-      this.draft = new Draft(review, location);
-      this.render();
+      const restored = review.original.version === 3
+        ? reloadHierarchyTarget(review.snapshot, review.original, current.target, current.value) : undefined;
+      this.draft = new Draft(review, restored?.location ?? fallback, current);
+      if (restored?.moved) this.draft.explicitTarget = false;
+      this.render({inventoryRefresh:true, targetUnavailable:restored?.moved});
       this.post({type:'restored'});
     } catch {
       this.invalidate();
@@ -167,12 +189,51 @@ export class PolicyEditor implements vscode.Disposable {
     void this.panel?.webview.postMessage(data);
   }
 
-  private render() {
+  /** Report actions may change the attachment without changing the reviewed rules.
+   * Do not remount the form or bump its revision while the user is typing. */
+  syncPersistence(attachmentSaved = false) {
+    const draft = this.draft;
+    if (!draft) return;
+    const updated = this.host.review(draft.target.vendor);
+    const provisional = !!draft.review.pendingHierarchy;
+    if (!provisional && updated.snapshot !== draft.review.snapshot) return this.invalidate();
+    if (!provisional && policyChanges(draft.review.original, updated.original).length) {
+      if (draft.modified) return this.invalidate();
+      this.draft = new Draft(updated, draft.target, draft);
+      this.render();
+      return;
+    }
+    if (attachmentSaved) draft.retryMessage = undefined;
+    // Remember changes only the binding. Keep the identity of the reviewed
+    // snapshot so a verified write is still available to Retry apply.
+    if (provisional || (draft.retryMessage && draft.review.current())) {
+      draft.review.file = updated.file;
+      draft.review.persistence = updated.persistence;
+    } else draft.review = updated;
+    this.post({type:'persistence', retryMessage:draft.retryMessage, persistence:updated.persistence, file:provisional ? undefined : updated.file?.name});
+  }
+
+  private render(flags: Pick<EditorState, 'inventoryRefresh' | 'targetUnavailable'> = {}) {
     if (!this.draft || !this.panel) return;
-    this.post({...this.draft.state(++this.revision), ...(this.inspect && {inspect:true}),
+    this.post({...this.draft.state(++this.revision), ...flags, ...(this.inspect && {inspect:true}),
       ...(this.proposalStaged && {proposalStaged:true})});
     this.proposalStaged = false;
     this.inspect = false;
+  }
+
+  /** A closed webview has no way to warn the user once its snapshot is stale. */
+  async confirmClosedDraft(): Promise<boolean> {
+    const draft = this.draft;
+    if (this.panel || !draft?.review.current() || !(draft.modified || draft.retryMessage)) return true;
+    const choice = await vscode.window.showWarningMessage(
+      'SentriFlow: The closed policy editor has unfinished changes.',
+      {modal:true, detail:'Reopen the draft to review it. Continuing discards the draft and any pending retry. Files stay unchanged.'},
+      'Reopen draft', 'Discard draft and continue');
+    if (this.panel || this.draft !== draft || !draft.review.current()) return false;
+    if (choice === 'Reopen draft') await this.show(draft.target, undefined, {resume:true});
+    if (choice !== 'Discard draft and continue') return false;
+    this.draft = undefined;
+    return true;
   }
 
   private async confirmReset() {
@@ -194,16 +255,16 @@ export class PolicyEditor implements vscode.Disposable {
         this.panel?.reveal();
         throw new ConsistencyPolicyError('Finish or discard the current draft before using a peer variant.');
       }
-      const review = this.host.review(location.vendor);
       // Re-entering via the report must not replace a provisional inventory
       // with a peer group name, or discard a device the user has cleared.
-      if (current?.review.current() && (current.review.pendingHierarchy || resume)) {
+      if (current?.review.current() && (current.review.pendingHierarchy || resume || (!this.panel && current.recovery))) {
         if (this.panel) {
           this.panel.reveal();
           return;
         }
         location = current.target;
       }
+      const review = this.host.review(location.vendor);
       const target = current?.review.current() && current.review.pendingHierarchy
         ? current.target : editorTarget(review.snapshot, review.original, location);
       const keep = current && current.review.current() && (current.value.version !== 1 || current.value.vendor === target.vendor);
@@ -216,9 +277,13 @@ export class PolicyEditor implements vscode.Disposable {
         this.proposalStaged = draft.modified;
         if (!draft.modified) void vscode.window.showInformationMessage('SentriFlow: This requirement is already set at the selected scope.');
       } else if (keep && current) {
-        if (current.dirty) {
+        if (current.dirty && (this.panel || !current.recovery)) {
           this.panel?.reveal();
           return this.post({type:'error', message:'Stage or discard the current input before switching settings.'});
+        }
+        if (location !== current.target && !current.recovery) {
+          current.waitingFor = current.siteGroup = undefined;
+          current.explicitTarget = !!(location.deviceId || location.hierarchyScope && location.hierarchyScope !== 'global');
         }
         current.target = target;
         current.focusDevice = location.deviceId;
@@ -241,7 +306,7 @@ export class PolicyEditor implements vscode.Disposable {
         listener.dispose();
         if (this.panel === panel) {
           this.panel = undefined;
-          if (this.draft) this.draft.dirty = false;
+          if (this.draft && !this.draft.recovery) this.draft.dirty = false;
           this.revision++;
         }
       });
@@ -302,10 +367,11 @@ export class PolicyEditor implements vscode.Disposable {
         const review = this.host.review(location.vendor);
         const restored = message.type === 'reload' && (draft.value.version === 3 || review.original.version === 3)
           ? reloadHierarchyTarget(review.snapshot, review.original, draft.target, draft.value) : undefined;
-        this.draft = new Draft(review, restored?.location ?? location);
-        this.render();
+        this.draft = new Draft(review, restored?.location ?? location, draft);
+        if (restored?.moved) this.draft.explicitTarget = false;
+        this.render({inventoryRefresh:message.type === 'reload', targetUnavailable:restored?.moved});
         if (restored?.moved) this.post({type:'info',message:review.original.version === 3
-          ? 'The previous hierarchy target is unavailable. Showing a device requirement in the refreshed review.'
+          ? 'The previous hierarchy target is unavailable. Choose a target in the refreshed review.'
           : 'The previous hierarchy is unavailable. Showing the refreshed review.'});
         return;
       }
@@ -318,9 +384,26 @@ export class PolicyEditor implements vscode.Disposable {
         this.draft = new Draft(hierarchy.review, hierarchy.location);
         return this.render();
       }
-      if (message.type === 'ready') return this.render();
+      if (message.type === 'ready') {
+        this.render();
+        if (draft.recovery) this.post({type:'recover', revision:this.revision, input:draft.recovery});
+        return;
+      }
+      if (message.type === 'picker' && draft.value.version === 3) {
+        // This session hint cannot change the validated editing target.
+        const scope = message.waitingFor;
+        if (scope !== undefined && !['site','role','device','vendor','global'].includes(scope)) return;
+        const siteGroup = message.siteGroup;
+        draft.siteGroup = siteGroup && draft.value.members.some(member => member.path === siteGroup) ? siteGroup : undefined;
+        draft.waitingFor = scope;
+        draft.explicitTarget = scope ? !!draft.siteGroup : draft.target.hierarchyScope !== 'global';
+        return;
+      }
       if (message.type === 'dirty') {
         draft.dirty = message.dirty === true;
+        const value = message.input;
+        draft.recovery = draft.dirty && record(value) && typeof value.text === 'string'
+          && ['exact','absent','clear'].includes(value.mode) ? value : undefined;
         return;
       }
       if (message.type === 'preview' || message.type === 'stage') {
@@ -339,12 +422,15 @@ export class PolicyEditor implements vscode.Disposable {
         }
         draft.replace(next);
       } else if (message.type === 'target') {
+        if (draft.dirty) return this.post({type:'error',message:'Stage the current edit first.'});
         const target = message.target;
         if (!record(target) || typeof target.vendor !== 'string' || typeof target.group !== 'string' ||
           !editableSettings.includes(target.dimension) || !['platform','group'].includes(target.scope)) return;
         const next = editorTarget(snapshot, draft.value, target);
         if (draft.target.vendor !== next.vendor || draft.target.group !== next.group) draft.focusDevice = undefined;
         draft.target = next;
+        draft.waitingFor = draft.siteGroup = undefined;
+        draft.explicitTarget = !!next.hierarchyScope && next.hierarchyScope !== 'global';
       } else if (message.type === 'precedence') {
         if (draft.value.version !== 3 || !['site-wins', 'role-wins'].includes(message.value)) {
           throw new ConsistencyPolicyError('Choose a supported hierarchy order.');
@@ -377,6 +463,7 @@ export class PolicyEditor implements vscode.Disposable {
       } else if (message.type === 'undo') {
         const previous = draft.history.pop();
         if (previous) {
+          draft.retryMessage = undefined;
           draft.value = previous.value;
           draft.target = previous.target;
           draft.focusDevice = undefined;
@@ -404,19 +491,45 @@ export class PolicyEditor implements vscode.Disposable {
         const column = this.captureColumn ?? vscode.ViewColumn.One;
         await openSource(source, line, column === panel.viewColumn ? vscode.ViewColumn.Beside : column);
         return;
-      } else if (message.type === 'apply' || message.type === 'save') {
+      } else if (message.type === 'remember') {
+        if (draft.modified || !draft.review.file || !draft.review.persistence?.canRemember) {
+          return this.post({type:'error',message:'Save and apply your changes before remembering a file.'});
+        }
+        this.pending = true;
+        await this.host.remember(current, draft.review.file);
+        if (panel === this.panel) {
+          this.syncPersistence();
+          this.post({type:'info',message:this.draft?.review.persistence?.remembered
+            ? 'Remembered for this selection.' : 'The saved policy is still in use for this review.'});
+        }
+        return;
+      } else if (message.type === 'apply' || message.type === 'saveApply' ||
+        message.type === 'saveCopy' || message.type === 'retryApply') {
         if (draft.dirty) return this.post({type:'error',message:'Stage the current edit first.'});
         this.pending = true;
         // Inspecting another setting does not change the last staged requirement.
         const applied = draft.value.version === 3 ? draft.history.at(-1)?.target ?? draft.target : draft.target;
-        const outcome = await this.host.commit(draft.review,draft.value,applied,message.type === 'save',current);
+        const outcome = await this.host.commit(draft.review,draft.value,applied,message.type,current);
+        if (typeof outcome === 'object' && outcome.status === 'retry') {
+          draft.retryMessage = outcome.message;
+          if (panel === this.panel) this.post({type:'persistence', persistence:draft.review.persistence,
+            file:draft.review.pendingHierarchy ? undefined : draft.review.file?.name, retryMessage:draft.retryMessage});
+        }
         if (panel !== this.panel) return;
-        if (outcome !== 'applied') return this.post({type:'info',message:outcome === 'saved' ? 'Policy saved. The current review is unchanged.' : 'Draft retained.'});
-        this.draft = new Draft(this.host.review(draft.target.vendor),draft.target);
+        if (outcome === 'cancelled') return this.post({type:'info',message:'Cancelled. Your draft and review are unchanged.'});
+        if (outcome !== 'applied') {
+          return this.post({type:outcome.status === 'copy' ? 'info' : 'error',
+            retry:outcome.status === 'retry', copy:outcome.status === 'copy', message:outcome.message});
+        }
+        this.draft = new Draft(this.host.review(draft.target.vendor), draft.target, draft);
       } else return;
       draft.dirty = false;
+      draft.recovery = undefined;
       this.render();
-      if (message.type === 'apply' || message.type === 'save') this.post({type:'applied'});
+      if (message.type === 'apply' || message.type === 'saveApply' || message.type === 'retryApply') {
+        const status = this.draft?.review.persistence;
+        this.post({type:'applied', saved:message.type !== 'apply', matchesFile:!!status?.file && !status.unsaved});
+      }
     } catch (error) {
       this.post(message.type === 'preview'
         ? {type:'preview',revision:this.revision,requestId:message.requestId,error:explain(error)}

@@ -1,4 +1,5 @@
 import { consistencyLabels, consistencyVendors, isConsistencyVendor } from '@sentriflow/core';
+import { persistenceScript } from './policyStatusView';
 import { noticeCss, noticeScript } from './editorNoticeView';
 import { inspectorHtml, inspectorStyles, inspectorScript } from './editorInspector';
 import { inheritanceScript } from './editorInheritance';
@@ -75,6 +76,16 @@ export function editorHtml(nonce: string): string {
   .selection summary span { display: inline-block; max-width: calc(100% - 1.5em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .notice { margin: 10px 0; background: var(--surface); border-left: 3px solid var(--focus); padding: 7px 9px; }
   .notice.error { border-color: var(--bad); }
+  #persistence { margin-top: 10px; padding: 7px 9px; background: var(--surface); border-left: 3px solid var(--good); }
+  #persistence.unsaved { border-color: var(--warning); }
+  #draft-paths { margin-top: 6px; }
+  #draft-paths ul { margin-top: 4px; }
+  #review-notice { scroll-margin-bottom: 100px; }
+  #review-dialog .actions { gap: 6px; }
+  @media (max-width: 480px) {
+    #review-dialog .actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    #review-dialog .actions button { overflow-wrap: anywhere; }
+  }
   .editor-section { margin-top: 16px; }
   .panel { margin-top: 8px; border: 1px solid var(--border); border-radius: 5px; }
   .panel-head { padding: 8px 10px; background: var(--surface); border-radius: 5px 5px 0 0; border-bottom: 1px solid var(--border); }
@@ -85,8 +96,8 @@ export function editorHtml(nonce: string): string {
   .target-fields .field { flex: 1 1 104px; }
   #target-field { flex-grow: 2; }
   #hierarchy-picker { margin-top: 4px; }
-  #hierarchy-device-picker { width: 100%; min-width: 0; padding-inline-end: 1.5em; text-overflow: ellipsis; }
-  #hierarchy-device-path { overflow-wrap: anywhere; }
+  #hierarchy-path-picker, #hierarchy-device-picker { width: 100%; min-width: 0; padding-inline-end: 1.5em; text-overflow: ellipsis; }
+  #hierarchy-context, #hierarchy-device-path { overflow-wrap: anywhere; }
   #hierarchy-chooser { margin-bottom: 3px; }
   .device-search { display: flex; align-items: center; gap: 6px; }
   .device-search input { flex: 1; }
@@ -175,6 +186,18 @@ export function editorHtml(nonce: string): string {
     <button id="reload" type="button" hidden>Reload review</button>
   </div>
   <div id="editor" hidden>
+    <div id="persistence" class="bar" hidden>
+      <div role="status">
+        <strong id="file-state"></strong>
+        <p id="file-detail" class="small muted"></p>
+      </div>
+      <button id="remember" type="button" hidden>Remember for this selection…</button>
+      <button id="retry" type="button" hidden>Retry apply</button>
+    </div>
+    <details id="draft-paths" class="panel panel-body" hidden>
+      <summary id="draft-paths-summary"></summary>
+      <ul id="draft-path-list" class="small"></ul>
+    </details>
     <div id="draft-coverage" class="bar panel panel-body">
       <p id="draft-summary" role="status"></p>
       <button id="discard-hierarchy" type="button" class="text-button" hidden>Discard hierarchy…</button>
@@ -329,17 +352,20 @@ export function editorHtml(nonce: string): string {
 </main>
 <dialog id="review-dialog" aria-labelledby="review-title">
   <h2 id="review-title" tabindex="-1">Review policy changes</h2>
-  <p id="review-coverage"></p>
+  <p id="review-targets" class="small warning"></p>
+  <ul id="changes" class="changes panel"></ul>
+  <p id="review-coverage" class="subtitle"></p>
   <ul id="review-evidence"></ul>
   <p id="review-impact" class="muted small"></p>
   <div id="review-validation"></div>
-  <ul id="changes" class="changes panel"></ul>
-  <p class="muted small subtitle">Apply updates this review only. Save as… writes a JSON policy. Neither changes device configurations.</p>
+  <p class="muted small subtitle">Save &amp; apply writes a JSON file and uses it in this review. Applying only keeps changes in memory. A copy leaves this review unchanged. Device configurations stay untouched.</p>
   <p id="review-notice" class="notice" role="status" hidden></p>
   <div class="actions">
     <button id="back" type="button">Back</button>
-    <button id="save" type="button">Save as…</button>
-    <button id="apply" type="button" class="primary">Apply to review</button>
+    <button id="copy" type="button">Save a copy…</button>
+    <button id="apply" type="button">Apply to review only</button>
+    <button id="save" type="button" class="primary">Save &amp; apply…</button>
+    <button id="retry-dialog" type="button" class="primary" hidden>Retry apply</button>
   </div>
 </dialog>
 <script nonce="${safeNonce}">
@@ -433,16 +459,42 @@ export function editorHtml(nonce: string): string {
   const groupTarget = () => state.target.scope === 'group';
   const currentGroup = () => state.groups.find(group => group.vendor === state.target.vendor && group.group === state.target.group);
   const sameTarget = (left, right) => ['scope','group','vendor','dimension','hierarchyScope'].every(key => left[key] === right[key]);
-  const globalSettings = vendor => {
-    const vendors = [...new Set(state.groups.map(group => group.vendor))];
-    return labels.capabilities[vendor].filter(key => vendors.every(vendor => labels.capabilities[vendor].includes(key)));
-  };
-  const targetFor = (candidate, scope, dimension = state.target.dimension) => {
-    const choices = scope === 'global' ? globalSettings(candidate.vendor) : labels.capabilities[candidate.vendor];
-    return { ...state.target, vendor: candidate.vendor, group: candidate.group, hierarchyScope: scope,
-      dimension: choices.includes(dimension) ? dimension : choices[0] };
-  };
   ${scopePickerScript}
+  ${persistenceScript}
+  let retryMessage = '';
+  function renderPersistence(editing) {
+    const value = state.persistence || {};
+    const status = policyStatus(value, editing);
+    const hasRetry = !!retryMessage;
+    const show = !!(status.summary || status.detail || hasRetry);
+    byId('persistence').hidden = !show;
+    byId('persistence').classList.toggle('unsaved', !!value.unsaved || hasRetry);
+    setText('file-state', status.summary);
+    setText('file-detail', retryMessage || status.detail);
+    byId('remember').hidden = !status.remember || hasRetry;
+    byId('remember').disabled = blocked();
+    byId('retry').hidden = !hasRetry;
+    byId('retry').disabled = blocked();
+    byId('retry-dialog').hidden = !hasRetry;
+    byId('retry-dialog').disabled = blocked();
+    byId('save').hidden = hasRetry;
+    return status;
+  }
+
+  function renderDraftPaths() {
+    const hierarchy = state.version === 3 && state.changes.length > 0;
+    const {outside, broad} = draftScopeSummary(state.changes, selectedSite);
+    const extra = (outside ? ' · ' + number(outside) + ' outside ' + pathLabel(selectedSite, 'site') : '') +
+      (broad ? ' · ' + number(broad) + ' at platform or policy level' : '');
+    const summary = countOf(state.changes.length, 'change') + ' in this draft' + extra;
+    byId('draft-paths').hidden = !hierarchy;
+    setText('draft-paths-summary', summary);
+    byId('draft-paths-summary').classList.toggle('warning', !!extra);
+    byId('draft-path-list').replaceChildren(...state.changes.map(change =>
+      node('li', (change.hierarchyLabel || 'Whole policy') + ' · ' + settingName(change.dimension))));
+    setText('review-targets', hierarchy ? summary + '. All listed changes will be included.' : '');
+  }
+
   const diffNumber = (before, after) => before === after ? number(after) : number(before) + ' → ' + number(after);
 
   function notice(message, error = false) {
@@ -456,11 +508,11 @@ export function editorHtml(nonce: string): string {
 
   function updateControls() {
     const disabled = !state || blocked();
-    ['new', 'hierarchy', 'open', 'mode', 'values', 'group', 'platform', 'target-picker', 'setting-picker', 'hierarchy-device-picker', 'hierarchy-device-search', 'hierarchy-path-picker'].forEach(id => {
+    ['new', 'hierarchy', 'open', 'mode', 'values', 'group', 'platform', 'target-picker', 'setting-picker', 'hierarchy-device-picker', 'hierarchy-device-search', 'hierarchy-path-picker', 'hierarchy-path-search', 'hierarchy-setting-picker', 'hierarchy-change-site', 'hierarchy-all-sites'].forEach(id => {
       byId(id).disabled = disabled;
     });
     if (state?.version === 3) byId('hierarchy-picker').querySelectorAll('button').forEach(button => { button.disabled = disabled; });
-    byId('hierarchy-clear-device').disabled = disabled || !showingDevice();
+    byId('hierarchy-clear-device').disabled = disabled || !(showingDevice() || waitingFor === 'device' && unsupported);
     byId('hierarchy-clear-search').disabled = disabled || !pickerSearch.value;
     byId('discard-hierarchy').hidden = !state?.pendingHierarchy;
     byId('discard-hierarchy').disabled = disabled;
@@ -478,13 +530,18 @@ export function editorHtml(nonce: string): string {
     byId('review-validation').inert = disabled;
     byId('undo').disabled = disabled || (!inputHistory.length && !state.canUndo);
     const pendingChanges = state && (dirty() || comparingDraft());
-    byId('review').disabled = disabled || Boolean(preview?.error) || (!pendingChanges && !state.canSave);
-    setText('review', !pendingChanges && state?.canSave ? 'Review and save…' : 'Review changes…');
+    const persistence = state && renderPersistence(pendingChanges);
+    byId('review').disabled = disabled || Boolean(preview?.error) ||
+      (!pendingChanges && (!state.canSave || hasErrors(state.impact)));
+    const primary = editorPrimaryAction(pendingChanges, retryMessage, persistence?.save);
+    setText('review', primary.label);
+    byId('review').classList.toggle('primary', primary.action !== 'saveCopy');
     byId('reload').hidden = !stale || !state;
     byId('reload').disabled = !!pending;
     const invalid = disabled || hasErrors(state.impact);
     byId('apply').disabled = invalid || (!state.changes.length && !state.pendingHierarchy);
     byId('save').disabled = invalid || !state.canSave;
+    byId('copy').disabled = invalid || !state.canSave;
     byId('back').disabled = Boolean(pending);
     byId('variants').querySelectorAll('button').forEach(element => { element.disabled = disabled; });
     byId('devices').querySelectorAll('button').forEach(element => { element.disabled = disabled; });
@@ -493,10 +550,12 @@ export function editorHtml(nonce: string): string {
     else if (pending) setText('draft-status', 'Working…');
     else if (preview?.error) setText('draft-status', 'Fix the requirement to continue');
     else if (state && hasErrors(preview?.impact || state.impact)) setText('draft-status', 'Resolve policy errors before applying or saving');
-    else if (state && dirty()) setText('draft-status', 'Review changes to stage this edit. Closing the editor discards unstaged input.');
+    else if (state && dirty()) setText('draft-status', 'Editing · Draft kept in this VS Code session');
+    else if (retryMessage) setText('draft-status', 'File saved · Review unchanged');
     else if (state?.pendingHierarchy) setText('draft-status', 'New hierarchy staged' + (changeCount ? ' · ' + countOf(changeCount, 'change') : ''));
     else if (changeCount) setText('draft-status', countOf(changeCount, 'draft change'));
-    else setText('draft-status', 'No pending changes');
+    else setText('draft-status', state?.persistence?.unsaved ? 'Applied to this review · Not saved' :
+      state?.persistence?.file ? 'In use for this review' : 'No draft changes');
   }
 
   ${inheritanceScript}
@@ -703,7 +762,7 @@ export function editorHtml(nonce: string): string {
     setText('setting', settingName(state.target.dimension));
     const heading = waitingFor ? scopeNames[waitingFor] + ' · No target selected' :
       state.hierarchy ? state.hierarchy.layers.find(layer => layer.scope === editScope()).label : group?.label || vendorName(state.target.vendor);
-    setText('target', heading);
+    setText('target', 'Editing · ' + heading);
     const selection = 'Selection · ' + state.selection;
     const expandable = selection.length > 64;
     byId('selection').hidden = expandable || !state.selection;
@@ -739,6 +798,7 @@ export function editorHtml(nonce: string): string {
       return option;
     }));
     byId('editor').hidden = false;
+    renderDraftPaths();
     renderTemplatePicker();
     renderForm();
     renderVariants();
@@ -809,14 +869,22 @@ export function editorHtml(nonce: string): string {
       const details = node('dl');
       details.append(fact(change.beforeEnforced ? 'Before · enforced' : 'Before', valueNode(change.before, label, 'Require absence', originals)),
         fact(change.afterEnforced ? 'Draft · enforced' : 'Draft', valueNode(change.after, label, 'Require absence')));
-      item.append(node('h3', settingName(change.dimension)), node('p', place, 'muted small'), details);
+      item.append(node('h3', settingName(change.dimension)), node('p', place, 'small'));
+      if (change.coverage) {
+        const {effective,overridden} = change.coverage;
+        const label = (change.after === undefined ? 'Previously applied to ' : 'Applies to ') +
+          countOf(effective, 'inventory device') + (overridden ? ' · ' + number(overridden) + ' overridden or blocked' : '');
+        item.append(node('p', label, effective ? 'small muted' : 'small warning'));
+      }
+      item.append(details);
       return item;
     });
     if (state.pendingHierarchy) changes.unshift(node('li', 'Create a hierarchy in this review. You can still compare peers.', 'small'));
-    if (!changes.length) changes.push(node('li', 'No pending changes. Choose Save as… to write the current policy to a JSON file.'));
+    if (!changes.length) return notice('No changes to apply.');
     byId('changes').replaceChildren(...changes);
     byId('review-notice').hidden = true;
     dialog.showModal();
+    dialog.scrollTop = 0;
     byId('review-title').focus();
   }
 
@@ -837,11 +905,11 @@ export function editorHtml(nonce: string): string {
   }
 
   function replaceInput(next, fromTyping = false) {
-    const previousDirty = dirty();
     byId('notice-load-error').hidden = true;
     noticeLoad = undefined;
     input = next;
-    if (previousDirty !== dirty()) post('dirty', { dirty: dirty() });
+    retryMessage = dirty() ? '' : state.retryMessage || '';
+    post('dirty', { dirty:dirty(), input:dirty() ? input : undefined });
     preview = undefined;
     awaitingPreview = dirty();
     requestId++;
@@ -968,14 +1036,21 @@ export function editorHtml(nonce: string): string {
   };
   byId('filter').addEventListener('change', filterDevices);
   byId('search').addEventListener('input', filterDevices);
-  byId('review').addEventListener('click', () => stageThen(openReview));
+  byId('review').addEventListener('click', () => {
+    const primary = editorPrimaryAction(dirty() || comparingDraft(), retryMessage, policyStatus(state.persistence || {}).save);
+    if (primary.action === 'review') return stageThen(openReview);
+    action(primary.action);
+  });
+  byId('remember').addEventListener('click', () => action('remember'));
+  for (const id of ['retry', 'retry-dialog']) byId(id).addEventListener('click', () => action('retryApply'));
   byId('hierarchy').addEventListener('click', () => action('hierarchy'));
   byId('new').addEventListener('click', () => action('new'));
   byId('open').addEventListener('click', () => action('import'));
   byId('reload').addEventListener('click', () => action('reload'));
   byId('discard-hierarchy').addEventListener('click', () => action('reload'));
   byId('apply').addEventListener('click', () => { if (dialog.open) action('apply'); });
-  byId('save').addEventListener('click', () => { if (dialog.open) action('save'); });
+  byId('save').addEventListener('click', () => { if (dialog.open) action('saveApply'); });
+  byId('copy').addEventListener('click', () => { if (dialog.open) action('saveCopy'); });
   byId('back').addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
   dialog.addEventListener('close', () => {
@@ -988,8 +1063,9 @@ export function editorHtml(nonce: string): string {
       if (state && message.revision < state.revision) return;
       if (dialog.open) dialog.close();
       const wasAction = pending;
+      retryMessage = message.retryMessage || '';
       const next = pending === 'stage' && afterStage;
-      if (!state || !sameTarget(state.target, message.target) || ['apply','save','import','reload','hierarchy','new','inheritBelow'].includes(wasAction)) {
+      if (!state || !sameTarget(state.target, message.target) || ['apply','saveApply','retryApply','import','reload','hierarchy','new','inheritBelow'].includes(wasAction)) {
         variantLimit = variantPageSize;
         deviceLimit = devicePageSize;
         comparisonSide = 'after';
@@ -999,11 +1075,8 @@ export function editorHtml(nonce: string): string {
       const restoreFocus = finishAction();
       clearPreviewTimer();
       stale = false;
-      if (!state || !wasAction || state.version !== message.version || ['hierarchy','import','reload','new'].includes(wasAction)) {
-        resetPicker();
-      }
-      if (wasAction === 'undo' && !waitingFor && !sameTarget(state.target, message.target)) resetPicker();
-      if (['apply','save','import','reload','hierarchy','new'].includes(wasAction)) selectedOnly = false;
+      syncPicker(message, wasAction);
+      if (['apply','saveApply','retryApply','import','reload','hierarchy','new'].includes(wasAction)) selectedOnly = false;
       if (wasAction === 'inheritBelow') selectedOnly = true;
       const enteringHierarchy = state && state.version !== 3 && message.version === 3;
       const changeDevice = message.version === 3 && (!state || state.target.group !== message.target.group);
@@ -1030,8 +1103,23 @@ export function editorHtml(nonce: string): string {
       else if (enteringHierarchy || wasAction === 'hierarchy' || wasAction === 'reload') byId('setting-picker').focus({ preventScroll: true });
       else restoreFocus();
       if (next) next();
+    } else if (message.type === 'recover' && state && message.revision === state.revision && !stale) {
+      inputHistory = [staged];
+      replaceInput(message.input);
+      notice('Recovered your unfinished edit. Review it or use Undo to discard it.');
+      focusInput();
+    } else if (message.type === 'persistence' && state) {
+      state.persistence = message.persistence;
+      state.retryMessage = message.retryMessage;
+      retryMessage = dirty() ? '' : state.retryMessage || '';
+      state.file = message.file;
+      setText('policy-name', (state.file || 'Policy draft') + ' · v' + state.version);
+      updateControls();
     } else if ((message.type === 'applied' || message.type === 'restored') && state) {
-      const status = message.type === 'restored' ? 'Previous review restored' : 'Applied to this review';
+      const status = message.type === 'restored' ? 'Previous review restored · Files unchanged' :
+        message.saved ? 'Saved and applied to this review' :
+        message.matchesFile ? 'Applied · Matches the saved file' :
+        state.persistence?.unsaved ? 'Applied to this review · Not saved' : 'Applied to this review';
       if (message.type === 'restored') {
         comparisonSide = 'after';
         selectedOnly = false;
@@ -1060,6 +1148,8 @@ export function editorHtml(nonce: string): string {
         return;
       }
       const wasPending = pending;
+      if (message.retry) state.retryMessage = retryMessage = message.message;
+      if (wasPending === 'saveCopy' && message.type === 'info' && dialog.open && message.copy) dialog.close();
       const stageError = wasPending === 'stage' && message.type === 'error';
       const restoreFocus = finishAction();
       if (message.type === 'stale') {
@@ -1075,6 +1165,7 @@ export function editorHtml(nonce: string): string {
         notice('');
       } else notice(message.message, message.type !== 'info');
       updateControls();
+      if (dialog.open && !byId('review-notice').hidden) byId('review-notice').scrollIntoView({block:'nearest'});
       if (stageError && input.mode === 'exact') focusInput();
       else restoreFocus();
       if ((wasPending === 'new' || wasPending === 'import' || wasPending === 'hierarchy') && !stale && awaitingPreview) sendPreview();

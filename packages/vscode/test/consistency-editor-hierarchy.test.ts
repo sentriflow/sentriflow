@@ -4,7 +4,7 @@ import {
   serializePolicyDocument, type ConsistencyDevice, type ConsistencyVendor, type HierarchyMember, type HierarchyScope,
 } from '@sentriflow/core';
 import { editHierarchyState, inheritBelow } from '../src/consistency/editorHierarchy';
-import { editPolicy, editorImpact, policyChanges } from '../src/consistency/editorModel';
+import { editPolicy, editorImpact, policyChanges, reviewChanges } from '../src/consistency/editorModel';
 import { editorHtml } from '../src/consistency/editorView';
 import type { EditorInput, EditorTarget } from '../src/consistency/editorTypes';
 
@@ -197,4 +197,13 @@ test('a site with mixed role enforcement has no representative inherited setting
   expect(effectivePeerExpected(next, 'cisco-ios', members[0]!.path).ntp).toEqual(['role.example']);
   expect(effectivePeerExpected(next, 'cisco-ios', members[2]!.path).ntp).toEqual([]);
   expect(policyChanges(original, next).some(change => change.precedence?.after === 'site-wins')).toBe(true);
+});
+
+test('draft review identifies cross-site paths and counts overrides without merging equal site names', () => {
+  let draft = editPolicy(original, target('site'), exact('campus-new.example'));
+  draft = editPolicy(draft, target('role', members[3]), exact('branch-new.example'));
+  const changes = reviewChanges(original, draft);
+  expect(changes).toHaveLength(2);
+  expect(changes[0]).toMatchObject({selector:{vendor:'cisco-ios',site:'campus'},coverage:{effective:1,overridden:2}});
+  expect(changes[1]).toMatchObject({selector:{vendor:'cisco-ios',site:'branch',role:'access'},coverage:{effective:1,overridden:0}});
 });

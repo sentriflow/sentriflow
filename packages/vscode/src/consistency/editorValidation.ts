@@ -23,9 +23,10 @@ export const validationScript = String.raw`
       dialog.close();
       return;
     }
-    if (waitingFor || target.hierarchyScope !== state.target.hierarchyScope) {
-      resetPicker();
-      renderState();
+    if (target.hierarchyScope && (waitingFor || !sameTarget(target, state.target))) {
+      const member = state.groups.find(entry => entry.vendor === target.vendor && entry.group === target.group);
+      if (member) selectMember(member, target.hierarchyScope, false, target.dimension);
+      return;
     }
     if (sameTarget(target, state.target)) {
       if (input.mode === 'exact') focusInput();
@@ -50,6 +51,7 @@ export const validationScript = String.raw`
       if (candidate && dimension && labels.capabilities[candidate.vendor]?.includes(dimension)) {
         const text = scope ? 'Review ' + scopeNames[scope] + ' requirement' : 'Review device setting';
         const target = targetFor(candidate, scope || 'device', dimension);
+        if (target.dimension !== dimension) return item;
         const link = button(text, () => editIssue(target));
         link.setAttribute('aria-label', [text, ...where].join(' · '));
         item.append(link);

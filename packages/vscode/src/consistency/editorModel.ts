@@ -1,5 +1,5 @@
 import {
-  compileHierarchy, hierarchySelector, consistencyLabels, validatePolicy, ConsistencyPolicyError, isConsistencyVendor,
+  compileHierarchy, hierarchyLayerResolver, hierarchySelector, consistencyLabels, validatePolicy, ConsistencyPolicyError, isConsistencyVendor,
   isEndpointDimension, isNoticeDimension, normaliseNotice, normalizePolicyRows, noticeKeysFor, noticeModes, parsePolicyDocument, serializePolicyDocument,
   sameConsistencyValues, validGroupLabel, validNoticeHostname, type ConsistencyGroup, type ConsistencyPolicy, type ConsistencyReport,
   type HierarchyRule, type PolicyDeviceImpact, type ConsistencyDevice,
@@ -288,10 +288,49 @@ export function policyChanges(before: EditorPolicy, after: EditorPolicy): Editor
       const inherited = defaults.get(JSON.stringify([vendor, undefined, dimension]));
       if (inherited) change.inherited = [...inherited.values];
     }
-    if (hierarchyLabel) change.hierarchyLabel = hierarchyLabel;
+    if (hierarchyLabel) {
+      change.hierarchyLabel = hierarchyLabel;
+      change.selector = selector;
+    }
     if (original?.enforced) change.beforeEnforced = true;
     if (edited?.enforced) change.afterEnforced = true;
     changes.push(change);
+  }
+  return changes;
+}
+
+/** Include every staged path, independent of the target currently being inspected.
+ * Count removed declarations against the original, and the rest against the draft. */
+export function reviewChanges(before: EditorPolicy, after: EditorPolicy): EditorChange[] {
+  const changes = policyChanges(before, after);
+  for (const side of ['before','after'] as const) {
+    const policy = side === 'before' ? before : after;
+    if (policy.version !== 3) continue;
+    const paths = new Map<string, EditorChange[]>();
+    for (const change of changes) {
+      if (!change.selector || (change.after === undefined) !== (side === 'before')) continue;
+      const key = hierarchyKey(change.selector);
+      const items = paths.get(key) ?? [];
+      items.push(change);
+      paths.set(key, items);
+      change.coverage = {effective: 0, overridden: 0};
+    }
+    if (!paths.size) continue;
+    const resolve = hierarchyLayerResolver(policy);
+    for (const member of policy.members) {
+      const layers = resolve(member);
+      for (const {scope} of layers) {
+        const items = paths.get(hierarchyKey(hierarchySelector(member, scope)));
+        if (!items) continue;
+        for (const {dimension, coverage} of items) {
+          const setting = dimension as EditorSetting;
+          if (!coverage || !settingsFor(member.vendor).includes(setting)) continue;
+          const winner = layers.findLast(layer => layer.expected[setting] !== undefined);
+          if (winner?.scope === scope) coverage.effective++;
+          else coverage.overridden++;
+        }
+      }
+    }
   }
   return changes;
 }

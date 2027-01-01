@@ -1,3 +1,4 @@
+import { persistenceScript } from './policyStatusView';
 import { editableSettings } from './editorTypes';
 import { fleetCss, fleetHtml, fleetRowsScript, fleetScript } from './reportFleet';
 
@@ -243,7 +244,11 @@ export function consistencyHtml(nonce: string): string {
       <div aria-live="polite">
         <p><span id="policy-label">Policy</span> · <strong id="policy-name"></strong></p>
         <p id="policy-scope" class="subtle"></p>
+        <p id="policy-detail" class="subtle" hidden></p>
       </div>
+      <button id="save-applied" class="primary" type="button" hidden>Save policy…</button>
+      <button id="retry-applied" class="primary" type="button" hidden>Retry apply</button>
+      <button id="remember-policy" type="button" hidden>Remember for this selection…</button>
       <button id="detach" type="button">Detach policy</button>
     </div>
     ${fleetHtml}
@@ -501,6 +506,7 @@ export function consistencyHtml(nonce: string): string {
     if (state) vscode.postMessage({ type, revision: state.revision, expectationsRevision: state.expectationsRevision, ...fields });
   }
 
+  ${persistenceScript}
   ${fleetRowsScript}
   ${fleetScript}
 
@@ -661,9 +667,19 @@ export function consistencyHtml(nonce: string): string {
     const attached = model.peerFile || attachment;
     const localHierarchy = !!model.hierarchy && !attached;
     byId('detach').textContent = localHierarchy ? 'Leave hierarchy' : 'Detach policy';
-    byId('attached-policy').hidden = !attached && !localHierarchy;
-    byId('policy-label').textContent = localHierarchy ? 'This review only' : 'Attached policy';
-    byId('policy-name').textContent = attached?.name || (localHierarchy ? 'Unsaved hierarchy' : '');
+    const value = model.persistence;
+    const status = policyStatus(value || {});
+    byId('attached-policy').hidden = !attached && !localHierarchy && !status.summary && !status.detail;
+    byId('detach').hidden = !attached && !localHierarchy;
+    byId('policy-label').textContent = value?.unsaved ? 'Applied to this review' : attached ? 'In use' : 'Policy';
+    byId('policy-name').textContent = value?.unsaved ? 'Not saved' : value?.file || attached?.name || (localHierarchy ? 'Not saved' : 'No file selected');
+    byId('policy-name').classList.toggle('warning', !!value?.unsaved);
+    byId('policy-detail').textContent = status.detail;
+    byId('policy-detail').hidden = !status.detail;
+    byId('save-applied').hidden = !status.save;
+    byId('save-applied').title = 'Save the applied policy. Newer editor changes stay in the draft.';
+    byId('retry-applied').hidden = !value?.retry;
+    byId('remember-policy').hidden = !status.remember;
     byId('policy-scope').textContent = model.peerFile
       ? [model.peerFile.scope, model.peerFile.modified ? 'Edited' : 'As imported',
         model.missingGroups?.length ? plural(model.missingGroups.length, model.hierarchy ? 'device' : 'policy group') + ' without eligible captures' : '']
@@ -671,6 +687,10 @@ export function consistencyHtml(nonce: string): string {
       : attachment ? model.vendors[attachment.vendor] + ' · ' + attachment.scope +
       ' · ' + (attachment.modified ? 'Edited' : 'As imported') +
       (report.groups.some(group => group.vendor === attachment.vendor) ? '' : ' · No eligible captures') : '';
+    if (value) {
+      const missing = model.missingGroups?.length;
+      byId('policy-scope').textContent = missing ? plural(missing, model.hierarchy ? 'device' : 'policy group') + ' without eligible captures' : '';
+    }
     byId('refresh').disabled = false;
     const local = model.policyFilesAvailable === true;
     const required = 'Open a trusted local workspace to configure peer groups, edit or import policies, or save files.';
@@ -1835,6 +1855,9 @@ export function consistencyHtml(nonce: string): string {
   byId('restore-layout').addEventListener('click', () => send('restoreLayout'));
   byId('layout').addEventListener('click', () => send('configureLayout'));
   byId('refresh').addEventListener('click', () => send('refresh'));
+  byId('save-applied').addEventListener('click', () => send('saveApplied'));
+  byId('retry-applied').addEventListener('click', () => send('retryApplied'));
+  byId('remember-policy').addEventListener('click', () => send('remember'));
   byId('edit-policy').addEventListener('click', () => {
     const dimension = view === 'fleet' || state.readOnly || showingExcluded ? undefined : active;
     send('editPolicy', {dimension});
