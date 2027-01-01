@@ -28,6 +28,12 @@ test('the UI does not promote a copy, failed write or prior file to a saved poli
   expect(status({unsaved:true, retry:true}).save).toBe(false);
 });
 
+test('both panels show a failed verification instead of promising the next scan', () => {
+  const state = {unsaved:false, nextScan:'site.json', remembered:false, approvalNeeded:true};
+  expect(status(state).detail).toBe('Approval needed · site.json');
+  expect(status({...state, approvalNeeded:false}).detail).toBe('Next scan · site.json');
+});
+
 test('scope summary distinguishes broad changes and a same-name site on another platform', () => {
   const summarize = new Script(persistenceScript + '\ndraftScopeSummary').runInNewContext({});
   const changes = [

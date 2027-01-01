@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.1] - 2027-01-01
+
+### Fixed
+
+- Refreshing captures or replacing a review asks before discarding an unfinished policy draft, even after the editor closes. Cancelling keeps the edits and any pending **Retry apply**.
+- Policy imports warn about unsaved JSON edits. **Use saved copy** reads the saved version for this report only. A remembered file that fails verification shows **Approval needed**.
+- Selecting a count under **Current policy** opens the devices for that setting and scope. A switch that fails DNS and passes Syslog appears only in the DNS mismatch list when filtering by setting.
+- Site and Device requirements remain visible when their last eligible capture is missing or excluded. Their missing evidence is counted separately from checked and unchecked devices.
+
 ## [0.28.0] - 2027-01-01
 
 ### Changed

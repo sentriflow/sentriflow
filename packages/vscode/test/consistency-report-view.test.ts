@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Script } from 'node:vm';
-import { consistencyLabels, consistencyVendors } from '@sentriflow/core';
+import { consistencyDimensions, consistencyLabels, consistencyVendors } from '@sentriflow/core';
 import { consistencyHtml } from '../src/consistency/report';
 import { fleetRowsScript, fleetScript } from '../src/consistency/reportFleet';
 
@@ -31,6 +31,16 @@ test('all six platforms remain visible even for a single device rule', () => {
   expect(visible.filter((row:{bucket:string}) => row.bucket === 'unchecked')).toHaveLength(5);
 });
 
+test('setting results omit unsupported platforms instead of labelling them unchecked', () => {
+  const supported = groups.map(group => ({
+    ...group, checks:consistencyDimensions(group.vendor).map(dimension => ({...group.checks[0], dimension})),
+  }));
+  const data = {...model, report:{groups:supported}, fleet:{rows:[]}};
+  expect(rows(data, 'syslog')).toHaveLength(6);
+  expect(rows(data, 'managementAcl')).toMatchObject([{vendor:'cisco-ios', bucket:'unchecked'}]);
+  expect(rows(data, 'sshCrypto')).toMatchObject([{vendor:'mikrotik-routeros', bucket:'unchecked'}]);
+});
+
 test('a changed issue leads and an unassessed device also lists other mismatches', () => {
   const visible = rows({ ...model, changedDevices:['campus/3.cfg','campus/5.cfg'], fleet:{ rows:[
     { group:'campus/0.cfg', dimension:'dns', mismatched:1 },
@@ -48,6 +58,7 @@ test('a changed issue leads and an unassessed device also lists other mismatches
 function navigation() {
   const nodes = new Map<string, {value:string; disabled:boolean}>();
   const clicks = new Map<string, () => void>();
+  const changes = new Map<string, (event:{target:{value:string}}) => void>();
   const sent: unknown[] = [];
   const facts: unknown[] = [];
   const texts: string[] = [];
@@ -58,7 +69,11 @@ function navigation() {
   function byId(id:string) {
     if (!nodes.has(id)) nodes.set(id,{
       value:'', disabled:false, ...{
-        focus() {}, scrollIntoView() {}, append() {}, addEventListener() {}, replaceChildren() {}, querySelector() {return byId('option');},
+        focus() {}, scrollIntoView() {}, append() {},
+        addEventListener(event:string, callback:(event:{target:{value:string}}) => void) {
+          if (event === 'change') changes.set(id, callback);
+        },
+        replaceChildren() {}, querySelector() {return byId('option');},
         setAttribute() {}, classList:{toggle() {}},
       },
     });
@@ -85,10 +100,11 @@ function navigation() {
     badge: (label:string) => node('span', label), ratio: (a:number, b:number) => a + ' / ' + b,
     plural: (n:number, word:string) => n + ' ' + word + (n === 1 ? '' : 's'),
     addFact: (_container:unknown, value:number, label:string) => facts.push({value, label}),
-    button(label:string, click:() => void) { clicks.set(label, click); return {setAttribute() {}}; },
+    button(label:string, click:() => void) { texts.push(label); clicks.set(label, click); return {setAttribute() {}}; },
     send: (type:string, message:unknown) => sent.push({type, message}),
   });
-  return { ...controls, byId, clicks, sent, facts, texts, node };
+  const setSetting = (value:string) => changes.get('fleet-setting')!({target:{value}});
+  return { ...controls, byId, clicks, sent, facts, texts, node, setSetting };
 }
 
 test('Apply selects the edited site and setting across fleet and peer views, even after refresh', () => {
@@ -254,4 +270,116 @@ test('Any mismatch includes overlapping devices once and opens a known failure w
   expect(ui.byId('fleet-any-mismatch')).toMatchObject({hidden:true,disabled:true});
   expect(ui.byId('fleet-status').value).toBe('all');
   expect(ui.byId('fleet-info').textContent).not.toContain('Any mismatch');
+});
+
+test('setting and declaration counts filter the matching evidence, independently of whole-policy priority', () => {
+  const ui = navigation();
+  const vendor = 'cisco-ios';
+  const paths = ['Sydney/a.cfg', 'Sydney/b.cfg', 'Perth/c.cfg', 'Melbourne/d.cfg'];
+  const groups = paths.map(group => ({vendor, group, devices:1, checks:['syslog','dns','ntp','aaa'].map(dimension => ({
+    dimension, unknown:[], variants:[{devices:[{deviceId:group}]}],
+  }))}));
+  const rule = {vendor, scope:'site', expected:['192.0.2.1'], matched:0, mismatched:1, unassessed:0};
+  const syslog = {dimension:'syslog', matched:1, mismatched:2, unassessed:0, unchecked:1, rules:[
+    {...rule, site:'Sydney', matched:1, representative:paths[0], effectivePaths:paths.slice(0,2)},
+    {...rule, site:'Perth', representative:paths[2], effectivePaths:[paths[2]]},
+  ]};
+  const settings = [
+    syslog,
+    {dimension:'dns', matched:0, mismatched:1, unassessed:0, unchecked:3,
+      rules:[{...rule, site:'Sydney', representative:paths[0], effectivePaths:[paths[0]]}]},
+    {dimension:'aaa', matched:0, mismatched:0, unassessed:0, unchecked:4, rules:[]},
+  ];
+  const payload = {
+    labels:consistencyLabels, report:{groups, excluded:[]}, skipped:0, showFleet:true, changedDevices:paths,
+    peerPolicy:{settings, peers:[]}, fleet:{devices:3, matched:0, mismatched:2, unassessed:1, untargeted:1, gaps:[], rows:[
+      {group:paths[0], dimension:'dns', mismatched:1},
+      {group:paths[0], dimension:'syslog', matched:1},
+      {group:paths[1], dimension:'ntp', unassessed:1},
+      {group:paths[1], dimension:'syslog', mismatched:1},
+      {group:paths[2], dimension:'syslog', mismatched:1},
+    ]},
+  };
+  const visible = () => {
+    ui.clicks.clear();
+    ui.renderFleetDevices();
+    return [...ui.clicks.keys()].sort();
+  };
+  ui.receiveReport(payload, true);
+  ui.renderFleetControls();
+  expect(ui.byId('fleet-any-mismatch').hidden).toBeTrue();
+  expect(ui.byId('option').hidden).toBeTrue();
+  ui.clicks.get('2 mismatched')();
+  expect(visible()).toEqual(['b.cfg', 'c.cfg']);
+  ui.clicks.get('b.cfg')();
+  expect(ui.sent.at(-1)).toMatchObject({type:'inspectDevice', message:{group:paths[1], dimension:'syslog'}});
+  ui.byId('fleet-status').value = 'unchecked';
+  expect(visible()).toEqual(['d.cfg']);
+  ui.clicks.get('d.cfg')();
+  expect(ui.sent.at(-1).message.dimension).toBe('syslog');
+
+  ui.renderFleetRequirements();
+  ui.clicks.get('1 mismatched')(); // Last declaration, Perth.
+  expect(ui.byId('fleet-status-text').textContent).toContain('Site · cisco-ios · Perth');
+  expect(visible()).toEqual(['c.cfg']);
+  ui.setSetting('dns');
+  expect(ui.byId('fleet-status').value).toBe('all');
+  expect(visible()).toHaveLength(4);
+  ui.byId('fleet-status').value = 'mismatched';
+  expect(visible()).toEqual(['a.cfg']);
+
+  ui.setSetting('');
+  expect(ui.byId('fleet-any-mismatch').hidden).toBeFalse();
+  expect(ui.byId('option').hidden).toBeFalse();
+  ui.byId('fleet-query').value = 'syslog';
+  ui.byId('fleet-status').value = 'mismatched';
+  expect(visible()).toEqual(['c.cfg']);
+  ui.byId('fleet-status').value = 'any-mismatch';
+  expect(visible()).toEqual(['b.cfg','c.cfg']);
+  ui.clicks.get('b.cfg')();
+  expect(ui.sent.at(-1).message.dimension).toBe('syslog');
+
+  ui.setSetting('syslog');
+  ui.clicks.get('1 mismatched')();
+  ui.receiveReport({...payload, focusDimension:'aaa', appliedTarget:{vendor, dimension:'aaa', group:paths[2]}}, false);
+  ui.renderFleetControls();
+  expect(ui.byId('fleet-setting').value).toBe('aaa');
+  expect(ui.byId('fleet-status').value).toBe('all');
+  expect(visible()).toHaveLength(4);
+  ui.clicks.get('a.cfg')();
+  expect(ui.sent.at(-1).message.dimension).toBe('aaa');
+});
+
+test('unavailable declarations remain visible without phantom results or actions requiring eligible devices', () => {
+  const ui = navigation();
+  const counts = {matched:0, mismatched:0, unassessed:0, unavailable:2};
+  const rule = {...counts, vendor:'cisco-ios', site:'Sydney', scope:'site', expected:['192.0.2.1'],
+    representative:'Sydney/a.cfg', effectivePaths:[]};
+  const setting = {...counts, dimension:'syslog', unchecked:0, rules:[rule]};
+  const payload = {
+    labels:consistencyLabels, report:{groups:[], excluded:[]}, memberCount:2, skipped:0, policyFilesAvailable:true,
+    peerPolicy:{settings:[setting], peers:[]},
+    fleet:{devices:0, matched:0, mismatched:0, unassessed:0, untargeted:0, gaps:[], rows:[]},
+  };
+  ui.receiveReport(payload, true);
+  ui.renderFleetControls();
+  expect(ui.texts).toContain('192.0.2.1');
+  expect(ui.texts).toContain('0 eligible devices');
+  expect(ui.texts).toContain('2 members without an eligible capture');
+  expect(ui.texts).not.toContain('0 matched');
+  expect(ui.texts).not.toContain('0 unchecked · no requirement');
+  expect(ui.clicks.has('Edit requirement…')).toBeFalse();
+  expect(ui.byId('fleet-info').textContent).toContain('No eligible captures');
+
+  const eligible = {vendor:rule.vendor, group:'Perth/b.cfg', devices:1,
+    checks:[{dimension:'syslog', unknown:['b.cfg'], variants:[]}]};
+  ui.texts.length = 0;
+  ui.receiveReport({...payload, memberCount:3, report:{groups:[eligible], excluded:[]},
+    peerPolicy:{settings:[{...setting, unchecked:1}], peers:[]}, fleet:{...payload.fleet, untargeted:1}}, true);
+  ui.renderFleetControls();
+  expect(ui.byId('fleet-info').textContent).toContain('No eligible captures for the configured requirements');
+  expect(ui.texts).toContain('0 eligible devices using this requirement');
+  expect(ui.texts).toContain('1 unchecked · no requirement');
+  expect(ui.texts).not.toContain('0 matched');
+  expect(ui.clicks.has('Edit requirement…')).toBeTrue();
 });

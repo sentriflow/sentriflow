@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionContext, Memento, Uri } from 'vscode';
-import { fake, messages, notification, quickPick, resetFake } from './fake-vscode';
+import { editors, fake, messages, notification, quickPick, resetFake } from './fake-vscode';
 
 const { PolicyBindings } = await import('../src/consistency/policyImport');
 const { registerConsistency } = await import('../src/consistency/review');
@@ -139,6 +139,112 @@ test('restores the prior binding if trust changes while storage is updating', as
   });
   await expect(bindings.apply(request)).rejects.toThrow(/trusted local workspace/);
   expect(links.size).toBe(0);
+});
+
+test.each(['selection','window'] as const)('a failed %s recheck requires approval until the original bytes are verified', async mode => {
+  const { bindings } = setup();
+  quickPick.answer = items => items.find(item => item.mode === mode);
+  await bindings.apply((await bindings.prepareImport(selection))!);
+  writeFileSync(policyPath, policyText.replace('192.0.2.10','192.0.2.11'));
+  expect(await bindings.resolve(selection)).toBeUndefined();
+  expect(bindings.describe(selection)).toMatchObject({approvalNeeded:true, remembered:false});
+  expect(bindings.describe(selection).message).toContain('approval');
+  expect(await bindings.resolve(selection)).toBeUndefined();
+  writeFileSync(policyPath, policyText);
+  const verified = await bindings.resolve(selection);
+  expect(verified?.mode).toBe(mode);
+  expect(bindings.describe(selection,verified).approvalNeeded).toBeUndefined();
+});
+
+test('cancelling a dirty import stops before scope selection and edits after approval block attachment', async () => {
+  const { bindings,links } = setup();
+  const dirty = {uri:uri(policyPath),isDirty:true};
+  editors.documents = [dirty];
+  expect(await bindings.prepareImport(selection)).toBeUndefined();
+  expect(messages.at(-1)?.text).toContain('unsaved changes');
+  expect(quickPick.shown).toEqual([]);
+  editors.documents = [];
+  const approved = (await bindings.prepareImport(selection))!;
+  editors.documents = [dirty];
+  await expect(bindings.apply(approved)).rejects.toThrow(/unsaved changes/);
+  expect(links.size).toBe(0);
+  editors.documents = [];
+  await bindings.apply(approved);
+  editors.documents = [dirty];
+  expect(await bindings.resolve(selection)).toBeUndefined();
+  expect(bindings.describe(selection).approvalNeeded).toBe(true);
+  expect(links.size).toBe(1);
+});
+
+test('explicitly choosing the saved copy pins its bytes for this report only', async () => {
+  const { bindings, links } = setup();
+  editors.documents = [{ uri: uri(policyPath), isDirty: true }];
+  notification.answer = (_text, actions) => actions.find(action =>
+    action === 'Use saved copy' || action === 'Apply policy');
+  const request = (await bindings.prepareImport(selection))!;
+  expect(quickPick.shown).toEqual([]);
+  expect(request.policy).toMatchObject({ mode: 'review', expected: { ntp: ['192.0.2.10'] } });
+  await bindings.apply(request);
+  expect(links.size).toBe(0);
+  expect(bindings.describe(selection, request.policy)).toMatchObject({
+    remembered: false, canRemember: false, message: expect.stringContaining('unsaved changes'),
+  });
+  editors.documents = [];
+  expect(bindings.describe(selection, request.policy).canRemember).toBe(true);
+  writeFileSync(policyPath, policyText.replace('192.0.2.10', '192.0.2.11'));
+  await expect(bindings.apply(request)).rejects.toThrow(/file changed/);
+});
+
+test('an explicit saved copy cannot grant a remembered link permission for dirty input', async () => {
+  const { bindings, links } = setup();
+  await bindings.apply((await bindings.prepareImport(selection))!);
+  const original = [...links.values()];
+  editors.documents = [{ uri: uri(policyPath), isDirty: true }];
+  notification.answer = (_text, actions) => actions.find(action =>
+    action === 'Use saved copy' || action === 'Apply policy');
+  const copy = (await bindings.prepareImport(selection))!;
+  await bindings.apply(copy);
+  expect(copy.policy.mode).toBe('review');
+  expect(bindings.describe(selection, copy.policy)).toMatchObject({ remembered: false, approvalNeeded: true });
+  expect([...links.values()]).toEqual(original);
+  expect(await bindings.resolve(selection)).toBeUndefined();
+  editors.documents = [];
+  const verified = await bindings.resolve(selection);
+  expect(bindings.describe(selection, verified).remembered).toBe(true);
+});
+
+test('a completed save during link storage rolls back the new link', async () => {
+  const { bindings, storage, links } = setup();
+  const request = (await bindings.prepareImport(selection))!;
+  const update = storage.update;
+  patch(storage, 'update', async (key: string, value: unknown) => {
+    await update(key, value);
+    if (value) writeFileSync(policyPath, policyText.replace('192.0.2.10', '192.0.2.11'));
+  });
+  await expect(bindings.apply(request)).rejects.toThrow(/file changed/);
+  expect(links.size).toBe(0);
+});
+
+test('a dirty edit during link storage rolls back the new link', async () => {
+  const {bindings,storage,links} = setup();
+  const request = (await bindings.prepareImport(selection))!;
+  const update = storage.update;
+  patch(storage,'update',async (key:string, value:unknown) => {
+    await update(key,value);
+    if (value) editors.documents = [{uri:uri(policyPath),isDirty:true}];
+  });
+  await expect(bindings.apply(request)).rejects.toThrow(/unsaved changes/);
+  expect(links.size).toBe(0);
+});
+
+test('forgetting a failed link clears the next scan warning', async () => {
+  const {bindings} = setup();
+  await bindings.apply((await bindings.prepareImport(selection))!);
+  writeFileSync(policyPath,'{}');
+  notification.answer = (_text,actions) => actions.find(action => action === 'Forget link');
+  expect(await bindings.resolve(selection)).toBeUndefined();
+  expect(bindings.describe(selection).nextScan).toBeUndefined();
+  expect(bindings.describe(selection).approvalNeeded).toBeUndefined();
 });
 
 test('cancelling policy approval leaves the selection link untouched', async () => {

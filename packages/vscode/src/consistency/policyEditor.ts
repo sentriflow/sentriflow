@@ -47,6 +47,7 @@ function valuesFor(policy: EditorPolicy, target: EditorTarget) {
 }
 
 const stale = 'The review changed. Reload the editor to work with the current review.';
+const retryDetail = 'Continuing ends Retry apply. The saved file stays on disk and can be imported later.';
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const explain = (error: unknown) => error instanceof ConsistencyPolicyError ? error.message : 'Could not update the policy. Check the current review and try again.';
 
@@ -84,6 +85,10 @@ class Draft {
 
   get modified() {
     return this.dirty || !!this.review.pendingHierarchy || policyChanges(this.review.original, this.value).length > 0;
+  }
+
+  get unfinished() {
+    return this.modified || !!this.retryMessage;
   }
 
   replace(next: EditorPolicy) {
@@ -221,28 +226,52 @@ export class PolicyEditor implements vscode.Disposable {
     this.inspect = false;
   }
 
-  /** A closed webview has no way to warn the user once its snapshot is stale. */
-  async confirmClosedDraft(): Promise<boolean> {
-    const draft = this.draft;
-    if (this.panel || !draft?.review.current() || !(draft.modified || draft.retryMessage)) return true;
-    const choice = await vscode.window.showWarningMessage(
-      'SentriFlow: The closed policy editor has unfinished changes.',
-      {modal:true, detail:'Reopen the draft to review it. Continuing discards the draft and any pending retry. Files stay unchanged.'},
-      'Reopen draft', 'Discard draft and continue');
-    if (this.panel || this.draft !== draft || !draft.review.current()) return false;
-    if (choice === 'Reopen draft') await this.show(draft.target, undefined, {resume:true});
-    if (choice !== 'Discard draft and continue') return false;
-    this.draft = undefined;
-    return true;
+  /** Confirm before scanning, but release the draft only once a replacement
+   * review is ready. A slow scan cannot consume consent for newer edits. */
+  async prepareReviewChange({reportRetry = false, editorImport = false} = {}) {
+    // An import from this panel already confirmed its own draft and keeps
+    // the form locked until the import succeeds or is cancelled.
+    const panel = this.panel;
+    const unfinished = () => !editorImport && this.draft?.review.current() && this.draft.unfinished ? this.draft : undefined;
+    const draft = unfinished();
+    const revision = this.revision;
+    const input = draft?.recovery;
+    if (draft || reportRetry) {
+      const resume = this.panel ? 'Return to draft' : 'Reopen draft';
+      const discard = draft ? 'Discard draft and continue' : 'End retry and continue';
+      const choice = await vscode.window.showWarningMessage(
+        draft ? 'SentriFlow: The policy editor has unfinished changes.' : 'SentriFlow: A saved policy is waiting for Retry apply.',
+        {modal:true, detail:draft
+          ? 'Continuing discards unfinished edits and ends any pending retry. Saved files stay unchanged.'
+          : retryDetail},
+        ...(draft ? [resume, discard] : [discard]));
+      if (choice === resume && draft && draft === unfinished()) await this.show(draft.target, undefined, {resume:true});
+      if (choice !== discard) return;
+    }
+    const current = () => {
+      if (editorImport) return panel === this.panel;
+      const active = unfinished();
+      return !active || (active === draft && this.revision === revision && active.recovery === input && !this.pending);
+    };
+    const commit = () => {
+      if (!current()) {
+        void vscode.window.showWarningMessage('SentriFlow: The draft changed. Your edits and current review were kept.');
+        return false;
+      }
+      if (draft && draft === unfinished()) this.dispose();
+      return true;
+    };
+    return {current, commit};
   }
 
   private async confirmReset() {
-    return !this.draft?.modified || await vscode.window.showWarningMessage(
-      'SentriFlow: Discard draft changes in the policy editor?', {modal:true}, 'Discard draft') === 'Discard draft';
+    return !this.draft?.unfinished || await vscode.window.showWarningMessage(
+      'SentriFlow: Discard draft changes in the policy editor?',
+      {modal:true, ...(this.draft.retryMessage && {detail:retryDetail})}, 'Discard draft') === 'Discard draft';
   }
 
   get hasDraftChanges() {
-    return this.pending || !!this.draft?.modified;
+    return this.pending || !!this.draft?.unfinished;
   }
 
   async show(location: EditorLocation, column?: vscode.ViewColumn,
@@ -251,7 +280,7 @@ export class PolicyEditor implements vscode.Disposable {
     this.pending = true;
     try {
       const current = this.draft;
-      if (proposal && current?.modified) {
+      if (proposal && current?.unfinished) {
         this.panel?.reveal();
         throw new ConsistencyPolicyError('Finish or discard the current draft before using a peer variant.');
       }

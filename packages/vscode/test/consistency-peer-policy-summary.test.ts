@@ -125,3 +125,76 @@ test('notice matching uses the CLI comparison mode without exposing private temp
   });
   expect(JSON.stringify(result)).not.toMatch(/switch01|Private template|Restricted access|noticeTemplates|noticeKeys/);
 });
+
+test('missing and excluded members keep their configured declarations without adding any eligible outcomes', () => {
+  const a = member('a.cfg');
+  const b = member('b.cfg');
+  const other = { ...member('c.cfg'), site: 'Melbourne' };
+  const policy: HierarchyPolicy = { version: 3, members: [a, b, other], rules: [
+    { vendor, site, expected: { syslog: expected } },
+    { ...b, expected: { syslog: [] } },
+  ] };
+  const missing = review(policy, [capture(other), { ...capture(b), vendor: 'arista-eos' }]);
+  expect(missing.fleet).toMatchObject({ status: 'incomplete', devices: 0, untargeted: 1 });
+  expect(missing.fleet.gaps).toHaveLength(2);
+  expect(missing.peerPolicy.settings.find(s => s.dimension === 'syslog')).toMatchObject({
+    matched: 0, mismatched: 0, unassessed: 0, unchecked: 1, unavailable: 2,
+    rules: [
+      { scope: 'site', vendor, site, expected, representative: a.path, effectivePaths: [], unavailable: 2 },
+      { scope: 'device', expected: [], representative: b.path, effectivePaths: [], unavailable: 1 },
+    ],
+  });
+  expect(missing.peerPolicy.peers.flatMap(p => p.paths)).toEqual([other.path]);
+  expect(missing.peerPolicy.peers.flatMap(p => p.settings.flatMap(s => s.rules))).toEqual([]);
+  const restored = review(policy, [capture(a, expected), capture(b), capture(other)]);
+  expect(restored.peerPolicy.settings.find(s => s.dimension === 'syslog')).toMatchObject({
+    matched: 2, mismatched: 0, unassessed: 0, unchecked: 1, unavailable: 0,
+    rules: [
+      { scope: 'site', effectivePaths: [a.path], unavailable: 0, overridden: 1 },
+      { scope: 'device', effectivePaths: [b.path], unavailable: 0 },
+    ],
+  });
+});
+
+test('zero eligible captures retain every policy level including blocked values and explicit absence', () => {
+  const entry = member('missing.cfg');
+  const { fleet, peerPolicy } = review({ version: 3, members: [entry], rules: [
+    { expected: { syslog: expected }, enforced: ['syslog'] },
+    { vendor, expected: { syslog: [] } },
+    { vendor, site, expected: { syslog: ['192.0.2.2'] } },
+    { vendor, site, role, expected: { syslog: ['192.0.2.3'] } },
+    { ...entry, expected: { syslog: ['192.0.2.4'] } },
+  ] }, []);
+  expect(fleet).toMatchObject({ exitCode: 2, matched: 0, unassessed: 0, mismatched: 0, untargeted: 0, rows: [] });
+  expect(peerPolicy.peers).toHaveLength(0);
+  const setting = peerPolicy.settings.find(s => s.dimension === 'syslog')!;
+  expect(setting).toMatchObject({ matched: 0, mismatched: 0, unassessed: 0, unchecked: 0, unavailable: 1 });
+  expect(setting.rules.map(r => r.scope)).toEqual(['global', 'vendor', 'site', 'role', 'device']);
+  expect(setting.rules[0]).toMatchObject({ expected, enforced: true, representativeVendor: vendor });
+  expect(setting.rules[1]?.expected).toEqual([]);
+  expect(setting.rules.every(r => r.unavailable === 1 && !r.effectivePaths?.length)).toBe(true);
+});
+
+test('fleet rule filters cover exactly the winning eligible paths across vendors, outcomes, overrides and locks', () => {
+  const absent = member('missing.cfg');
+  const a = member('a.cfg');
+  const b = member('b.cfg');
+  const c = { ...member('c.cfg'), site: 'Perth' };
+  const d = { ...member('d.cfg'), vendor: 'arista-eos' } as const;
+  const { peerPolicy } = review({ version: 3, members: [absent, a, b, c, d], rules: [
+    { expected: { syslog: expected } },
+    { vendor, site, expected: { syslog: [] }, enforced: ['syslog'] },
+    { ...b, expected: { syslog: expected } },
+    { ...c, expected: { syslog: [] } },
+  ] }, [capture(a), capture(b, null), capture(c, expected), capture(d, expected)]);
+  const syslog = peerPolicy.settings.find(s => s.dimension === 'syslog')!;
+  expect(syslog).toMatchObject({ matched: 2, unassessed: 1, mismatched: 1, unchecked: 0, unavailable: 1 });
+  expect(syslog.rules.find(r => r.scope === 'global')).toMatchObject({
+    representative: d.path, representativeVendor: d.vendor, effectivePaths: [d.path], unavailable: 1, overridden: 3,
+  });
+  expect(syslog.rules.find(r => r.scope === 'site')).toMatchObject({
+    effectivePaths: [a.path, b.path], unavailable: 1, matched: 1, unassessed: 1,
+  });
+  expect(syslog.rules.find(r => r.path === b.path)).toMatchObject({ effectivePaths: [], blocked: 1 });
+  expect(syslog.rules.find(r => r.path === c.path)).toMatchObject({ effectivePaths: [c.path], mismatched: 1 });
+});

@@ -142,10 +142,14 @@ For example, if every role requires an empty Syslog set, adding a Site destinati
 #### Understand the report after Apply
 
 - **Fleet coverage** counts each eligible device once. A DNS exception on one switch with no other rules checks one device out of 404. The other 403 are unchecked. Add only the requirements you intend to enforce.
-- **Unchecked** means no rule applies. **Unassessed** means a rule applies but the evidence is insufficient. Unassessed takes precedence over mismatch in the device totals. If the two overlap, use **Any mismatch** in Fleet coverage to include devices with both findings. Review the individual findings and any missing captures before drawing conclusions.
+- **Unchecked** means no rule applies. **Unassessed** means a rule applies but the evidence is insufficient. Unassessed takes precedence over mismatch in the device totals. If the two overlap, select **Whole policy** and then **Any mismatch** in Fleet coverage to include devices with both findings. Review the individual findings and any missing captures before drawing conclusions.
 - **Device details** shows the effective requirements and observations for one device. For example, removing a DNS override of `192.0.2.53` can reveal an Access role requirement of `192.0.2.54`. A switch using the old address now differs even though its configuration never changed.
 - **Peer comparison** keeps observed agreement separate from enforcement. It can use your previous grouping or the repository layout. A fresh hierarchy without either compares devices by platform. Switching views leaves your choices intact.
 - **Undo apply** restores the previous in-memory review after **Apply to review only**. Resolve any pending editor changes first. A refresh, a new import, another policy edit in the report or a change of capture selection ends this undo opportunity. Saving and attaching a file is a separate action. Undo never rewrites a file.
+
+In **Fleet coverage → Current policy**, choose a setting, then select a count to inspect the devices it represents. A count next to a specific rule includes only the devices where that rule wins. Opening a device takes you to the selected setting. For example, if a switch passes Syslog and fails DNS, it appears under **Mismatched** for DNS and **Whole policy**, and under **Matched** for Syslog.
+
+The totals at the top always cover the whole policy. When a Site loses its last eligible capture, the declaration and expected values stay visible. Check **Coverage gaps** and excluded captures to find the missing evidence. Those inventory members count separately from eligible devices with no requirement.
 
 #### Check a Site rule against observed settings
 
@@ -209,7 +213,11 @@ The other controls follow the capabilities of the selected platform. [Supported 
 
 Select a before or draft count to inspect the devices behind it. Switch between **Selected setting** and **Whole policy**, then filter by **Newly failing**, **Resolved**, **Unassessed** or **No longer covered**. Select a device to open its evidence. Dropping a requirement can leave devices unchecked. A lower mismatch count alone does not guarantee better coverage.
 
-Switching settings or selecting **Review changes…** stages an edit once its rows are valid. If you close the panel, reopen the editor in the same review to recover unfinished input. It stays in memory only. Save your policy before changing reviews or closing VS Code. Use **Undo** to reverse an edit. **New policy…** clears every requirement in the draft while retaining grouping. **Open policy…** imports an existing JSON policy through the review’s import flow.
+Switching settings or selecting **Review changes…** stages an edit once its rows are valid. If you close the panel, reopen the editor in the same review to recover unfinished input. It stays in memory only. Save your policy before changing reviews or closing VS Code.
+
+Before refreshing captures or replacing a review, choose **Return to draft** or **Reopen draft** to finish your changes. Cancel to keep the current review and any pending **Retry apply**. **Discard draft and continue** lets the new review replace the draft. **End retry and continue** leaves the saved policy on disk for a later import. If you edit the draft while a scan is running, review those edits before trying again.
+
+Use **Undo** to reverse an edit. **New policy…** clears every requirement in the draft while retaining grouping. **Open policy…** imports an existing JSON policy through the review’s import flow.
 
 #### Save or try a policy
 
@@ -275,7 +283,9 @@ Once a comparison is open, choose **Import policy…** in the report or run **Se
 | **Remember for this exact selection** | Reuse the approved file when the same files or folders are selected in this workspace, including after reload. Order does not matter. |
 | **All reviews in this window** (version 1) | Set a default for this policy’s platform in other reviews until the window reloads. Remembered selections take precedence on subsequent scans. |
 
-Remembering a folder reopens its policy for the folder. An explicit member list still governs which captures the policy can assess. Selecting a subfolder, a sibling folder or a list of files inside it starts a different review. A remembered link stores the local policy path and a fingerprint in VS Code workspace storage. If the file changes or disappears, the saved link cannot apply it. Import the new version to approve it. A failed link also blocks the window default for that scan.
+Remembering a folder reopens its policy for the folder. An explicit member list still governs which captures the policy can assess. Selecting a subfolder, a sibling folder or a list of files inside it starts a different review. A remembered link stores the local policy path and a fingerprint in VS Code workspace storage. If the file changes or disappears, the saved link cannot apply it. Import the new version to approve it. A failed link also blocks the window default for that scan. Dismissing the warning keeps **Approval needed** visible until the original file verifies, you approve the new file or you remove the link.
+
+If the JSON tab has unsaved changes, cancel the import, save the file and import it again to include your edits. **Use saved copy** explicitly uses the last version on disk for this report only. It leaves the tab and saved links unchanged. A scan never chooses the saved copy automatically when the policy has unsaved edits.
 
 The report shows the active policy and scope. Each review can attach one policy file. In an ungrouped version 1 review, attaching a policy for another platform detaches the previous file and keeps manual edits for the previous platform in the review. Imported settings can have zero matches. Changes made in the report stay local to that review. When exporting directly from the report, re-import the saved policy to update the binding. **Detach policy** clears the current expectations and removes the active link or window default without deleting the JSON file. These scopes affect VS Code only. In CI, explicitly pass the policy and scan directory to the CLI.
 
