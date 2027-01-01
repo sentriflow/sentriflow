@@ -15,6 +15,9 @@ export const findingFilters = String.raw`
   }));
 
   function apply() {
+    for (const select of [action, device]) {
+      select.title = select.value ? select.selectedOptions[0].label : "";
+    }
     const query = search.value.trim().toLowerCase();
     let visible = 0;
     for (const { row, text } of rows) {

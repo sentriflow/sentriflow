@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.2] - 2027-01-01
+
+### Fixed
+
+- Keep severity badges, column headings and common rule IDs on one line beside long paths in HTML assessments. On narrow screens, scroll within the table to see all columns.
+- Show the rule ID first in the Action filter. Hover over Action, File or Device to read the full selection. Regenerate existing HTML reports to pick up the fix.
+
 ## [0.28.1] - 2027-01-01
 
 ### Fixed

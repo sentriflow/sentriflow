@@ -256,8 +256,12 @@ function option(value: string, label: string): string {
 
 function filters(report: Assessment, detail: Detail): string {
   const actions = report.actions.filter((action) => detail.actionFindings.has(action.id))
-    .map((action) => option(detail.actionRefs.get(action.id) ?? '',
-      `${action.included ? action.title : excludedGuidance.title} · ${action.ruleId} · ${severityLabels[action.level]}${action.absent ? ' · Omission' : ''}`)).join('');
+    .map((action) => {
+      const title = action.included ? action.title : excludedGuidance.title;
+      const label = title === action.ruleId ? title : `${action.ruleId} · ${title}`;
+      return option(detail.actionRefs.get(action.id) ?? '',
+        `${label} · ${severityLabels[action.level]}${action.absent ? ' · Omission' : ''}`);
+    }).join('');
   const devices = report.devices.filter((device) => detail.deviceFindings.has(device.id))
     .map((device) => option(detail.deviceRefs.get(device.id) ?? '', device.name)).join('');
   return `<form id="finding-filters" class="filters" hidden>
@@ -266,8 +270,8 @@ function filters(report: Assessment, detail: Detail): string {
       ${Object.entries(severityLabels).map(([value, label]) => option(value, label)).join('')}</select></label>
     <label>Main totals <select id="finding-inclusion"><option value="">All findings</option>
       <option value="included">Included</option><option value="excluded">Excluded</option></select></label>
-    <label>Action <select id="finding-action"><option value="">All actions</option>${actions}</select></label>
-    <label>${report.inventory ? 'Device' : 'File'} <select id="finding-device"><option value="">All evidence</option>${devices}</select></label>
+    <label class="action-filter">Action <select id="finding-action"><option value="">All actions</option>${actions}</select></label>
+    <label class="device-filter">${report.inventory ? 'Device' : 'File'} <select id="finding-device"><option value="">All evidence</option>${devices}</select></label>
     <button id="finding-clear" type="button">Clear filters</button>
   </form>
   <p id="finding-count" role="status"></p>`;
@@ -307,8 +311,9 @@ function findings(report: Assessment, detail: Detail): string {
     ${rows.length ? `${filters(report, detail)}
       <p id="finding-no-matches" class="empty" hidden>No findings match the current filters.</p>
       <div class="table-wrap" tabindex="0" role="region" aria-label="Findings table">
-        <table><thead><tr><th scope="col">Severity</th><th scope="col">Rule</th>
-          <th scope="col">${report.inventory ? 'Device' : 'File'}</th><th scope="col">Finding</th>
+        <table><thead><tr><th scope="col">Severity</th><th scope="col" class="rule-col">Rule</th>
+          <th scope="col" class="source-col">${report.inventory ? 'Device' : 'File'}</th>
+          <th scope="col" class="message-col">Finding</th>
           <th scope="col">Main totals</th></tr></thead>
           <tbody id="finding-rows">${rows.join('')}</tbody></table>
       </div>` : '<p class="empty">No individual findings were recorded.</p>'}

@@ -5,7 +5,7 @@ description: "Review a sample network fleet in VS Code, approve NTP expectations
 
 # From fleet assessment to an enforced policy
 
-Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.28.1 and CLI 0.34.0.
+Review six saved configurations, decide which NTP settings to approve, and run the same policy in VS Code and CI. The exercise uses SentriFlow for VS Code 0.28.2 and CLI 0.34.1.
 
 ## 1. Open the example fleet
 
@@ -16,7 +16,7 @@ Review six saved configurations, decide which NTP settings to approve, and run t
 Run the terminal commands from the directory containing `fleet/`. The CLI requires Node.js 22 or later.
 
 ```bash
-npm install -g @sentriflow/cli@0.34.0
+npm install -g @sentriflow/cli@0.34.1
 sentriflow --version
 ```
 
@@ -129,7 +129,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install -g @sentriflow/cli@0.34.0
+      - run: npm install -g @sentriflow/cli@0.34.1
       - name: Enforce reviewed fleet policy
         run: |
           sentriflow --no-config -D ./fleet -R --consistency-policy ./reviewed-policy.json \
