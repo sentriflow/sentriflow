@@ -1,83 +1,51 @@
-name: Release VS Code Extension
+name: Publish verified VS Code 0.28.0 to Open VSX
 
 on:
   workflow_dispatch:
-    inputs:
-      pre-release:
-        description: 'Publish as a pre-release (Marketplace and Open VSX pre-release channel, GitHub pre-release)'
-        type: boolean
-        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: publish-open-vsx-0.28.0
+  cancel-in-progress: false
 
 jobs:
-  build:
+  publish:
+    if: github.repository == 'sentriflow/sentriflow' && github.ref == 'refs/heads/recovery/open-vsx-0.28.0'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+          ref: e4e0bdc1680fc0afae4eab35d7a3ae5a116e23d2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Get version from package.json
-        id: version
+      - name: Verify release artifact and check Open VSX version
+        id: check
         run: |
-          VERSION=$(jq -r '.version' packages/vscode/package.json)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=vscode-v$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Build extension
-        working-directory: packages/vscode
-        run: |
-          bun run build
-          ./node_modules/.bin/vsce package --no-dependencies ${{ inputs.pre-release && '--pre-release' || '' }}
-
-      - name: Publish to VS Code Marketplace
-        working-directory: packages/vscode
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: ./node_modules/.bin/vsce publish --no-dependencies ${{ inputs.pre-release && '--pre-release' || '' }} --packagePath sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
-
-      - name: Publish to Open VSX
-        working-directory: packages/vscode
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 'https://github.com/sentriflow/sentriflow/releases/download/vscode-v0.28.0/sentriflow-vscode-0.28.0.vsix' -o extension.vsix
+          echo '9f6ddb57ebac70fa8d927cbf441ddcdd7f58e3a395246b5a2aa29e11724f3858  extension.vsix' | sha256sum -c -
+          status=$(curl -sS --retry 2 -o registry.json -w '%{http_code}' https://open-vsx.org/api/sentriflow/sentriflow-vscode/0.28.0)
+          if [ "$status" = 200 ]; then
+            jq -e '.version == "0.28.0" and .preRelease == false' registry.json
+            echo 'Version is already published.'
+          elif [ "$status" = 404 ]; then
+            jq -e '.error | startswith("Extension not found")' registry.json
+            echo 'needed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Unexpected Open VSX response $status"
+            exit 1
+          fi
+      - name: Install pinned publishing tools
+        if: steps.check.outputs.needed == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Publish to Open VSX only
+        if: steps.check.outputs.needed == 'true'
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: |
-          VSIX=sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
-          # The namespace has to exist once; creating it again fails, so a failure here is not fatal.
-          ./node_modules/.bin/ovsx create-namespace sentriflow || echo "::warning::Could not create the namespace. It may already exist. The publish step will verify access."
-          ./node_modules/.bin/ovsx publish "$VSIX" ${{ inputs.pre-release && '--pre-release' || '' }}
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: VS Code Extension ${{ steps.version.outputs.version }}
-          files: packages/vscode/*.vsix
-          prerelease: ${{ inputs.pre-release }}
-          body: |
-            ## SentriFlow VS Code Extension ${{ steps.version.outputs.version }}
-
-            ### Install from Marketplace
-            Search for "SentriFlow" in VS Code Extensions${{ inputs.pre-release && ' and choose **Switch to Pre-Release Version**' || '' }}, or:
-            ```
-            code --install-extension sentriflow.sentriflow-vscode
-            ```
-
-            ### Manual Installation
-            Download the .vsix file and install:
-            ```bash
-            code --install-extension sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
-            ```
+        run: ./packages/vscode/node_modules/.bin/ovsx publish extension.vsix
