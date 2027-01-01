@@ -63,6 +63,8 @@ Save the outputs outside the directory being scanned. Choose a fresh destination
 
 Open `assessment.html` in your browser. In a detailed report, select a finding count under **Actions** or **Coverage** to filter the technical findings. Use the browser’s **Print** command (`Ctrl+P` or `Cmd+P`) to print the summary. To save it as a PDF, select a PDF destination and turn off browser headers and footers to avoid printing a local path.
 
+In **Findings**, the **Action** filter lists the rule ID first. Hover over **Action**, **File** or **Device** to read the full selection. On narrow screens, scroll within the table to see the remaining columns. Regenerate older HTML reports to use the updated layout.
+
 In `assessment.xlsx`, start with **Brief** and assign owners, status, dates and tracking references in **Actions**. In a detailed report, filter **Findings** by action ID. Check **Coverage** for gaps and **Method** for how to interpret the counts. Save a working copy for follow-up. Each new export is a separate snapshot and does not carry forward assignments.
 
 #### Choose what to share
@@ -101,8 +103,8 @@ The report describes configuration exports. It cannot establish live reachabilit
 
 {/* rule-sample:start */}
 ```text
-SentriFlow CLI    0.34.0
-@sentriflow/core  0.34.0
+SentriFlow CLI    0.34.1
+@sentriflow/core  0.34.1
 Built-in rules    613
 Node.js           22.23.5
 ```

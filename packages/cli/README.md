@@ -65,7 +65,7 @@ cat router.conf | sentriflow -
 ```
 Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator, version 0.34.0
+SentriFlow Network Configuration Validator, version 0.34.1
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
@@ -86,8 +86,8 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 
 <!-- rule-sample:start -->
 ```
-SentriFlow CLI    0.34.0
-@sentriflow/core  0.34.0
+SentriFlow CLI    0.34.1
+@sentriflow/core  0.34.1
 Built-in rules    613
 Node.js           22.23.5
 ```

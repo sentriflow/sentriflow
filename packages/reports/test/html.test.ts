@@ -66,6 +66,21 @@ describe('offline assessment HTML', () => {
     expect(html).toContain('Line 1 · omission');
   });
 
+  test('puts the rule ID first in long action choices and avoids duplicate IDs without guidance', () => {
+    const html = renderHtml(buildAssessment({
+      generatedAt: reportInput.generatedAt, version: reportInput.version, trustedRuleIds: new Set(['CISCO-DATA-001']),
+      files: [{
+        name: 'west/access/switch.cfg', state: 'scanned', results: [
+          { passed: false, ruleId: 'CISCO-DATA-001', level: 'warning', message: 'Review WAN interface' },
+          { passed: false, ruleId: privateRule, level: 'info', message: 'Review custom rule', absent: true },
+        ],
+      }],
+    }));
+    const actions = html.match(/<select id="finding-action">([\s\S]*?)<\/select>/)?.[1] ?? '';
+    expect(actions).toContain('>CISCO-DATA-001 · Interfaces described as WAN');
+    expect(actions).toContain(`>${privateRule} · Info · Omission</option>`);
+  });
+
   test('prints aggregate totals and public guidance without internal metadata', () => {
     const html = renderHtml(buildAssessment(reportInput));
     const printed = html.match(/<article id="print-overview"[\s\S]*?<\/article>/)?.[0] ?? '';

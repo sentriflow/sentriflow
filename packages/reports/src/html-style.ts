@@ -151,16 +151,34 @@ th { background: var(--tint); font-size: .83rem; }
 td { font-size: .9rem; }
 tbody tr:last-child td { border-bottom: 0; }
 td .meta, td .fact { display: block; }
+/* Keep compact labels intact. Only the table scrolls when the evidence needs more space. */
+#findings th, #coverage th, #findings .badge, #coverage .badge { white-space: nowrap; }
+#coverage td:not(:first-child) { overflow-wrap: normal; }
+#findings .rule-col { width: 10rem; min-width: 9rem; }
+#findings .source-col { min-width: clamp(9rem, 19vw, 12rem); }
+#findings .message-col { min-width: clamp(11rem, 23vw, 16rem); }
+@media (max-width: 55rem) {
+  #findings th, #findings td { padding-inline: .4rem; }
+}
 tbody tr:target, .action:target { background: #e4f5ef; }
 .filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: end;
   gap: .65rem;
   margin-top: 1rem;
 }
+.filters select { text-overflow: ellipsis; }
 .filters label { display: grid; gap: .2rem; min-width: 0; font-size: .85rem; font-weight: 650; }
-.filters label:first-child { grid-column: 1 / -1; }
+@media (min-width: 26rem) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters label:first-child, .filters .action-filter { grid-column: 1 / -1; }
+}
+@media (min-width: 60rem) {
+  .filters { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) 10rem 10rem; }
+  .filters label:first-child, .filters .device-filter { grid-column: span 2; }
+  .filters .action-filter { grid-column: auto; }
+}
 input, select, button {
   min-width: 0;
   min-height: 2.5rem;
