@@ -1,4 +1,4 @@
-import { consistencyDimensions, consistencyLabels, type PolicyDiagnostic, type ConsistencyDimension, type ConsistencyPolicy, type ConsistencyVendor, type ConsistencyVtyIssue, type HierarchyScope, type NoticeMode, type PeerPolicy } from '@sentriflow/core';
+import { consistencyDimensions, consistencyLabels, type PolicyDiagnostic, type ConsistencyDimension, type ConsistencyPolicy, type ConsistencyVendor, type ConsistencyVtyIssue, type HierarchyRule, type HierarchyScope, type NoticeMode, type PeerPolicy } from '@sentriflow/core';
 
 export type EditorPolicy = ConsistencyPolicy | PeerPolicy;
 export const editableSettings = Object.keys(consistencyLabels) as ConsistencyDimension[];
@@ -96,6 +96,8 @@ export interface EditorChange {
   group?: string;
   dimension: string;
   hierarchyLabel?: string;
+  selector?: Pick<HierarchyRule, 'vendor' | 'site' | 'role' | 'path'>;
+  coverage?: {effective: number; overridden: number};
   beforeEnforced?: boolean;
   afterEnforced?: boolean;
   precedence?: { before: string; after: string };
@@ -122,7 +124,27 @@ export interface EditorHierarchy {
   inherited?: string[];
 }
 
+export type CommitMode = 'apply' | 'saveApply' | 'saveCopy' | 'retryApply';
+export interface PolicyPersistence {
+  unsaved: boolean;
+  file?: string;
+  remembered?: boolean;
+  canRemember?: boolean;
+  canSave?: boolean;
+  nextScan?: string;
+  message?: string;
+  retry?: boolean;
+  approvalNeeded?: boolean;
+}
+
 export interface EditorState {
+  persistence?: PolicyPersistence;
+  retryMessage?: string;
+  explicitTarget?: boolean;
+  waitingFor?: HierarchyScope;
+  siteGroup?: string;
+  inventoryRefresh?: boolean;
+  targetUnavailable?: boolean;
   type: 'state';
   inspect?: boolean;
   revision: number;
@@ -150,14 +172,15 @@ export interface EditorState {
 }
 // View -> host. All except ready carry revision. Input does not change revision.
 export type EditorMessage = {type:'ready'} | ({revision: number} & (
-  {type:'dirty'; dirty: boolean}
+  {type:'dirty'; dirty: boolean; input?: EditorInput}
   | {type:'preview' | 'stage'; input: EditorInput; requestId: number}
   | {type:'target'; target: EditorTarget}
+  | {type:'picker'; waitingFor?: HierarchyScope; siteGroup?: string}
   | {type:'precedence'; value: 'site-wins' | 'role-wins'}
   | {type:'noticeAction'; action:'view' | 'edit' | 'compare' | 'sample' | 'compareSamples' | 'preview';
       dimension?: EditorSetting; fingerprint?: string; index?: number; base?: number; requestId?: number}
   | {type:'open'; deviceId:string; line?:number}
-  | {type:'apply' | 'save' | 'inheritBelow' | 'undo' | 'new' | 'import' | 'hierarchy' | 'reload'}
+  | {type:CommitMode | 'remember' | 'inheritBelow' | 'undo' | 'new' | 'import' | 'hierarchy' | 'reload'}
 ));
 // Other host responses:
 // {type:'preview', revision, requestId, impact?:EditorImpact, error?:string, values?:string[], noticeTemplate?:string}

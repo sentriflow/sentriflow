@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readLocalFile } from './readLocalFile';
-import { basename } from 'node:path';
+import { basename, isAbsolute, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 import {
   assertValidPolicy, hierarchyOrder, displayConsistencyValue, consistencyLabels, consistencyVendors, ConsistencyPolicyError, MAX_CONFIG_SIZE, parsePolicyDocument, parsePeerInventory, parsePeerInventoryJsonText, sameConsistencyValues, type PeerPolicy, type PeerMember,
@@ -48,9 +48,23 @@ function linkKey(scope: readonly vscode.Uri[]): string {
   return 'consistency.policy.v1.' + createHash('sha256').update(JSON.stringify(ids)).digest('hex');
 }
 
-function displayName(path: string): string {
+function cleanPath(path: string): string {
   // eslint-disable-next-line no-control-regex
-  return basename(path).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_');
+  return path.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '_');
+}
+
+// Webviews get workspace-relative paths or a distinguishing suffix. Keep
+// absolute host paths in the extension and native confirmation dialogs.
+export function displayPolicyPath(path: string, other?: string): string {
+  const root = vscode.workspace.workspaceFolders?.find(({uri}) => isLocalReportFile(uri))?.uri.fsPath;
+  const local = root && relative(root, path);
+  if (local && !isAbsolute(local) && !local.startsWith('..' + sep)) return cleanPath(local);
+  const parts = path.split(sep);
+  const alternate = other?.split(sep);
+  let count = 2;
+  while (alternate && path !== other && count < parts.length &&
+    parts.slice(-count).join(sep) === alternate.slice(-count).join(sep)) count++;
+  return '…' + sep + cleanPath(parts.slice(-count).filter(Boolean).join(sep));
 }
 
 export const policyFilesAvailable = canSaveAssessmentReport;
@@ -159,33 +173,129 @@ function describe(expected: Expected): string {
 export class PolicyBindings {
   private fallback?: AttachedPolicy;
   private readonly origins = new WeakMap<PolicyAttachment, PolicyLink>();
+  // A verified replacement can be on disk even if applying it failed. Never
+  // authorize the new bytes as a remembered policy or a window default.
+  private readonly replacements = new WeakMap<PolicyAttachment, string>();
+  private readonly outdatedLinks = new Map<string, string>();
+
+  wasReplaced(attached?: PolicyAttachment) {
+    return !!attached && this.replacements.has(attached);
+  }
 
   isSource(attached: PolicyAttachment | undefined, file: vscode.Uri): boolean {
     const link = attached && this.origins.get(attached);
     return !!link && sameSelectedPath(link.path, file.fsPath);
   }
 
-  async validateAttachment(attached: PolicyAttachment, scope: readonly vscode.Uri[]): Promise<void> {
+  async validateAttachment(attached: PolicyAttachment, scope: readonly vscode.Uri[], reviewSource = false): Promise<void> {
     const link = this.origins.get(attached);
     if (!link) return;
     if (hasUnsavedEdits(link.path)) {
       throw new ConsistencyPolicyError('The policy has unsaved changes. Save or revert it and import it again.');
     }
-    await readJsonFile(link.path, () => requirePolicyFiles(scope), link.digest);
+    const replacement = reviewSource && this.replacements.get(attached);
+    await readJsonFile(link.path, () => requirePolicyFiles(scope), replacement || link.digest);
   }
 
-  async attachSaved(scope: vscode.Uri[], file: vscode.Uri, json: string, remember: boolean, current: () => boolean): Promise<PolicyAttachment> {
-    if (hasUnsavedEdits(file.fsPath)) {
-      throw new ConsistencyPolicyError('The saved policy has unsaved changes. Save or revert it and import it again.');
+  describe(scope: readonly vscode.Uri[], attached?: PolicyAttachment) {
+    const origin = attached && this.origins.get(attached);
+    const link = this.storage.get<PolicyLink>(linkKey(scope));
+    const next = link ?? (this.fallback && this.origins.get(this.fallback));
+    const nextPath = isLocalFilePath(next?.path) ? next.path : undefined;
+    const file = origin && displayPolicyPath(origin.path, nextPath);
+    const nextScan = nextPath && displayPolicyPath(nextPath, origin?.path);
+    let same = false;
+    try {
+      same = !!origin && !!nextPath && sameSelectedPath(origin.path, nextPath);
+    } catch {
+      return {file, nextScan, remembered:false, approvalNeeded:true, message:'Could not check the next scan file.'};
     }
-    const mode = remember ? 'selection' : 'review';
-    const name = displayName(file.fsPath);
-    const document = parsePolicyDocument(json);
-    const policy: PolicyAttachment = document.version !== 1 ? { name, mode, document }
-      : { name, mode, vendor: document.vendor, expected: document.expected, ...(document.noticeTemplates && {noticeTemplates:document.noticeTemplates}) };
-    const link = { path: file.fsPath, digest: createHash('sha256').update(json).digest('hex') };
-    await this.apply({ scope, link, policy }, current);
-    return policy;
+    const replaced = this.wasReplaced(attached);
+    const changed = !!next && (this.outdatedLinks.get(next.path) === next.digest || (same && origin?.digest !== next.digest));
+    const remembered = !replaced && !changed && same && !!link && origin?.digest === link.digest;
+    const message = [
+      replaced && 'The source file was replaced. This review still uses the previous policy.',
+      changed && (link ? 'The remembered file needs approval again before the next scan.'
+        : 'The window default needs approval again before the next scan.'),
+    ].filter(Boolean).join(' ');
+    return {file, nextScan, remembered, ...(changed && {approvalNeeded:true}), ...(message && {message})};
+  }
+
+  /** The native picker confirms replacement. Separately approve the effect on
+   * imported files and pinned selection links, including linked parent paths. */
+  async approveDestination(scope: readonly vscode.Uri[], attached: PolicyAttachment | undefined,
+    target: vscode.Uri, copy: boolean, validate: () => void): Promise<PolicyLink[] | undefined> {
+    const selected = linkKey(scope);
+    const keys = this.storage.keys().filter(key => key.startsWith('consistency.policy.v1.'));
+    const links = keys.flatMap(key => {
+      const link = this.storage.get<PolicyLink>(key);
+      return link && isLocalFilePath(link.path) && sameSelectedPath(link.path, target.fsPath) ? [{key, link}] : [];
+    });
+    const windowDefault = this.isSource(this.fallback, target);
+    if (!links.length && !windowDefault && !this.isSource(attached, target)) return [];
+    if (copy) throw new ConsistencyPolicyError('Choose a separate file. A copy cannot replace an attached or remembered policy.');
+    for (const {link} of links) {
+      if (typeof link.digest !== 'string') throw new ConsistencyPolicyError('Missing file fingerprint. Choose a new policy file.');
+      await readJsonFile(link.path, validate, link.digest);
+    }
+    if (windowDefault && this.fallback) await this.validateAttachment(this.fallback, scope);
+    if (attached && this.isSource(attached, target)) await this.validateAttachment(attached, scope);
+    validate();
+    const detail = [
+      cleanPath(target.fsPath),
+      links.some(item => item.key === selected) && 'This selection remembers this file. Approve the new contents again before the next scan.',
+      links.some(item => item.key !== selected) && 'Other selections remember this file and may need approval again.',
+      windowDefault && 'Import this file again before using the new contents as the window default.',
+      'Saved links will not be updated. Undo in the review cannot undo this write.',
+    ].filter(Boolean).join('\n\n');
+    if (await vscode.window.showWarningMessage('SentriFlow: Replace an attached or remembered policy?',
+      {modal:true, detail}, 'Replace policy') !== 'Replace policy') return;
+    const approved = links.map(item => item.link);
+    const fallback = windowDefault && this.fallback && this.origins.get(this.fallback);
+    if (fallback) approved.push(fallback);
+    return approved;
+  }
+
+  /** Pin the exact serialized bytes, including the chosen notice privacy level.
+   * Verification grants no permission to remember the file. */
+  async verifySaved(scope: readonly vscode.Uri[], file: vscode.Uri, json: string,
+    approved: PolicyLink[], replaced?: PolicyAttachment): Promise<PolicyAttachment> {
+    const digest = createHash('sha256').update(json).digest('hex');
+    const {link, policy} = await load(file.fsPath, () => requirePolicyFiles(scope), digest);
+    const name = cleanPath(basename(link.path));
+    const attached: PolicyAttachment = policy.version !== 1 ? {name, mode:'review', document:policy}
+      : {name, mode:'review', vendor:policy.vendor, expected:policy.expected, noticeTemplates:policy.noticeTemplates};
+    this.origins.set(attached, link);
+    for (const previous of approved) {
+      if (previous.digest !== digest) this.outdatedLinks.set(previous.path, previous.digest);
+    }
+    if (replaced && this.origins.get(replaced)?.digest !== digest) this.replacements.set(replaced, digest);
+    return attached;
+  }
+
+  async remember(scope: readonly vscode.Uri[], attached: PolicyAttachment, current: () => boolean,
+    verify: () => Promise<void>): Promise<PolicyAttachment | undefined> {
+    requirePolicyFiles(scope);
+    const link = this.origins.get(attached);
+    if (!link || this.wasReplaced(attached) || !current()) throw new ConsistencyPolicyError('Choose a saved policy in the current review.');
+    const previous = this.storage.get<PolicyLink>(linkKey(scope));
+    const detail = [
+      cleanPath(link.path), 'Selected configurations — ' + scopeLabel(scope),
+      isLocalFilePath(previous?.path) && 'Replaces the link to ' + cleanPath(previous.path) + '.',
+      'Store only this path and its fingerprint in the workspace. Future scans of this exact selection will use this file.',
+    ].filter(Boolean).join('\n\n');
+    const action = 'Remember for this exact selection';
+    if (await vscode.window.showInformationMessage('SentriFlow: Remember this policy?', {modal:true, detail}, action) !== action) return;
+    await verify();
+    const latest = this.storage.get<PolicyLink>(linkKey(scope));
+    if (!current() || previous?.path !== latest?.path || previous?.digest !== latest?.digest) {
+      throw new ConsistencyPolicyError('The selection or its remembered file changed. Check the link and try again.');
+    }
+    await this.saveLink(scope, link, current);
+    const remembered: PolicyAttachment = {...attached, mode:'selection'};
+    if (this.outdatedLinks.get(link.path) === link.digest) this.outdatedLinks.delete(link.path);
+    this.origins.set(remembered, link);
+    return remembered;
   }
 
   constructor(private readonly storage: vscode.Memento) {}
@@ -214,7 +324,7 @@ export class PolicyBindings {
     if (!isLocalReportFile(file)) throw new ConsistencyPolicyError('Choose a local JSON policy file.');
     const { link, policy } = await load(file.fsPath, () => requirePolicyFiles(current));
     if (policy.version === 1) options.validateVendor?.(policy.vendor);
-    const name = displayName(link.path);
+    const name = cleanPath(basename(link.path));
     const scope = current ?? await pickConsistencyScope(name);
     if (!scope?.length) return;
     requirePolicyFiles(scope);
@@ -256,6 +366,7 @@ export class PolicyBindings {
     if (current && !current()) throw new ConsistencyPolicyError('Policy editor changed. No file was attached.');
     if (policy.mode === 'selection') await this.saveLink(scope, link, current);
     if (policy.mode === 'window') this.fallback = policy;
+    if (this.outdatedLinks.get(link.path) === link.digest) this.outdatedLinks.delete(link.path);
     this.origins.set(policy, link);
   }
 
@@ -267,16 +378,27 @@ export class PolicyBindings {
     if (!policyFilesAvailable(scope)) return;
     const key = linkKey(scope);
     const link = this.storage.get<PolicyLink>(key);
-    if (!link) return this.fallback;
+    if (!link) {
+      if (!this.fallback) return;
+      try {
+        await this.validateAttachment(this.fallback, scope);
+        return this.fallback;
+      } catch {
+        if (policyFilesAvailable(scope)) void vscode.window.showWarningMessage(
+          'SentriFlow: The window policy changed or is unavailable. Import it again to approve the file.');
+        return;
+      }
+    }
     try {
       if (typeof link.digest !== 'string' || !/^[0-9a-f]{64}$/.test(link.digest)) {
         throw new ConsistencyPolicyError('Missing file fingerprint.');
       }
       const { policy } = await load(link.path, () => requirePolicyFiles(scope), link.digest);
       if (!policyFilesAvailable(scope)) return;
-      const name = displayName(link.path);
+      const name = cleanPath(basename(link.path));
       const attached: PolicyAttachment = policy.version !== 1 ? { name, mode: 'selection', document: policy }
         : { name, mode: 'selection', vendor: policy.vendor, expected: policy.expected, ...(policy.noticeTemplates && {noticeTemplates:policy.noticeTemplates}) };
+      if (this.outdatedLinks.get(link.path) === link.digest) this.outdatedLinks.delete(link.path);
       this.origins.set(attached, link);
       return attached;
     } catch {

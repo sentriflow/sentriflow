@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2027-01-01
+
+### Changed
+
+- The hierarchy editor keeps the selected platform and site when you switch to Role or Device. Search across all sites, return to a staged Site rule and review changes across multiple sites together.
+- Choose **Save & apply…**, **Apply to review only** or **Save a copy…**. The editor and report show which policy is saved. A temporary review has a direct **Save policy…** action.
+- Closing the policy editor keeps unfinished input in memory for the same review in this VS Code session.
+
+### Fixed
+
+- If SentriFlow verifies a saved file but cannot apply it, **Retry apply** rechecks the file without writing it again. Replacing a remembered policy still requires approval before a future scan can use the new contents.
+
 ## [0.27.1] - 2026-12-31
 
 ### Fixed

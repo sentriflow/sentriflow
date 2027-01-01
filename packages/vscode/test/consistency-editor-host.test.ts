@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { RuleEngine } from '@sentriflow/core';
@@ -45,6 +46,7 @@ function configuration(host: string, ntp: string) {
 }
 
 type ReportState = {
+  persistence?: EditorState['persistence'];
   peerPolicy?: ReturnType<typeof import('../src/consistency/fleetReview').fleetReview>['peerPolicy'];
   type: 'report'; revision: number; expectationsRevision: number; report: {groups:{group:string}[]; excluded: {reason: string}[]}; expected: Record<string, string[]>;
   showFleet: boolean; canUndoApply: boolean; restoreView: boolean; activeGroup: string;
@@ -98,18 +100,18 @@ function setup(policy: EditorPolicy = v1) {
   notification.answer = (_text, actions) => actions.find(action => action === 'Apply policy' || action === 'Apply groups');
 
   const commands = new Map<string, (...args: unknown[]) => Promise<void>>();
-  const panels = new Map<string, {receive: (data: unknown) => Promise<void>; updates: Message[]; column: number}>();
+  const panels = new Map<string, {receive: (data: unknown) => Promise<void>; updates: Message[]; column: number; close(): void}>();
   patch(fake.commands, 'registerCommand', (name: string, handler: (...args: unknown[]) => Promise<void>) => {
     commands.set(name, handler);
     return { dispose: () => commands.delete(name) };
   });
   patch(fake.window, 'createWebviewPanel', (kind: string, _title: string, column: number) => {
-    const panel = { receive: async (_: unknown) => {}, updates: [] as Message[], column };
+    const panel = { receive: async (_: unknown) => {}, updates: [] as Message[], column, close() { panels.delete(kind); onDispose(); } };
     panels.set(kind, panel);
     let onDispose: () => void;
     return {
       viewColumn: column,
-      dispose() { panels.delete(kind); onDispose(); },
+      dispose: panel.close,
       reveal() {},
       onDidDispose(handler: () => void) { onDispose = handler; },
       webview: {
@@ -120,6 +122,7 @@ function setup(policy: EditorPolicy = v1) {
   });
   const links = new Map<string, unknown>();
   const workspaceState = {
+    keys: () => [...links.keys()],
     get: (key: string) => links.get(key),
     update: async (key: string, value: unknown) => {
       if (value === undefined) links.delete(key);
@@ -173,6 +176,25 @@ afterEach(() => {
   if (previousState) initState(previousState);
 });
 
+test('closing the editor recovers the latest unsubmitted input only in this review', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  for (const text of ['192.0.2.10', '192.0.2.100']) {
+    await host.edit('dirty', {dirty:true, input:{mode:'exact',text}});
+  }
+  host.policyEditor().close();
+  await host.open(false);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'recover', input:{mode:'exact',text:'192.0.2.100'}});
+  expect(host.report().expected.ntp).toEqual([oldNtp]);
+  expect(host.output.options).toHaveLength(0);
+  await host.edit('dirty', {dirty:false});
+  host.policyEditor().close();
+  await host.open(false);
+  expect(host.policyEditor().updates.at(-1)?.type).toBe('state');
+  expect(host.state().platform).toEqual([oldNtp]);
+});
+
 test('opens beside the v1 capture, previews and undoes a stage, then applies only to the review', async () => {
   const host = setup();
   await host.scan();
@@ -215,8 +237,8 @@ test('saves a v2 group override, leaves the original attached on save only, and 
   await host.stage(campusNtp);
   expect(host.state()).toMatchObject({ override: [campusNtp], affected: 1, impact: { after: { matched: 2, mismatched: 0 } } });
 
-  await host.edit('save');
-  expect(messages.at(-1)?.text).toContain('Policy saved.');
+  await host.edit('saveCopy');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({message:expect.stringContaining('Copy saved to')});
   expect(host.output.options[0]?.defaultUri?.fsPath).toBe(join(dirname(host.source.fsPath), 'sentriflow-peers-policy.json'));
   const written = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
   expect(written).toEqual({ version: 2, grouping: { by: 'directory' }, platforms: { 'cisco-ios': {
@@ -226,8 +248,10 @@ test('saves a v2 group override, leaves the original attached on save only, and 
   expect(host.links.size).toBe(0);
 
   host.output.file = uri(join(dirname(host.source.fsPath), 'remembered.json'));
-  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
-  await host.edit('save');
+  notification.answer = (_text, actions) => actions.find(action => ['Remember for this exact selection','Replace policy'].includes(action));
+  await host.edit('saveApply');
+  expect(host.links.size).toBe(0);
+  await host.edit('remember');
   expect(host.report().peerFile).toMatchObject({ name: 'remembered.json', scope: 'This exact selection' });
   expect(host.links.size).toBe(1);
   host.activate();
@@ -245,8 +269,10 @@ test.each([false, true])('replaces the attached peer policy and remembers the up
   const root = dirname(host.source.fsPath);
   if (linked) symlinkSync(root, join(root, 'alias'), 'junction');
   host.output.file = linked ? uri(join(root, 'alias', 'imported.json')) : host.source;
-  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
-  await host.edit('save');
+  notification.answer = (_text, actions) => actions.find(action => ['Remember for this exact selection','Replace policy'].includes(action));
+  await host.edit('saveApply');
+  expect(host.links.size).toBe(0);
+  await host.edit('remember');
   expect(host.links.size).toBe(1);
   expect(host.report().peerFile).toMatchObject({name:'imported.json', scope:'This exact selection'});
   host.activate();
@@ -261,11 +287,14 @@ test('rejects an attachment changed again after replacement but before approval'
   await host.open();
   await host.stage(campusNtp);
   host.output.file = host.source;
+  notification.answer = (_text, actions) => actions.find(action => action === 'Replace policy');
+  await host.edit('saveApply');
+  expect(host.report().peerFile?.modified).toBe(false);
   notification.answer = (_text, actions) => {
     writeFileSync(host.source.fsPath, JSON.stringify(v1));
     return actions.find(action => action === 'Remember for this exact selection');
   };
-  await host.edit('save');
+  await host.edit('remember');
   expect(host.links.size).toBe(0);
   expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error', message:expect.stringContaining('Policy file changed')});
   expect(JSON.parse(readFileSync(host.source.fsPath, 'utf8'))).toEqual(v1);
@@ -277,13 +306,13 @@ test('ignores old webview revisions and guards invalid drafts and refreshed revi
   await host.open();
   const revision = host.state().revision;
   await host.stage(campusNtp);
-  await host.edit('save', { revision });
+  await host.edit('saveApply', { revision });
   await host.edit('stage', { revision, requestId: 8, input: { mode: 'absent', text: '' } });
   expect(host.state().platform).toEqual([campusNtp]);
   await host.edit('dirty', { dirty: true });
   await host.stage('  ');
   expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('at least one endpoint') });
-  await host.edit('save');
+  await host.edit('saveApply');
   expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: 'Stage the current edit first.' });
   const policySetting = { ...host.state().target, revision: host.report().revision };
   await host.command('refreshConsistency');
@@ -327,7 +356,7 @@ test.each([
       if (reason === 'trust') patch(fake.workspace, 'isTrusted', false);
       return host.output.file;
     });
-    await host.edit('save');
+    await host.edit('saveApply');
     expect(chooserCalls).toBe(1);
     expect(existsSync(host.output.file.fsPath)).toBe(false);
     expect(host.links.size).toBe(0);
@@ -444,8 +473,10 @@ test('recomputes banner variants for staged text and persists only the compariso
   await host.edit('apply');
   expect(host.state().changes).toHaveLength(0);
   expect(host.state().impact.settingAfter.matched).toBe(1);
-  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
-  await host.edit('save');
+  notification.answer = (_text, actions) => actions.find(action => ['Remember for this exact selection','Replace policy'].includes(action));
+  await host.edit('saveApply');
+  expect(host.links.size).toBe(0);
+  await host.edit('remember');
   const json = readFileSync(host.output.file.fsPath, 'utf8');
   expect(JSON.parse(json).platforms['cisco-ios'].groups.campus).toEqual({ loginBanner: [digest] });
   expect(host.links.size).toBe(1);
@@ -475,7 +506,7 @@ test('identical peer overrides produce a warning, can be saved, and clear on inh
   expect(host.state().impact.diagnostics).toContainEqual(expect.objectContaining({
     code: 'redundant-override', severity: 'warning', vendor: 'cisco-ios', group: 'campus', dimension: 'ntp',
   }));
-  await host.edit('save');
+  await host.edit('saveApply');
   expect(existsSync(host.output.file.fsPath)).toBe(true);
   await host.stage('', 'clear');
   expect(host.state().impact.diagnostics).toEqual([]);
@@ -499,7 +530,7 @@ test('a staged cross-setting conflict blocks host apply and save until corrected
   expect(host.state().impact.diagnostics).toContainEqual(expect.objectContaining({
     code: 'conflict', severity: 'error', dimension: 'aaaAuthorization',
   }));
-  for (const action of ['apply', 'save']) {
+  for (const action of ['apply', 'saveApply']) {
     await host.edit(action);
     expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('RouterOS') });
   }
@@ -533,7 +564,8 @@ test('v3 opens on the right device, previews inheritance and saves only authored
   await host.edit('target', {target:{...initial.target, hierarchyScope:'role'}});
   await host.stage(campusNtp);
   expect(host.state()).toMatchObject({ hierarchy:{source:'role', affected:1}, impact:{after:{matched:2,mismatched:0}} });
-  await host.edit('save');
+  await host.edit('saveApply');
+  await host.edit('remember');
   const saved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
   expect(saved).toEqual({ ...hierarchy, rules: [...hierarchy.rules,
     { vendor:'cisco-ios', site:'campus', role:'access', expected:{ntp:[campusNtp]} },
@@ -674,7 +706,7 @@ test('new hierarchy explains and preserves a singleton override as a device exce
   expect(host.state()).toMatchObject({version:3, target:{hierarchyScope:'global'}, impact:{after:{matched:1,mismatched:1}}});
   expect(host.state().pendingHierarchy).toBe(true);
   expect(host.report().peerFile?.name).toBe('imported.json');
-  await host.edit('save');
+  await host.edit('saveCopy');
   expect(host.report().peerFile?.name).toBe('imported.json');
   expect(host.report().fleet).toBeUndefined();
   const saved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
@@ -700,7 +732,7 @@ test('Use repository layout preserves a shared requirement at Role and leaves th
   notification.answer = (_text, actions) => actions.find(action => action === 'Keep requirements');
   await host.edit('hierarchy');
   expect(host.state()).toMatchObject({version:3, pendingHierarchy:true, impact:{after:{matched:2,mismatched:1}}});
-  await host.edit('save');
+  await host.edit('saveApply');
   expect(JSON.parse(readFileSync(host.output.file.fsPath, 'utf8')).rules).toEqual([
     {vendor:'cisco-ios', expected:{ntp:[oldNtp],dns:[]}},
     {vendor:'cisco-ios', site:'branch', role:'capture', expected:{ntp:[branchNtp],syslog:[]}},
@@ -984,7 +1016,8 @@ test('Site vs Role precedence, enforcement, inspector, save and refresh use one 
   await host.edit('stage', {requestId:13, input});
   expect(host.state().changes[1]).toMatchObject({dimension:'syslog', afterEnforced:true});
   expect(host.report().fleet).toMatchObject({matched:2});
-  await host.edit('save');
+  await host.edit('saveApply');
+  await host.edit('remember');
   const saved = JSON.parse(readFileSync(host.output.file.fsPath,'utf8'));
   expect(saved).toEqual({...original, precedence:'site-wins',
     rules:[{...original.rules[0], enforced:['syslog']}, ...original.rules.slice(1)]});
@@ -1018,7 +1051,7 @@ test('switching back to implicit precedence keeps saved version 3 policies compa
   await host.edit('precedence', {value:'site-wins'});
   await host.edit('precedence', {value:'role-wins'});
   expect(host.state().changes).toHaveLength(0);
-  await host.edit('save');
+  await host.edit('saveApply');
   expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8'))).toEqual(hierarchy);
 });
 
@@ -1040,10 +1073,11 @@ test.each([v1, v2])('explicit approved wording stays out of review state and nee
   expect(JSON.stringify([host.state(), host.report(), messages])).not.toContain('local-sample');
   await host.edit('noticeAction', {action:'edit', requestId:7, fingerprint:key});
   expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'noticeEdit', requestId:7, text, hostname:'local-sample', templateName:name});
-  await host.edit('save');
+  await host.edit('saveApply');
   expect(existsSync(host.output.file.fsPath)).toBe(false);
   notification.answer = (_text, actions) => actions.find(action => ['Include approved text','Remember for this exact selection'].includes(action));
-  await host.edit('save');
+  await host.edit('saveApply');
+  await host.edit('remember');
   const approved = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
   expect(approved.noticeTemplates).toEqual([{fingerprint:key, name, text, hostname:'local-sample'}]);
   expect(JSON.stringify([Array.from(host.links), messages, host.state(), host.report()])).not.toContain('local-sample');
@@ -1052,8 +1086,8 @@ test.each([v1, v2])('explicit approved wording stays out of review state and nee
   await host.open(false);
   expect(host.state().templates).toEqual([{fingerprint:key, name, hasText:true}]);
   host.output.file = uri(join(dirname(host.output.file.fsPath), 'safe.json'));
-  notification.answer = (_text, actions) => actions.find(action => ['Fingerprints only','This report only'].includes(action));
-  await host.edit('save');
+  notification.answer = (_text, actions) => actions.find(action => action === 'Fingerprints only');
+  await host.edit('saveApply');
   const redacted = JSON.parse(readFileSync(host.output.file.fsPath, 'utf8'));
   expect(redacted).toEqual({...approved, noticeTemplates:[{fingerprint:key,name}]});
   expect(host.state().templates).toEqual([{fingerprint:key,name,hasText:false}]);
@@ -1115,7 +1149,7 @@ test('hierarchy aggregates notices at the chosen scope and retains shared metada
   expect(host.state().templates).toHaveLength(0);
   await host.edit('undo');
   expect(host.state().templates).toEqual([{fingerprint:key,name:'Shared',hasText:true}]);
-  await host.edit('save');
+  await host.edit('saveApply');
   const saved = JSON.parse(readFileSync(host.output.file.fsPath,'utf8'));
   expect(saved.noticeTemplates).toEqual([{fingerprint:key, name:'Shared', text:input.text}]);
   expect(saved.precedence).toBe('site-wins');
@@ -1253,8 +1287,10 @@ test('peer proposals are scoped, trust checked, undoable and never replace draft
 
 test('a remembered Site rule keeps its scope on refresh and peer absence requires explicit staging', async () => {
   const host = await siteReview(3,1);
-  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
-  await host.edit('save');
+  notification.answer = (_text, actions) => actions.find(action => ['Remember for this exact selection','Replace policy'].includes(action));
+  await host.edit('saveApply');
+  expect(host.links.size).toBe(0);
+  await host.edit('remember');
   expect(host.report().peerFile?.scope).toBe('This exact selection');
   const saved = readFileSync(host.output.file.fsPath, 'utf8');
   expect(JSON.parse(saved).rules).toEqual([{vendor:'cisco-ios',site:'Sydney',expected:{syslog:['1.1.1.1','2.2.2.2']}}]);
@@ -1276,4 +1312,365 @@ test('a remembered Site rule keeps its scope on refresh and peer absence require
     matched:3, unchecked:1, rules:[{scope:'site',site:'Sydney',expected:[]}],
   });
   expect(readFileSync(host.output.file.fsPath, 'utf8')).toBe(saved);
+});
+
+test('report saves the applied hierarchy while newer edits stay in the editor', async () => {
+  const host = await siteReview(2,1);
+  await host.edit('apply');
+  expect(host.report().persistence).toMatchObject({unsaved:true, canSave:true});
+  await host.stage('203.0.113.5');
+  const newer = host.state();
+  await reportAction(host,'saveApplied',{revision:-1});
+  await reportAction(host,'saveApplied',{expectationsRevision:-1});
+  expect(host.output.options).toHaveLength(0);
+  await reportAction(host,'saveApplied');
+  expect(host.output.options).toHaveLength(1);
+  expect(JSON.parse(readFileSync(host.output.file.fsPath, 'utf8')).rules).toEqual([
+    {vendor:'cisco-ios',site:'Sydney',expected:{syslog:['1.1.1.1','2.2.2.2']}},
+  ]);
+  expect(host.report().persistence).toMatchObject({unsaved:false, remembered:false, file:'candidate.json'});
+  expect(host.report().canUndoApply).toBe(false);
+  expect(host.links.size).toBe(0);
+  expect(host.state()).toBe(newer);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'persistence',persistence:{file:'candidate.json'}});
+  await host.edit('apply');
+  expect(host.report().expected.syslog).toEqual(['203.0.113.5']);
+  expect(host.report().persistence?.unsaved).toBe(true);
+});
+
+test('Save & apply never silently changes which exact file will be used next time', async () => {
+  const host = setup(v2);
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'selection');
+  await host.open();
+  const remembered = Array.from(host.links);
+  expect(remembered).toHaveLength(1);
+  await host.stage(campusNtp);
+  await host.edit('saveApply');
+  expect(host.report().peerFile?.name).toBe('candidate.json');
+  expect(host.report().persistence).toMatchObject({file:'candidate.json', nextScan:'imported.json', remembered:false});
+  expect(Array.from(host.links)).toEqual(remembered);
+  const candidate = host.output.file;
+  host.output.file = host.source;
+  await host.stage('203.0.113.9');
+  await host.edit('saveCopy');
+  expect(JSON.parse(readFileSync(host.source.fsPath,'utf8'))).toEqual(v2);
+  writeFileSync(host.source.fsPath,JSON.stringify(v1));
+  notification.answer = (_text, actions) => actions.find(action => action === 'Replace policy');
+  await host.edit('saveApply');
+  expect(JSON.parse(readFileSync(host.source.fsPath,'utf8'))).toEqual(v1);
+  expect(host.report().peerFile?.name).toBe('candidate.json');
+  writeFileSync(host.source.fsPath,JSON.stringify(v2));
+  notification.answer = (_text, actions) => actions.find(action => action === 'Remember for this exact selection');
+  await reportAction(host,'remember',{expectationsRevision:-1});
+  expect(Array.from(host.links)).toEqual(remembered);
+  await reportAction(host,'remember');
+  expect(Array.from(host.links.values())).toEqual([{path:candidate.fsPath, digest:expect.stringMatching(/^[a-f0-9]{64}$/)}]);
+  host.activate();
+  await host.scan();
+  await host.open(false);
+  expect(host.state()).toMatchObject({file:'candidate.json',override:[campusNtp]});
+});
+
+test('copy and cancelled replacement leave the source and draft unchanged', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  const draft = host.state();
+  const report = host.report();
+  host.output.file = host.source;
+  await host.edit('saveCopy');
+  await host.edit('saveApply');
+  patch(fake.window,'showSaveDialog',async () => undefined);
+  await host.edit('saveApply');
+  expect(JSON.parse(readFileSync(host.source.fsPath,'utf8'))).toEqual(v2);
+  expect(host.state()).toBe(draft);
+  expect(host.report()).toBe(report);
+  expect(host.links.size).toBe(0);
+});
+
+test.each(['editor','report','direct','remembered'])('retry from %s rechecks a verified save without opening a picker or rewriting', async from => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  if (from === 'report' || from === 'direct') await host.edit('apply');
+  const before = host.report();
+  const original = readFileSync(host.campus.fsPath,'utf8');
+  let fail = true;
+  patch(fake.workspace, 'findFiles', async () => {
+    if (fail && existsSync(host.output.file.fsPath)) writeFileSync(host.campus.fsPath,'capture changed');
+    return host.captures;
+  });
+  if (from === 'report') await reportAction(host,'saveApplied');
+  else await host.edit('saveApply');
+  expect(host.report().peerFile).toEqual(before.peerFile);
+  fail = false;
+  writeFileSync(host.campus.fsPath, original);
+  if (from === 'report') expect(host.report().persistence).toMatchObject({retry:true,message:expect.stringContaining('Review unchanged')});
+  else {
+    expect(host.policyEditor().updates.at(-1)).toMatchObject({message:expect.stringContaining('Review unchanged')});
+    if (from === 'editor' || from === 'remembered') {
+      notification.answer = (_text, actions) => from === 'remembered'
+        ? actions.find(action => action === 'Remember for this exact selection') : undefined;
+      await reportAction(host, 'remember');
+      expect(host.links.size).toBe(from === 'remembered' ? 1 : 0);
+    }
+    await host.edit('target', {target:{...host.state().target, dimension:'dns'}});
+    expect(host.state().retryMessage).toContain('Review unchanged');
+    host.policyEditor().close();
+    await host.open(false);
+    expect(host.state().retryMessage).toContain('Review unchanged');
+  }
+  const output = host.output.file.fsPath;
+  const saved = readFileSync(output,'utf8');
+  const retained = host.report().peerFile;
+  writeFileSync(output,JSON.stringify(v1));
+  const retry = () => from === 'report' ? reportAction(host,'retryApplied') : host.edit('retryApply');
+  await retry();
+  expect(host.report().peerFile).toEqual(retained);
+  expect(JSON.parse(readFileSync(output,'utf8'))).toEqual(v1);
+  writeFileSync(output,saved);
+  const stamp = statSync(output,{bigint:true});
+  await retry();
+  expect(host.output.options).toHaveLength(1);
+  expect(statSync(output,{bigint:true}).mtimeNs).toBe(stamp.mtimeNs);
+  expect(host.report().peerFile).toMatchObject({name:'candidate.json',modified:false});
+  expect(host.links.size).toBe(from === 'remembered' ? 1 : 0);
+});
+
+test('the host never claims to have saved unverified bytes', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  const before = host.report();
+  const open = fs.open;
+  const spy = spyOn(fs,'open').mockImplementation(async (path,flags,mode) => {
+    if (path === host.output.file.fsPath && existsSync(path)) writeFileSync(path,JSON.stringify(v1));
+    return open(path,flags,mode);
+  });
+  restore.push(() => spy.mockRestore());
+  await host.edit('saveApply');
+  expect(host.report()).toBe(before);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error',message:expect.stringMatching(/could not verify/i)});
+  expect(host.links.size).toBe(0);
+  expect(host.state().override).toEqual([campusNtp]);
+});
+
+test.each([false,true])('approved replacement invalidates the old selection digest until remembered again (linked parent %s)', async linked => {
+  const host = setup(v2);
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'selection');
+  await host.open();
+  const oldLink = Array.from(host.links);
+  await host.stage(campusNtp);
+  const root = dirname(host.source.fsPath);
+  if (linked) symlinkSync(root, join(root, 'alias'), 'junction');
+  host.output.file = linked ? uri(join(root,'alias','imported.json')) : host.source;
+  notification.answer = (_text, actions) => actions.find(action => action === 'Replace policy');
+  await host.edit('saveApply');
+  expect(host.report().persistence).toMatchObject({remembered:false, canRemember:true, message:expect.stringMatching(/approval/)});
+  expect(Array.from(host.links)).toEqual(oldLink);
+  await host.command('refreshConsistency');
+  expect(host.report().peerFile?.name).toBe('imported.json');
+  host.activate();
+  await host.scan();
+  expect(host.report().peerFile).toBeUndefined();
+  expect(messages.at(-1)?.text).toContain('linked policy changed');
+});
+
+test('a changed window default cannot silently bind stale requirements to another selection', async () => {
+  const host = setup();
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'window');
+  await host.open();
+  await host.stage(campusNtp);
+  host.output.file = host.source;
+  notification.answer = (_text, actions) => actions.find(action => action === 'Replace policy');
+  await host.edit('saveApply');
+  expect(host.report().expected.ntp).toEqual([campusNtp]);
+  await host.command('checkConsistency', host.campus);
+  expect(host.report().policy).toBeUndefined();
+  expect(host.report().expected).toEqual({});
+  expect(messages.at(-1)?.text).toContain('window policy changed');
+});
+
+test('the default save target is fresh and a failed copy preserves an existing destination', async () => {
+  const host = setup(v2);
+  await host.scan();
+  await host.open();
+  const root = dirname(host.source.fsPath);
+  const original = join(root, 'sentriflow-peers-policy.json');
+  writeFileSync(original,'existing policy');
+  host.output.file = uri(original);
+  editors.documents = [{uri:host.output.file, isDirty:true}];
+  await host.stage(campusNtp);
+  const before = host.report();
+  await host.edit('saveCopy');
+  const suggested = host.output.options[0]?.defaultUri?.fsPath;
+  expect(suggested).toBeDefined();
+  expect(suggested).not.toBe(original);
+  expect(existsSync(suggested!)).toBe(false);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error',message:expect.stringContaining('unsaved changes')});
+  expect(host.report()).toBe(before);
+  expect(readFileSync(original,'utf8')).toBe('existing policy');
+  expect(host.state().override).toEqual([campusNtp]);
+});
+
+test('report save never substitutes another platform for retained requirements', async () => {
+  const host = setup();
+  const other = uri(join(dirname(host.source.fsPath),'router.rsc'));
+  writeFileSync(other.fsPath, [
+    '# RouterOS 7.20', '/system identity', 'set name=campus-router', '/ip dns', 'set servers=198.51.100.53',
+    '/system ntp client', 'set enabled=yes', '/system ntp client servers', 'add address=198.51.100.10',
+    '/ip ssh', 'set strong-crypto=yes',
+  ].join('\n'));
+  host.captures.push(other);
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  await host.edit('apply');
+  host.captures.splice(0,2);
+  await host.command('refreshConsistency');
+  expect(host.report().expected.ntp).toEqual([campusNtp]);
+  await reportAction(host,'saveApplied');
+  expect(host.output.options).toHaveLength(1);
+  expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8'))).toEqual({
+    version:1, vendor:'cisco-ios', expected:{ntp:[campusNtp],dns:[]},
+  });
+});
+
+test('refresh protects a closed unfinished edit before invalidating its capture selection', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  const previous = host.report();
+  await host.edit('dirty', {dirty:true, input:{mode:'exact',text:campusNtp}});
+  host.policyEditor().close();
+  await host.command('refreshConsistency');
+  expect(host.report().revision).toBe(previous.revision);
+  await host.open(false);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'recover',input:{text:campusNtp}});
+  await host.edit('dirty', {dirty:false});
+  await host.command('refreshConsistency');
+  expect(host.report().revision).toBeGreaterThan(previous.revision);
+});
+
+test('applying the original values restores the saved status in both surfaces', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  await host.edit('apply');
+  expect(host.state().persistence?.unsaved).toBe(true);
+  await host.stage(oldNtp);
+  await host.edit('apply');
+  expect(host.state().persistence?.unsaved).toBe(false);
+  expect(host.report().persistence?.unsaved).toBe(false);
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'applied', matchesFile:true});
+});
+
+test('resume never promotes the representative device or a cleared picker to an explicit target', async () => {
+  const host = setup();
+  writeFileSync(host.source.fsPath, JSON.stringify(hierarchy));
+  notification.answer = (_text, actions) => actions.find(action => ['Apply policy','Apply hierarchy'].includes(action));
+  await host.scan();
+  await host.command('importConsistencyPolicy');
+  editors.active = undefined;
+  quickPick.answer = items => items.find(item => item.dimension === 'ntp');
+  await host.open(false);
+  expect(host.state()).toMatchObject({explicitTarget:false, target:{hierarchyScope:'device'}});
+  async function resume() {
+    host.policyEditor().close();
+    await reportAction(host,'editPolicy');
+    await host.policyEditor().receive({type:'ready'});
+  }
+  await resume();
+  expect(host.state().explicitTarget).toBe(false);
+  await host.edit('precedence',{value:'site-wins'});
+  await host.edit('apply');
+  await resume();
+  expect(host.state().explicitTarget).toBe(false);
+  await host.edit('target',{target:{...host.state().target, hierarchyScope:'site'}});
+  await host.edit('picker',{waitingFor:'role', siteGroup:host.state().target.group});
+  await resume();
+  expect(host.state()).toMatchObject({waitingFor:'role',explicitTarget:true});
+  await host.edit('picker',{waitingFor:'role'});
+  await host.edit('precedence',{value:'role-wins'});
+  await host.edit('saveApply');
+  await resume();
+  expect(host.state()).toMatchObject({waitingFor:'role',explicitTarget:false});
+  await host.command('refreshConsistency');
+  await host.edit('reload');
+  await resume();
+  expect(host.state()).toMatchObject({waitingFor:'role',explicitTarget:false});
+});
+
+test.each(['retry','correct'])('a verified replacement followed by failed apply keeps the old review recoverable (%s)', async action => {
+  const host = setup(v2);
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'selection');
+  await host.open();
+  const links = Array.from(host.links);
+  const before = host.report().expected;
+  await host.stage(campusNtp);
+  const original = readFileSync(host.campus.fsPath);
+  const previous = readFileSync(host.source.fsPath);
+  let fail = true;
+  patch(fake.workspace,'findFiles',async () => {
+    if (fail && !readFileSync(host.source.fsPath).equals(previous)) writeFileSync(host.campus.fsPath,'capture changed');
+    return host.captures;
+  });
+  notification.answer = (_text,actions) => actions.find(action => action === 'Replace policy');
+  host.output.file = host.source;
+  await host.edit('saveApply');
+  expect(host.policyEditor().updates.at(-1)).toMatchObject({message:expect.stringContaining('Review unchanged')});
+  expect(host.report().expected).toEqual(before);
+  expect(host.report().persistence).toMatchObject({unsaved:true,remembered:false,canRemember:false,approvalNeeded:true});
+  expect(Array.from(host.links)).toEqual(links);
+  fail = false;
+  writeFileSync(host.campus.fsPath, original);
+  const verified = readFileSync(host.source.fsPath);
+  const stamp = statSync(host.source.fsPath,{bigint:true}).mtimeNs;
+  if (action === 'retry') {
+    await host.edit('retryApply');
+    expect(host.report().persistence).toMatchObject({unsaved:false, remembered:false,approvalNeeded:true});
+    expect(host.output.options).toHaveLength(1);
+    expect(statSync(host.source.fsPath,{bigint:true}).mtimeNs).toBe(stamp);
+  } else {
+    await host.stage(branchNtp);
+    expect(host.state().persistence?.unsaved).toBe(true);
+    host.output.file = uri(join(dirname(host.source.fsPath),'corrected.json'));
+    writeFileSync(host.source.fsPath,previous);
+    await host.edit('saveApply');
+    expect(existsSync(host.output.file.fsPath)).toBe(false);
+    writeFileSync(host.source.fsPath,verified);
+    await host.edit('saveApply');
+    expect(host.report().persistence).toMatchObject({unsaved:false,file:'corrected.json', remembered:false,approvalNeeded:true});
+    expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8')).platforms['cisco-ios'].groups.campus.ntp).toEqual([branchNtp]);
+  }
+  expect(Array.from(host.links)).toEqual(links);
+  expect(readFileSync(host.source.fsPath)).toEqual(verified);
+});
+
+test('one-off import after replacing a remembered file does not reapprove the next scan', async () => {
+  const host = setup(v2);
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'selection');
+  await host.open();
+  const remembered = Array.from(host.links);
+  await host.stage(campusNtp);
+  const fresh = host.output.file;
+  host.output.file = host.source;
+  notification.answer = (_text, actions) => actions.find(action => ['Replace policy','Apply policy','Apply groups'].includes(action));
+  await host.edit('saveApply');
+  quickPick.answer = items => items.find(item => item.mode === 'review');
+  await host.edit('import');
+  await host.stage(branchNtp);
+  host.output.file = fresh;
+  await host.edit('saveApply');
+  expect(host.report().persistence).toMatchObject({file:'candidate.json', nextScan:'imported.json', remembered:false, approvalNeeded:true});
+  expect(Array.from(host.links)).toEqual(remembered);
 });
