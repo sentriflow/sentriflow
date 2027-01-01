@@ -121,7 +121,7 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     const status = bindings.describe(snapshot.scope, file);
     const prior = reportRetry?.review;
     const retry = prior && prior.current() && (prior.original.version !== 1 || prior.original.vendor === vendor);
-    return {...status, unsaved, canSave, canRemember:!!file && !unsaved && !status.remembered,
+    return {...status, unsaved, canSave, canRemember:!unsaved && status.canRemember,
       ...(retry && {retry:true, message:reportRetry?.message})};
   }
 
@@ -413,12 +413,16 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     busy = true;
     try {
       const current = () => prior === undo && !!snapshot && policyFilesAvailable(snapshot.scope);
+      const retry = reportRetry?.review.current();
+      const replace = retry ? await prepareReviewChange() : undefined;
+      if (retry && !replace) return;
       await verifyPolicyInputs(snapshot, prior.peers.file ?? prior.policy, current);
+      if (!current() || (replace && !replace.commit())) return;
       if (editor.hasDraftChanges) {
         void vscode.window.showWarningMessage('SentriFlow: Undo or discard pending edits in the policy editor before undoing Apply.');
         return;
       }
-      if (!current()) return;
+      reportRetry = editorRetry = undefined;
       undo = undefined;
       changedDevices = [];
       snapshot = prior.scan;
@@ -612,21 +616,26 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
     else update();
   }
 
+  function prepareReviewChange(editorImport = false) {
+    return editor.prepareReviewChange({reportRetry:reportRetry?.review.current(), editorImport});
+  }
+
   async function changePolicy(action: 'import' | 'detach', reveal = true): Promise<void> {
     if (busy) return;
     busy = true;
     try {
-      if (!await editor.confirmClosedDraft()) return;
+      const replace = await prepareReviewChange(!reveal);
+      if (!replace) return;
       if (action === 'detach') {
         const attached = peers.file ?? policy;
         if (snapshot && peers.hierarchical && !attached) {
           const choice = await vscode.window.showWarningMessage(
             'SentriFlow: Leave this hierarchy and discard unsaved review choices?', {modal:true}, 'Leave hierarchy');
-          if (choice !== 'Leave hierarchy') return;
+          if (choice !== 'Leave hierarchy' || !replace.commit()) return;
           resetReview();
           return await present(snapshot, false);
         }
-        if (!snapshot || !attached || !await bindings.detach(attached, snapshot.scope)) return;
+        if (!snapshot || !attached || !await bindings.detach(attached, snapshot.scope, replace.current) || !replace.commit()) return;
         if (peers.file) resetReview();
         else attach(undefined);
         resumeWindowPolicy = false;
@@ -680,7 +689,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           throw new ConsistencyPolicyError('No captures for the selected policy platform.');
         }
       }
-      await bindings.apply(request);
+      await bindings.apply(request, replace.current);
+      if (!replace.commit()) return;
       if ('document' in attached || peers.enabled) resetReview(attached);
       else attach(attached, true);
       await present(next, !snapshot, 'document' in attached ? undefined : attached.vendor, reveal);
@@ -742,6 +752,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
         if (peers.hasOverrides && await vscode.window.showWarningMessage(
           'SentriFlow: Restoring repository groups clears manual group overrides. Platform defaults are kept.',
           {modal:true}, 'Restore grouping') !== 'Restore grouping') return;
+        const replace = await prepareReviewChange();
+        if (!current() || !policyFilesAvailable(snapshot.scope) || !replace?.commit()) return;
         peers.apply({by:'inventory', members:snapshot.layout.members}, 'layout');
         expectationsRevision++;
         await present(snapshot, false);
@@ -862,7 +874,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
             { modal: true }, 'Change groups');
           if (choice !== 'Change groups' || !current()) return;
         }
-        if (!policyFilesAvailable(snapshot.scope)) return;
+        const replace = await prepareReviewChange();
+        if (!current() || !policyFilesAvailable(snapshot.scope) || !replace?.commit()) return;
         peers.apply(grouping);
         expectationsRevision++;
         await present(snapshot, false);
@@ -1081,7 +1094,8 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
           { modal: true }, 'Start new review');
         if (choice !== 'Start new review') return;
       }
-      if (!await editor.confirmClosedDraft()) return;
+      const replace = await prepareReviewChange();
+      if (!replace) return;
       const next = await cmdCheckConsistency(undefined, scope);
       if (!next) return;
       if (!different && !policy && !peers.file && !peers.hierarchical) {
@@ -1097,25 +1111,25 @@ export function registerConsistency(context: vscode.ExtensionContext, prefix = '
       }
       // Refresh keeps local edits and one-off imports. A fresh review never
       // inherits decisions from another selection, even if the paths overlap.
+      const resolveSaved = different || (peers.enabled
+        ? peers.file?.mode === 'selection' && !bindings.wasReplaced(peers.file) && !peers.modified(expectedByVendor)
+        : policy?.mode !== 'review' && (bindings.hasLink(next.scope) || (!policy && resumeWindowPolicy)) &&
+          (!policy || (!bindings.wasReplaced(policy) && !attachmentInfo(policy).modified)));
+      const saved = resolveSaved ? await bindings.resolve(next.scope) : undefined;
+      if (!replace.commit()) return;
       if (different) {
-        const saved = await bindings.resolve(next.scope);
         resumeWindowPolicy = true;
         if (saved && !('document' in saved) && !groupFor(next, saved.vendor)) {
           resetReview();
           if (saved.mode === 'selection') void vscode.window.showWarningMessage(
             `SentriFlow: The linked policy requires ${consistencyVendors[saved.vendor]} configurations. No matching captures were found.`);
         } else resetReview(saved);
-      } else if (peers.enabled) {
-        if (peers.file?.mode === 'selection' && !bindings.wasReplaced(peers.file) && !peers.modified(expectedByVendor)) {
-          const saved = await bindings.resolve(next.scope);
-          const previousTarget = appliedTarget;
-          const samePolicy = saved && 'document' in saved && saved.document.version === 3 && peers.hierarchical;
-          resetReview(saved && 'document' in saved ? saved : undefined);
-          if (samePolicy) appliedTarget = previousTarget;
-        }
-      } else if (policy?.mode !== 'review' && (bindings.hasLink(next.scope) || (!policy && resumeWindowPolicy)) &&
-          (!policy || (!bindings.wasReplaced(policy) && !attachmentInfo(policy).modified))) {
-        const saved = await bindings.resolve(next.scope);
+      } else if (resolveSaved && peers.enabled) {
+        const previousTarget = appliedTarget;
+        const samePolicy = saved && 'document' in saved && saved.document.version === 3 && peers.hierarchical;
+        resetReview(saved && 'document' in saved ? saved : undefined);
+        if (samePolicy) appliedTarget = previousTarget;
+      } else if (resolveSaved) {
         if (!saved) attach(undefined);
         else if ('document' in saved) resetReview(saved);
         else if (policy?.vendor === saved.vendor ||

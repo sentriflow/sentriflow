@@ -19,6 +19,8 @@ export const fleetCss = `
   .requirements .overview-controls, .requirements select { max-width: 100%; }
   .requirements .subtle, .requirement-totals { font-size: 12px; }
   .requirement-totals { font-variant-numeric: tabular-nums; }
+  .requirement-totals button { font-size: inherit; padding: 2px 6px; text-decoration: underline; text-underline-offset: 2px; }
+  #fleet-status-text { overflow-wrap: anywhere; }
   .requirement-row { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .requirement-row > div:first-child { min-width: 0; flex: 1 1 240px; }
   .requirement-row .tokens { margin-top: 5px; }
@@ -76,7 +78,7 @@ export const fleetHtml = `
         </select>
         <button type="button" id="fleet-reset" class="text-button">Clear filters</button>
       </div>
-      <p id="fleet-status-text" role="status" class="subtle"></p>
+      <p id="fleet-status-text" tabindex="-1" role="status" class="subtle"></p>
       <ul id="fleet-devices" class="membership" aria-label="Device results"></ul>
       <button type="button" id="fleet-more">Show more devices</button>
     </section>
@@ -86,14 +88,18 @@ export const fleetHtml = `
 // Each hierarchy group is a single inventory path. Keep device and setting totals separate.
 // Exported for direct tests without starting VS Code.
 export const fleetRowsScript = String.raw`
-  function fleetRows({ report, fleet, hostnames, changedDevices, labels }) {
-    const changed = new Set(changedDevices);
+  function fleetRows({ report, fleet, hostnames, changedDevices, labels }, selected) {
+    const changed = new Set(selected ? [] : changedDevices);
     const settings = new Map();
     for (const row of fleet.rows) {
+      if (selected && row.dimension !== selected) continue;
       if (!settings.has(row.group)) settings.set(row.group, []);
       settings.get(row.group).push(row);
     }
-    const rows = report.groups.map(({ group, vendor, checks }) => {
+    // A platform without this setting is outside its denominator, never unchecked.
+    const groups = selected ? report.groups.filter(group =>
+      settings.has(group.group) || group.checks.some(check => check.dimension === selected)) : report.groups;
+    const rows = groups.map(({ group, vendor, checks }) => {
       const deviceId = checks[0]?.variants[0]?.devices[0]?.deviceId ?? checks[0]?.unknown[0];
       const name = hostnames && Object.hasOwn(hostnames, deviceId) && hostnames[deviceId] || group.split('/').pop();
       const rules = settings.get(group) || [];
@@ -101,11 +107,11 @@ export const fleetRowsScript = String.raw`
       const failed = rules.filter(row => row.mismatched);
       const issues = [...unknown, ...failed];
       const bucket = unknown.length ? 'unassessed' : failed.length ? 'mismatched' : rules.length ? 'matched' : 'unchecked';
-      const dimension = (issues[0] || rules[0])?.dimension;
+      const dimension = selected || (issues[0] || rules[0])?.dimension;
       const delta = changed.has(group);
       const priority = issues.length ? (delta ? 0 : 1) : delta ? 2 : rules.length ? 3 : 4;
-      const search = [group, name, ...rules.map(row => labels[row.dimension])].join(' ').toLowerCase();
-      return { group, vendor, name, search, dimension, bucket, delta, priority, issues, count: rules.length,
+      const search = [group, name, ...(selected ? [labels[selected]] : rules.map(row => labels[row.dimension]))].join(' ').toLowerCase();
+      return { group, vendor, name, search, dimension, bucket, delta, priority, issues, rules, count: rules.length,
         mismatchDimension: failed[0]?.dimension };
     });
     return rows.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name) || a.group.localeCompare(b.group));
@@ -118,6 +124,7 @@ export const fleetScript = String.raw`
   let beforeApply;
   let selections = {};
   let fleetDevices = [];
+  let settingDevices = [];
   let fleetOverlap = 0;
   let fleetLimit = pageSize;
   const fleetFilterIds = ['fleet-query', 'fleet-vendor', 'fleet-status'];
@@ -248,15 +255,6 @@ export const fleetScript = String.raw`
       if (restoreFilters) fleetFilterIds.forEach((id, i) => byId(id).value = restoreFilters[i]);
       else if (landing) resetFleetFilters();
       fleetOverlap = fleetDevices.filter(row => row.bucket === 'unassessed' && row.mismatchDimension).length;
-      const anyMismatch = byId('fleet-any-mismatch');
-      anyMismatch.hidden = !fleetOverlap;
-      anyMismatch.disabled = !fleetOverlap;
-      anyMismatch.textContent = fleetOverlap
-        ? 'Any mismatch (' + (model.fleet.mismatched + fleetOverlap).toLocaleString() + ')' : 'Any mismatch';
-      if (!fleetOverlap && byId('fleet-status').value === 'any-mismatch') byId('fleet-status').value = 'all';
-      const changedOption = byId('fleet-status').querySelector('[value="changed"]');
-      changedOption.disabled = !model.changedDevices?.length;
-      if (changedOption.disabled && byId('fleet-status').value === 'changed') byId('fleet-status').value = 'all';
     } else fleetDevices = [];
     render();
     byId('restore-status').textContent = model.restoreView ? 'Previous review restored.' : '';
@@ -290,17 +288,19 @@ export const fleetScript = String.raw`
     if (view !== 'fleet') return;
     const {fleet, report, skipped} = model;
     const eligible = fleet.devices + fleet.untargeted;
-    byId('fleet-summary').textContent = ratio(fleet.devices, eligible) + ' eligible devices with requirements';
+    byId('fleet-summary').textContent = 'Whole policy · ' + ratio(fleet.devices, eligible) + ' eligible devices with requirements';
     const info = byId('fleet-info');
     const unavailable = (model.memberCount ?? eligible) - eligible;
     const gap = fleet.untargeted ? plural(fleet.untargeted, 'device') +
       (fleet.untargeted === 1 ? ' is' : ' are') + ' unchecked because no requirement applies.' : '';
     info.textContent = [
       !eligible ? 'No eligible captures. Review the coverage gaps and exclusions below.' :
+      !fleet.devices && model.peerPolicy?.settings.some(item => item.unavailable)
+        ? 'No eligible captures for the configured requirements. Review the coverage gaps below.' :
       !fleet.devices ? 'No policy checks are running. Choose Edit policy… to add a requirement.' : gap,
       unavailable > 0 ? plural(unavailable, 'inventory member') + ' without an eligible capture.' : '',
       fleetOverlap ? plural(fleetOverlap, 'device') + ' under Unassessed also ' + (fleetOverlap === 1 ? 'has' : 'have') +
-        ' a mismatch. Choose Any mismatch to inspect the first failing setting on each affected device.' : '',
+        ' a mismatch. Choose Whole policy and Any mismatch to inspect these devices.' : '',
       !fleet.untargeted && fleet.devices ? 'Only settings with an effective requirement are checked.' : '',
     ].filter(Boolean).join(' ');
     info.classList.toggle('warning', !fleet.devices || !!fleet.untargeted || unavailable > 0);
@@ -318,7 +318,7 @@ export const fleetScript = String.raw`
       paginate(content, fleet.gaps, impactDevice, 12, 'coverage gaps', true);
       gaps.append(disclosure(plural(fleet.gaps.length, 'coverage gap'), content));
     }
-    byId('fleet-caption').textContent = [plural(fleet.rows.length, 'setting check'),
+    byId('fleet-caption').textContent = ['Whole policy', plural(fleet.rows.length, 'setting check'),
       plural(report.excluded.length, 'excluded capture'), skipped + ' skipped by filename'].join(' · ');
     byId('fleet-excluded').hidden = !report.excluded.length;
     renderFleetDevices();
@@ -344,12 +344,29 @@ export const fleetScript = String.raw`
       (target.selector ? sameSelector(rule, target.selector) : target.group === rule.representative);
   }
 
-  function policyTotals(setting, outside = 0) {
+  function policyTotals(setting, outside = 0, rule) {
     const totals = node('div', undefined, 'status-line requirement-totals');
-    totals.append(node('span', setting.matched.toLocaleString() + ' matched'));
-    if (setting.mismatched) totals.append(badge(setting.mismatched.toLocaleString() + ' mismatched', 'warning'));
-    if (setting.unassessed) totals.append(badge(setting.unassessed.toLocaleString() + ' unassessed', 'warning'));
-    if (setting.unchecked) totals.append(node('span', setting.unchecked.toLocaleString() + ' unchecked · no requirement', 'subtle'));
+    const counts = rule || setting;
+    const empty = !effectiveCount(counts) && !counts.unchecked;
+    if (empty && counts.unavailable) totals.append(node('span', rule ? '0 eligible devices using this requirement' : '0 eligible devices', 'warning'));
+    else for (const key of ['matched', 'mismatched', 'unassessed', 'unchecked']) {
+      if (!counts[key] && (counts.unavailable || key !== 'matched')) continue;
+      const label = counts[key].toLocaleString() + ' ' + key + (key === 'unchecked' ? ' · no requirement' : '');
+      const issue = key === 'mismatched' || key === 'unassessed';
+      if (view === 'fleet' && counts[key]) {
+        const link = button(label, () => {
+          resetFleetFilters();
+          selections.fleet = {active:setting.dimension, rule};
+          byId('fleet-status').value = key;
+          renderFleetDevices();
+          byId('fleet-status-text').focus();
+        }, issue ? 'warning' : 'text-button');
+        link.setAttribute('aria-label', 'Show ' + label + ' · ' + model.labels[setting.dimension] +
+          (rule ? ' · ' + ruleLabel(rule) : ''));
+        totals.append(link);
+      } else totals.append(issue ? badge(label, 'warning') : node('span', label, key === 'unchecked' ? 'subtle' : ''));
+    }
+    if (counts.unavailable) totals.append(node('span', plural(counts.unavailable, 'member') + ' without an eligible capture', 'warning'));
     if (outside) totals.append(node('span', outside.toLocaleString() + ' outside policy coverage', 'subtle'));
     return totals;
   }
@@ -389,11 +406,14 @@ export const fleetScript = String.raw`
     const info = node('div');
     info.append(title, valuesBlock(dimension, rule.expected, true));
     if (setting.rules.length > 1) {
-      info.append(effectiveCount(rule) ? policyTotals(rule) : node('p', 'Does not take effect on any of these devices.', 'warning'));
+      info.append(effectiveCount(rule) || rule.unavailable ? policyTotals(setting, 0, rule)
+        : node('p', 'Does not take effect on any of these devices.', 'warning'));
+    } else if (rule.unavailable && setting.unchecked && !effectiveCount(rule)) {
+      info.append(node('p', '0 eligible devices using this requirement', 'warning'));
     }
     row.append(info);
     const actions = node('div', undefined, 'row-actions');
-    const vendor = rule.vendor || model.report.groups.find(item => item.group === rule.representative)?.vendor;
+    const vendor = rule.vendor || rule.representativeVendor || model.report.groups.find(item => item.group === rule.representative)?.vendor;
     if (view === 'fleet' && model.comparison) {
       const path = isAppliedRule(rule, dimension) ? model.appliedTarget.group : rule.representative;
       const peer = peerFor(path, dimension, rule);
@@ -407,7 +427,7 @@ export const fleetScript = String.raw`
         actions.append(compare);
       }
     }
-    if (vendor && model.policyFilesAvailable) {
+    if (vendor && model.policyFilesAvailable && model.report.groups.length) {
       const edit = button('Edit requirement…', () => send('editRequirement',
         {vendor, group:rule.representative, dimension, hierarchyScope:rule.scope}), 'text-button');
       edit.setAttribute('aria-label', 'Edit requirement for ' + state.labels[dimension] + ' · ' + source);
@@ -440,20 +460,45 @@ export const fleetScript = String.raw`
     return propose;
   }
 
+  function updateFleetFilters() {
+    const selected = selections.fleet?.active;
+    const status = byId('fleet-status');
+    const anyMismatch = byId('fleet-any-mismatch');
+    anyMismatch.hidden = anyMismatch.disabled = !!selected || !fleetOverlap;
+    anyMismatch.textContent = fleetOverlap
+      ? 'Any mismatch (' + (model.fleet.mismatched + fleetOverlap).toLocaleString() + ')' : 'Any mismatch';
+    const changed = status.querySelector('[value="changed"]');
+    changed.hidden = changed.disabled = !!selected || !model.changedDevices?.length;
+    if ((changed.disabled && status.value === 'changed') || (anyMismatch.disabled && status.value === 'any-mismatch')) status.value = 'all';
+  }
+
   function renderFleetRequirements() {
     const selected = selections.fleet?.active;
     const settings = model.peerPolicy?.settings.filter(item => item.rules.length || item.dimension === selected) || [];
     byId('fleet-requirements').hidden = !settings.length;
-    if (!settings.length) return;
     const picker = byId('fleet-setting');
-    picker.replaceChildren(...settings.map(({dimension}) => {
+    const all = node('option', 'Whole policy');
+    all.value = '';
+    picker.replaceChildren(all, ...settings.map(({dimension}) => {
       const option = node('option', model.labels[dimension]);
       option.value = dimension;
       return option;
     }));
-    const setting = settings.find(item => item.dimension === selected) || settings[0];
-    picker.value = setting.dimension;
-    renderRequirements(byId('fleet-setting-results'), setting);
+    const setting = selected === undefined ? settings[0] : settings.find(item => item.dimension === selected);
+    picker.value = setting?.dimension || '';
+    const results = byId('fleet-setting-results');
+    if (setting) {
+      const previous = selections.fleet?.rule;
+      const rule = previous && selected === setting.dimension && setting.rules.find(item => sameSelector(item,previous));
+      selections.fleet = {active:setting.dimension, rule};
+      settingDevices = fleetRows(model, setting.dimension);
+      renderRequirements(results, setting);
+    } else {
+      selections.fleet = {active:''};
+      settingDevices = [];
+      results.replaceChildren(node('p', 'Each device appears once. Choose a setting to see its requirements and device results.', 'subtle'));
+    }
+    updateFleetFilters();
   }
 
   function renderFleetDevices() {
@@ -461,19 +506,31 @@ export const fleetScript = String.raw`
     const status = byId('fleet-status').value;
     const vendor = byId('fleet-vendor').value;
     const anyMismatch = status === 'any-mismatch';
-    const rows = fleetDevices.filter(row => (!term || row.search.includes(term)) && (!vendor || row.vendor === vendor) &&
-      (status === 'all' || row.bucket === status || (status === 'changed' && row.delta) || (anyMismatch && row.mismatchDimension)));
+    const {active:selected, rule} = selections.fleet || {};
+    const all = selected ? settingDevices : fleetDevices;
+    const paths = rule && new Set(rule.effectivePaths);
+    // A DNS failure must not satisfy a search for a Syslog mismatch.
+    const matchedRule = rules => term && rules.find(item => model.labels[item.dimension].toLowerCase().includes(term) &&
+      (status === 'all' || status === 'changed' || item[anyMismatch ? 'mismatched' : status]));
+    const rows = all.filter(row => {
+      if ((vendor && row.vendor !== vendor) || (paths && !paths.has(row.group))) return false;
+      if (!(status === 'all' || row.bucket === status || (status === 'changed' && row.delta) || (anyMismatch && row.mismatchDimension))) return false;
+      if (!term || row.group.toLowerCase().includes(term) || row.name.toLowerCase().includes(term)) return true;
+      return selected ? row.search.includes(term) : matchedRule(row.rules);
+    });
     const names = { matched: 'Matched', mismatched: 'Mismatched', unassessed: 'Unassessed', unchecked: 'Unchecked' };
-    byId('fleet-status-text').textContent = rows.length ? 'Showing ' + ratio(Math.min(fleetLimit, rows.length), rows.length) +
-      (rows.length === 1 ? ' device' : ' devices') + ' · Select a device to inspect its settings.' : fleetDevices.length ? 'No devices match these filters.' : 'No eligible devices to inspect.';
-    byId('fleet-reset').hidden = !term && !vendor && status === 'all';
+    const scope = (selected ? model.labels[selected] : 'Whole policy') + (rule ? ' · ' + ruleLabel(rule) : '');
+    byId('fleet-status-text').textContent = scope + ' · ' + (rows.length ? 'Showing ' + ratio(Math.min(fleetLimit, rows.length), rows.length) +
+      (rows.length === 1 ? ' device' : ' devices') + ' · Select a device to inspect its settings.' : all.length ? 'No devices match these filters.' : 'No eligible devices to inspect.');
+    byId('fleet-reset').hidden = !term && !vendor && status === 'all' && !rule;
     byId('fleet-more').hidden = rows.length <= fleetLimit;
     const list = byId('fleet-devices');
     list.hidden = !rows.length;
-    list.replaceChildren(...rows.slice(0, fleetLimit).map(({name, vendor, group, bucket, dimension, mismatchDimension, issues, delta, count}) => {
+    list.replaceChildren(...rows.slice(0, fleetLimit).map(({name, vendor, group, bucket, dimension, mismatchDimension, issues, rules, delta, count}) => {
       const item = node('li');
       const target = node('div');
-      const focus = anyMismatch ? mismatchDimension : dimension;
+      const labelMatch = matchedRule(rules);
+      const focus = labelMatch ? labelMatch.dimension : anyMismatch ? mismatchDimension : dimension;
       const inspect = button(name, () => send('inspectDevice', {vendor, group, dimension: focus}), 'text-button');
       inspect.setAttribute('aria-label', 'Inspect ' + name + ' · ' + group + (anyMismatch ? ' · ' + model.labels[focus] + ' mismatch' : ''));
       target.append(inspect, node('p', platformName(vendor) + ' · ' + group, 'subtle'));
@@ -486,7 +543,7 @@ export const fleetScript = String.raw`
       result.append(badge(names[bucket], issues.length ? 'warning' : bucket === 'matched' ? 'good' : ''));
       if (bucket === 'unassessed' && mismatchDimension) result.append(badge('Known mismatch', 'warning'));
       if (delta) result.append(badge('Requirement changed'));
-      result.append(node('span', count ? plural(count, 'requirement') : 'No requirements', 'subtle'));
+      result.append(node('span', count ? plural(count, 'requirement') : selected ? 'No requirement for this setting' : 'No requirements', 'subtle'));
       if (issues.length) result.append(node('p', issues.map(row =>
         model.labels[row.dimension] + (row.unassessed ? ' · unassessed' : ' · mismatch')).join(' · ')));
       item.append(target, result);
@@ -495,6 +552,7 @@ export const fleetScript = String.raw`
   }
 
   function resetFleetFilters() {
+    if (selections.fleet?.rule) selections.fleet = {active:selections.fleet.active};
     byId('fleet-query').value = '';
     byId('fleet-vendor').value = '';
     byId('fleet-status').value = 'all';
@@ -506,7 +564,9 @@ export const fleetScript = String.raw`
   }
   byId('fleet-setting').addEventListener('change', event => {
     selections.fleet = { active: event.target.value };
+    resetFleetFilters();
     renderFleetRequirements();
+    renderFleetDevices();
   });
   byId('undo-apply').addEventListener('click', () => send('undoApply'));
   byId('fleet-excluded').addEventListener('click', () => {

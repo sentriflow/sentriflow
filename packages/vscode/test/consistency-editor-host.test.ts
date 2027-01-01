@@ -154,7 +154,7 @@ function setup(policy: EditorPolicy = v1) {
     await command('editConsistencyPolicy');
     await policyEditor().receive({ type: 'ready' });
   };
-  return { campus, captures, source, document, reveal, output, links, command, activate, policyEditor, reportPanel, state, report, edit, stage, scan, open };
+  return { campus, captures, source, document, reveal, output, links, workspaceState, command, activate, policyEditor, reportPanel, state, report, edit, stage, scan, open };
 }
 
 let previousState: ExtensionState | undefined;
@@ -314,6 +314,8 @@ test('ignores old webview revisions and guards invalid drafts and refreshed revi
   expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('at least one endpoint') });
   await host.edit('saveApply');
   expect(host.policyEditor().updates.at(-1)).toMatchObject({ type: 'error', message: 'Stage the current edit first.' });
+  await host.edit('dirty', {dirty:false});
+  await host.edit('undo');
   const policySetting = { ...host.state().target, revision: host.report().revision };
   await host.command('refreshConsistency');
   await host.edit('apply');
@@ -1390,12 +1392,13 @@ test('copy and cancelled replacement leave the source and draft unchanged', asyn
   expect(host.links.size).toBe(0);
 });
 
-test.each(['editor','report','direct','remembered'])('retry from %s rechecks a verified save without opening a picker or rewriting', async from => {
+test.each(['editor','report','direct','remembered','undo'])('retry from %s rechecks a verified save without opening a picker or rewriting', async from => {
   const host = setup(v2);
   await host.scan();
   await host.open();
   await host.stage(campusNtp);
-  if (from === 'report' || from === 'direct') await host.edit('apply');
+  const fromReport = from === 'report' || from === 'undo';
+  if (fromReport || from === 'direct') await host.edit('apply');
   const before = host.report();
   const original = readFileSync(host.campus.fsPath,'utf8');
   let fail = true;
@@ -1403,13 +1406,26 @@ test.each(['editor','report','direct','remembered'])('retry from %s rechecks a v
     if (fail && existsSync(host.output.file.fsPath)) writeFileSync(host.campus.fsPath,'capture changed');
     return host.captures;
   });
-  if (from === 'report') await reportAction(host,'saveApplied');
+  if (fromReport) await reportAction(host,'saveApplied');
   else await host.edit('saveApply');
   expect(host.report().peerFile).toEqual(before.peerFile);
   fail = false;
   writeFileSync(host.campus.fsPath, original);
-  if (from === 'report') expect(host.report().persistence).toMatchObject({retry:true,message:expect.stringContaining('Review unchanged')});
-  else {
+  if (fromReport) {
+    const pending = host.report();
+    expect(pending).toMatchObject({canUndoApply:true,persistence:{retry:true,message:expect.stringContaining('Review unchanged')}});
+    const saved = readFileSync(host.output.file.fsPath,'utf8');
+    if (from === 'undo') notification.answer = (_text, actions) => actions.find(action => action === 'End retry and continue');
+    await reportAction(host,'undoApply');
+    expect(messages.at(-1)?.actions).toContain('End retry and continue');
+    expect(readFileSync(host.output.file.fsPath,'utf8')).toBe(saved);
+    if (from === 'undo') {
+      expect(host.report().canUndoApply).toBe(false);
+      expect(host.report().persistence?.retry).toBeFalsy();
+      return;
+    }
+    expect(host.report()).toBe(pending);
+  } else {
     expect(host.policyEditor().updates.at(-1)).toMatchObject({message:expect.stringContaining('Review unchanged')});
     if (from === 'editor' || from === 'remembered') {
       notification.answer = (_text, actions) => from === 'remembered'
@@ -1422,10 +1438,22 @@ test.each(['editor','report','direct','remembered'])('retry from %s rechecks a v
     host.policyEditor().close();
     await host.open(false);
     expect(host.state().retryMessage).toContain('Review unchanged');
+    const warning = spyOn(fake.window,'showWarningMessage');
+    restore.push(() => warning.mockRestore());
+    for (const action of ['reload','import']) {
+      await host.edit(action);
+      expect(warning.mock.calls.at(-1)?.[1]).toMatchObject({modal:true,
+        detail:expect.stringMatching(/ends Retry apply.*saved file stays/i)});
+      expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'info',message:'Draft retained.'});
+    }
   }
   const output = host.output.file.fsPath;
   const saved = readFileSync(output,'utf8');
   const retained = host.report().peerFile;
+  const retryReview = host.report();
+  await host.command('refreshConsistency');
+  expect(host.report()).toBe(retryReview);
+  expect(messages.at(-1)?.text).toMatch(/retry|unfinished/i);
   writeFileSync(output,JSON.stringify(v1));
   const retry = () => from === 'report' ? reportAction(host,'retryApplied') : host.edit('retryApply');
   await retry();
@@ -1540,6 +1568,155 @@ test('report save never substitutes another platform for retained requirements',
   expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8'))).toEqual({
     version:1, vendor:'cisco-ios', expected:{ntp:[campusNtp],dns:[]},
   });
+});
+
+test('cancelling refresh leaves a staged Site rule usable in the open editor', async () => {
+  const host = await siteReview(3,2);
+  const before = host.report();
+  const staged = host.state();
+  await reportAction(host,'refresh');
+  expect(messages.at(-1)?.actions).toContain('Discard draft and continue');
+  expect(host.report()).toBe(before);
+  expect(host.policyEditor().updates.at(-1)).toBe(staged);
+  await host.edit('saveCopy');
+  expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8')).rules).toEqual([
+    {vendor:'cisco-ios',site:'Sydney',expected:{syslog:['1.1.1.1','2.2.2.2']}},
+  ]);
+  await host.edit('apply');
+  expect(host.report().fleet).toMatchObject({mismatched:3,untargeted:2});
+});
+
+test('refresh protects unfinished input and still validates captures before applying', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  const before = host.report();
+  await host.edit('dirty', {dirty:true, input:{mode:'exact',text:campusNtp}});
+  notification.answer = (_text, actions) => actions.find(action => action === 'Return to draft');
+  writeFileSync(host.campus.fsPath, configuration('campus-01',oldNtp));
+  await host.command('refreshConsistency');
+  expect(host.report()).toBe(before);
+  expect(messages.at(-1)?.actions).toContain('Return to draft');
+  await host.stage(campusNtp);
+  for (const action of ['apply', 'saveApply', 'saveCopy']) {
+    await host.edit(action);
+    expect(host.policyEditor().updates.at(-1)).toMatchObject({type:'error',message:expect.stringMatching(/capture differs/i)});
+    expect(host.report()).toBe(before);
+    expect(existsSync(host.output.file.fsPath)).toBe(false);
+  }
+  writeFileSync(host.campus.fsPath, configuration('campus-01',campusNtp));
+  await host.edit('saveCopy');
+  expect(JSON.parse(readFileSync(host.output.file.fsPath,'utf8')).expected.ntp).toEqual([campusNtp]);
+  notification.answer = (_text, actions) => actions.find(action => action === 'Discard draft and continue');
+  await host.command('refreshConsistency');
+  expect(host.report().revision).toBeGreaterThan(before.revision);
+  expect(host.report().expected.ntp).toEqual([oldNtp]);
+  expect(host.policyEditor()).toBeUndefined();
+  await reportAction(host,'editPolicy');
+  await host.policyEditor().receive({type:'ready'});
+  expect(host.state().changes).toHaveLength(0);
+});
+
+test.each(['applyGroups','restoreLayout'])('%s protects a pending hierarchy before replacing the review', async action => {
+  const host = setup();
+  if (action === 'restoreLayout') {
+    writeFileSync(join(dirname(host.source.fsPath), '.sentriflow-layout.json'), JSON.stringify({
+      version:1, patterns:['{site}/{role}.*'], groupBy:['site','role'],
+    }));
+  }
+  await host.scan();
+  await host.open(false);
+  await prepareDraft(host,'Create hierarchy');
+  const before = host.report();
+  if (action === 'applyGroups') await reportAction(host,'previewGroups',{by:'directory',requestId:1});
+  await reportAction(host,action,{requestId:1});
+  expect(messages.at(-1)?.actions).toContain('Return to draft');
+  expect(host.report()).toBe(before);
+  expect(host.state().pendingHierarchy).toBe(true);
+  expect(host.policyEditor().updates.at(-1)?.type).toBe('state');
+});
+
+test('a cancelled rescan retains even an approved discard until a new review is ready', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  host.policyEditor().close();
+  const before = host.report();
+  notification.answer = (_text, actions) => actions.find(action => action === 'Discard draft and continue');
+  patch(fake.window, 'withProgress', async () => undefined);
+  await host.command('refreshConsistency');
+  expect(host.report()).toBe(before);
+  await host.open(false);
+  expect(host.state().platform).toEqual([campusNtp]);
+});
+
+test('a failed policy import keeps the draft and the remembered policy intact', async () => {
+  const host = setup();
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'selection');
+  await host.open();
+  await host.stage(campusNtp);
+  const before = host.report();
+  const links = Array.from(host.links);
+  writeFileSync(host.output.file.fsPath,JSON.stringify(v1));
+  patch(fake.window,'showOpenDialog',async () => [host.output.file]);
+  notification.answer = (_text, actions) => {
+    if (actions.includes('Apply policy')) writeFileSync(host.output.file.fsPath,'{}');
+    return actions.find(action => action === 'Apply policy' || action === 'Discard draft and continue');
+  };
+  await host.command('importConsistencyPolicy');
+  expect(messages.at(-1)?.text).toContain('Could not import policy');
+  expect(Array.from(host.links)).toEqual(links);
+  expect(host.report()).toBe(before);
+  expect(host.state().platform).toEqual([campusNtp]);
+  await host.edit('apply');
+  expect(host.report().expected.ntp).toEqual([campusNtp]);
+});
+
+test.each(['import','detach'])('%s restores the binding if the draft changes while updating the link', async action => {
+  const host = setup();
+  await host.scan();
+  quickPick.answer = items => items.find(item => item.mode === 'selection');
+  await host.open();
+  await host.stage(campusNtp);
+  const before = host.report();
+  const links = Array.from(host.links);
+  expect(links).toHaveLength(1);
+  writeFileSync(host.output.file.fsPath,JSON.stringify(v1));
+  patch(fake.window,'showOpenDialog',async () => [host.output.file]);
+  notification.answer = (_text, actions) => actions.find(item =>
+    ['Discard draft and continue','Apply policy','Detach policy'].includes(item));
+  const update = host.workspaceState.update;
+  let writes = 0;
+  patch(host.workspaceState,'update',async (key: string, value: unknown) => {
+    await update(key,value);
+    if (++writes === 1) await host.stage(branchNtp);
+  });
+  await host.command(action + 'ConsistencyPolicy');
+  expect(writes).toBe(2);
+  expect(Array.from(host.links)).toEqual(links);
+  expect(host.report()).toBe(before);
+  expect(host.state().platform).toEqual([branchNtp]);
+  await host.edit('apply');
+  expect(host.report().expected.ntp).toEqual([branchNtp]);
+});
+
+test('a scan cannot discard a newer edit made after the discard prompt', async () => {
+  const host = setup();
+  await host.scan();
+  await host.open();
+  await host.stage(campusNtp);
+  const before = host.report();
+  notification.answer = (_text, actions) => actions.find(action => action === 'Discard draft and continue');
+  patch(fake.workspace,'findFiles',async () => {
+    await host.stage(branchNtp);
+    return host.captures;
+  });
+  await host.command('refreshConsistency');
+  expect(host.report()).toBe(before);
+  expect(host.state().platform).toEqual([branchNtp]);
+  expect(host.policyEditor().updates.at(-1)?.type).toBe('state');
 });
 
 test('refresh protects a closed unfinished edit before invalidating its capture selection', async () => {

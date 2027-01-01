@@ -16,7 +16,7 @@ type Expected = ConsistencyPolicy['expected'];
 type PolicyLink = { path: string; digest: string };
 export type AttachedPeerPolicy = { name: string; mode: Exclude<Mode, 'window'>; document: PeerPolicy };
 export type PolicyAttachment = AttachedPolicy | AttachedPeerPolicy;
-type PolicyImport = { scope: vscode.Uri[]; policy: PolicyAttachment; link: PolicyLink };
+type PolicyImport = { scope: vscode.Uri[]; policy: PolicyAttachment; link: PolicyLink; savedCopy?: boolean };
 export type AttachedPolicy = { name: string; mode: Mode; vendor: ConsistencyVendor; expected: Expected; noticeTemplates?: ConsistencyPolicy['noticeTemplates'] };
 type ImportOptions = {
   validateVendor?: (vendor: ConsistencyVendor) => void;
@@ -89,8 +89,18 @@ async function readJsonFile(
   return { link: { path, digest }, text };
 }
 
-async function load(path: unknown, validate: () => void, pinned?: string) {
-  const { link, text } = await readJsonFile(path, validate, pinned);
+const dirtyPolicy = 'The policy has unsaved changes. Save or revert it and import it again.';
+
+function readPolicyFile(path: unknown, validate: () => void, pinned?: string) {
+  return readJsonFile(path, () => {
+    validate();
+    if (isLocalFilePath(path) && hasUnsavedEdits(path)) throw new ConsistencyPolicyError(dirtyPolicy);
+  }, pinned);
+}
+
+async function load(path: unknown, validate: () => void, pinned?: string, savedCopy = false) {
+  const read = savedCopy ? readJsonFile : readPolicyFile;
+  const { link, text } = await read(path, validate, pinned);
   const policy = parsePolicyDocument(text);
   assertValidPolicy(policy);
   return { link, policy };
@@ -176,7 +186,12 @@ export class PolicyBindings {
   // A verified replacement can be on disk even if applying it failed. Never
   // authorize the new bytes as a remembered policy or a window default.
   private readonly replacements = new WeakMap<PolicyAttachment, string>();
-  private readonly outdatedLinks = new Map<string, string>();
+  // Different selections may pin different revisions of the same file.
+  private readonly outdatedLinks = new Set<string>();
+
+  private linkId(link: PolicyLink) {
+    return JSON.stringify([link.path, link.digest]);
+  }
 
   wasReplaced(attached?: PolicyAttachment) {
     return !!attached && this.replacements.has(attached);
@@ -190,11 +205,8 @@ export class PolicyBindings {
   async validateAttachment(attached: PolicyAttachment, scope: readonly vscode.Uri[], reviewSource = false): Promise<void> {
     const link = this.origins.get(attached);
     if (!link) return;
-    if (hasUnsavedEdits(link.path)) {
-      throw new ConsistencyPolicyError('The policy has unsaved changes. Save or revert it and import it again.');
-    }
     const replacement = reviewSource && this.replacements.get(attached);
-    await readJsonFile(link.path, () => requirePolicyFiles(scope), replacement || link.digest);
+    await readPolicyFile(link.path, () => requirePolicyFiles(scope), replacement || link.digest);
   }
 
   describe(scope: readonly vscode.Uri[], attached?: PolicyAttachment) {
@@ -205,20 +217,27 @@ export class PolicyBindings {
     const file = origin && displayPolicyPath(origin.path, nextPath);
     const nextScan = nextPath && displayPolicyPath(nextPath, origin?.path);
     let same = false;
+    let dirty = false;
+    let sourceDirty = false;
     try {
+      dirty = !!nextPath && hasUnsavedEdits(nextPath);
       same = !!origin && !!nextPath && sameSelectedPath(origin.path, nextPath);
+      sourceDirty = same ? dirty : !!origin && hasUnsavedEdits(origin.path);
     } catch {
-      return {file, nextScan, remembered:false, approvalNeeded:true, message:'Could not check the next scan file.'};
+      return {file, nextScan, remembered:false, canRemember:false, approvalNeeded:true, message:'Could not check the next scan file.'};
     }
     const replaced = this.wasReplaced(attached);
-    const changed = !!next && (this.outdatedLinks.get(next.path) === next.digest || (same && origin?.digest !== next.digest));
+    const changed = !!next && (dirty || this.outdatedLinks.has(this.linkId(next)) || (same && origin?.digest !== next.digest));
     const remembered = !replaced && !changed && same && !!link && origin?.digest === link.digest;
     const message = [
       replaced && 'The source file was replaced. This review still uses the previous policy.',
-      changed && (link ? 'The remembered file needs approval again before the next scan.'
+      sourceDirty && !same && 'The policy tab has unsaved changes. Save or revert them and refresh before remembering this file.',
+      dirty && 'The linked policy has unsaved edits. Save or revert them before the next scan.',
+      !dirty && changed && (link ? 'The remembered file needs approval again before the next scan.'
         : 'The window default needs approval again before the next scan.'),
     ].filter(Boolean).join(' ');
-    return {file, nextScan, remembered, ...(changed && {approvalNeeded:true}), ...(message && {message})};
+    const canRemember = !!origin && !remembered && !sourceDirty && !replaced;
+    return {file, nextScan, remembered, canRemember, ...(changed && {approvalNeeded:true}), ...(message && {message})};
   }
 
   /** The native picker confirms replacement. Separately approve the effect on
@@ -267,7 +286,7 @@ export class PolicyBindings {
       : {name, mode:'review', vendor:policy.vendor, expected:policy.expected, noticeTemplates:policy.noticeTemplates};
     this.origins.set(attached, link);
     for (const previous of approved) {
-      if (previous.digest !== digest) this.outdatedLinks.set(previous.path, previous.digest);
+      if (previous.digest !== digest) this.outdatedLinks.add(this.linkId(previous));
     }
     if (replaced && this.origins.get(replaced)?.digest !== digest) this.replacements.set(replaced, digest);
     return attached;
@@ -293,7 +312,7 @@ export class PolicyBindings {
     }
     await this.saveLink(scope, link, current);
     const remembered: PolicyAttachment = {...attached, mode:'selection'};
-    if (this.outdatedLinks.get(link.path) === link.digest) this.outdatedLinks.delete(link.path);
+    this.outdatedLinks.delete(this.linkId(link));
     this.origins.set(remembered, link);
     return remembered;
   }
@@ -305,9 +324,14 @@ export class PolicyBindings {
     const key = linkKey(scope);
     const previous = this.storage.get<PolicyLink>(key);
     await this.storage.update(key, link);
-    if (!policyFilesAvailable(scope) || (current && !current())) {
+    try {
+      // An auto-save can finish during the asynchronous workspace update.
+      if (link) await readPolicyFile(link.path, () => requirePolicyFiles(scope), link.digest);
+      requirePolicyFiles(scope);
+      if (current && !current()) throw new ConsistencyPolicyError('Policy editor changed. The previous link was restored.');
+    } catch (error) {
       await this.storage.update(key, previous);
-      throw new ConsistencyPolicyError(policyFilesAvailable(scope) ? 'Policy editor changed. The previous link was restored.' : localPolicyError);
+      throw error;
     }
   }
 
@@ -322,13 +346,22 @@ export class PolicyBindings {
     if (!file) return;
     requirePolicyFiles(current);
     if (!isLocalReportFile(file)) throw new ConsistencyPolicyError('Choose a local JSON policy file.');
-    const { link, policy } = await load(file.fsPath, () => requirePolicyFiles(current));
+    const savedCopy = hasUnsavedEdits(file.fsPath);
+    if (savedCopy) {
+      const answer = await vscode.window.showWarningMessage(
+        'SentriFlow: This policy has unsaved changes.',
+        { modal: true, detail: cleanPath(basename(file.fsPath)) +
+          '\n\nUse the saved file for this report only. To include your edits, cancel, save the file and import it again.' },
+        'Use saved copy');
+      if (answer !== 'Use saved copy') return;
+    }
+    const { link, policy } = await load(file.fsPath, () => requirePolicyFiles(current), undefined, savedCopy);
     if (policy.version === 1) options.validateVendor?.(policy.vendor);
     const name = cleanPath(basename(link.path));
     const scope = current ?? await pickConsistencyScope(name);
     if (!scope?.length) return;
     requirePolicyFiles(scope);
-    const choice = await vscode.window.showQuickPick(current && policy.version === 1 ? modes : modes.filter(item => item.mode !== 'window'), {
+    const choice = savedCopy ? modes[0] : await vscode.window.showQuickPick(current && policy.version === 1 ? modes : modes.filter(item => item.mode !== 'window'), {
       title: 'SentriFlow: How long should this policy apply?',
       placeHolder: `Selected configurations · ${scopeLabel(scope)}`,
       ignoreFocusOut: true,
@@ -342,6 +375,7 @@ export class PolicyBindings {
       'Selected configurations — ' + scopeLabel(scope), policy.version !== 1 ? describePeers(policy) : describe(policy.expected),
       policy.noticeTemplates?.some(entry => entry.text) ? 'This policy includes approved notice text. Saving it again will ask whether to include that text.' : '',
       choice.detail,
+      savedCopy && 'This report uses the saved copy. Unsaved editor changes are excluded.',
       mode === 'selection' ? 'Store the file path and fingerprint in this workspace, replacing any link for this selection.' : '',
       mode === 'window' ? 'This replaces any current window default and can apply to other folders with this platform.' : '',
       current && (policy.version !== 1 || options.replacingPeers)
@@ -354,19 +388,19 @@ export class PolicyBindings {
       'SentriFlow: Apply this consistency policy?', { modal: true, detail }, action);
     if (ok !== action) return;
     requirePolicyFiles(scope);
-    return { scope, link, policy: policy.version !== 1
+    return { scope, link, savedCopy, policy: policy.version !== 1
       ? { name, mode: mode === 'selection' ? 'selection' : 'review', document: policy }
       : { name, mode, vendor: policy.vendor, expected: policy.expected, ...(policy.noticeTemplates && {noticeTemplates:policy.noticeTemplates}) } };
   }
 
-  async apply({ scope, link, policy }: PolicyImport, current?: () => boolean): Promise<void> {
+  async apply({ scope, link, policy, savedCopy }: PolicyImport, current?: () => boolean): Promise<void> {
     // A long-running scan or an approval prompt can outlive the file that was reviewed.
-    await load(link.path, () => requirePolicyFiles(scope), link.digest);
+    await load(link.path, () => requirePolicyFiles(scope), link.digest, savedCopy && policy.mode === 'review');
     requirePolicyFiles(scope);
     if (current && !current()) throw new ConsistencyPolicyError('Policy editor changed. No file was attached.');
     if (policy.mode === 'selection') await this.saveLink(scope, link, current);
     if (policy.mode === 'window') this.fallback = policy;
-    if (this.outdatedLinks.get(link.path) === link.digest) this.outdatedLinks.delete(link.path);
+    if (!savedCopy) this.outdatedLinks.delete(this.linkId(link));
     this.origins.set(policy, link);
   }
 
@@ -380,11 +414,15 @@ export class PolicyBindings {
     const link = this.storage.get<PolicyLink>(key);
     if (!link) {
       if (!this.fallback) return;
+      const origin = this.origins.get(this.fallback);
       try {
         await this.validateAttachment(this.fallback, scope);
+        if (origin) this.outdatedLinks.delete(this.linkId(origin));
         return this.fallback;
       } catch {
-        if (policyFilesAvailable(scope)) void vscode.window.showWarningMessage(
+        if (!policyFilesAvailable(scope)) return;
+        if (origin) this.outdatedLinks.add(this.linkId(origin));
+        void vscode.window.showWarningMessage(
           'SentriFlow: The window policy changed or is unavailable. Import it again to approve the file.');
         return;
       }
@@ -398,11 +436,12 @@ export class PolicyBindings {
       const name = cleanPath(basename(link.path));
       const attached: PolicyAttachment = policy.version !== 1 ? { name, mode: 'selection', document: policy }
         : { name, mode: 'selection', vendor: policy.vendor, expected: policy.expected, ...(policy.noticeTemplates && {noticeTemplates:policy.noticeTemplates}) };
-      if (this.outdatedLinks.get(link.path) === link.digest) this.outdatedLinks.delete(link.path);
+      this.outdatedLinks.delete(this.linkId(link));
       this.origins.set(attached, link);
       return attached;
     } catch {
       if (!policyFilesAvailable(scope)) return;
+      this.outdatedLinks.add(this.linkId(link));
       // Never broaden a failed selection binding to a window-wide default.
       const answer = await vscode.window.showWarningMessage(
         'SentriFlow: The linked policy changed or is unavailable. No policy was applied. Import it again to approve the file.',
@@ -415,7 +454,7 @@ export class PolicyBindings {
     }
   }
 
-  async detach(policy: PolicyAttachment, scope: readonly vscode.Uri[]): Promise<boolean> {
+  async detach(policy: PolicyAttachment, scope: readonly vscode.Uri[], current?: () => boolean): Promise<boolean> {
     if (policy.mode === 'selection') requirePolicyFiles(scope);
     const detail = policy.mode === 'window' ? 'Remove the default for all reviews in this window.'
       : policy.mode === 'selection' ? 'Forget the saved link for this exact selection.' : 'Stop using this policy in this report.';
@@ -423,8 +462,9 @@ export class PolicyBindings {
       'SentriFlow: Detach the policy and clear current expectations?',
       { modal: true, detail: ('document' in policy ? 'Peer policy and groups' : consistencyVendors[policy.vendor]) + ' · ' + detail }, 'Detach policy');
     if (choice !== 'Detach policy') return false;
+    if (current && !current()) throw new ConsistencyPolicyError('The draft changed. Your edits and current review were kept.');
     try {
-      if (policy.mode === 'selection') await this.saveLink(scope, undefined);
+      if (policy.mode === 'selection') await this.saveLink(scope, undefined, current);
       if (policy.mode === 'window') this.fallback = undefined;
       return true;
     } catch (error) {
